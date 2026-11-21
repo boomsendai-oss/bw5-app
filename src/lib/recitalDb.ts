@@ -33,6 +33,7 @@ import { matchFeePreset, memberWarn, normalizeBirthday, type MemberLite } from '
 import { recitalResetStatements } from '@/lib/recitalReset';
 import { nowJstOf } from '@/lib/recitalAsk';
 import { patrolAttention, PATROL_STALE_LABEL } from '@/lib/recitalPatrol';
+import { ageBuckets, seatOutlook } from '@/lib/recitalCounts';
 
 // ---------- 型（各表の列そのまま） ----------
 
@@ -712,6 +713,49 @@ export async function countRecitalPeople(eventKey: string, now?: Date): Promise<
     };
   });
   return countPeople(list, now ?? new Date());
+}
+
+export type CountsFacts = {
+  counts: PeopleCounts;
+  byWork: { workCode: string; title: string; in: number; maybe: number }[];
+  ages: ReturnType<typeof ageBuckets>;
+  seat: ReturnType<typeof seatOutlook>;
+  countedAt: string;
+};
+
+/**
+ * 人数の画面（段階2 Task 15）の数。counts は countRecitalPeople（試しの発表会は0）。byWork は dropped でない作品を並び順で
+ * （in・maybe は listWorkCounts＝人 active・世帯 active）。ages は「舞台に出る人」（人 active・世帯 active で、dropped でない作品に
+ * 「出る」が1つ以上ある人。fee_type は問わない）の本番の日の学年。MOCCHIN の分は Task 22 のあとに足す（今は0）。
+ * seat は設定の seat_* と「出る人」から。countedAt は counts.countedAt（now）。
+ */
+export async function loadCountsFacts(eventKey: string, now: Date): Promise<CountsFacts> {
+  const [ev, settings, counts, works, workCounts, stagePeople] = await Promise.all([
+    getRecitalEvent(eventKey),
+    getRecitalSettings(eventKey),
+    countRecitalPeople(eventKey, now),
+    listWorks(eventKey),
+    listWorkCounts(eventKey),
+    getAll(
+      `SELECT p.birthday, p.category
+       FROM recital_people p JOIN recital_households h ON h.id = p.household_id
+       WHERE p.event_key = ? AND p.status = 'active' AND h.status = 'active'
+         AND EXISTS (SELECT 1 FROM recital_casts c JOIN recital_works w ON w.id = c.work_id
+                     WHERE c.person_id = p.id AND c.status = 'in' AND w.status <> 'dropped')`,
+      [eventKey],
+    ),
+  ]);
+  const byWork = works
+    .filter((w) => w.status !== 'dropped')
+    .map((w) => {
+      const c = workCounts.get(w.id);
+      return { workCode: w.work_code, title: w.title, in: c?.in ?? 0, maybe: c?.maybe ?? 0 };
+    });
+  const ages = ageBuckets(
+    stagePeople.map((p) => ({ birthday: p.birthday == null ? null : String(p.birthday), category: String(p.category) })),
+    ev?.show_date ?? '',
+  );
+  return { counts, byWork, ages, seat: seatOutlook(settings, counts.going), countedAt: counts.countedAt };
 }
 
 export type AttentionItem = { no: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; label: string; href: string; householdId?: number; personId?: number };

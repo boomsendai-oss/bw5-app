@@ -262,3 +262,46 @@ describe('resetTestEvent', () => {
     expect(await n('recital_outputs')).toBe(1);
   });
 });
+
+describe('loadCountsFacts（段階2 Task 15）', () => {
+  it('loadCountsFacts：dropped の作品・まとめた世帯は数えない', async () => {
+    const ev = 't-db-counts';
+    const { workIds } = await seedRecitalTestEvent(ev, {
+      isTest: 0,
+      settings: { seat_total: '1000', seat_blocked: '50', seat_reserved: '100', seat_invite: '40', seat_tech: '10', seat_cast: '' },
+    });
+    // 出る：W01 に「出る」（2015-01-01 生まれ → 本番 2027-04-11 で中1）
+    await seedHousehold(ev, { total: 26500, cast: 'in' });
+    // W01 に「迷っている」だけ
+    await seedHousehold(ev, { total: 0, cast: 'maybe' });
+    // dropped にした作品だけに「出る」の人
+    const droppedHid = await seedHousehold(ev, { total: 26500, cast: 'in' });
+    await core.execute("UPDATE recital_works SET status = 'dropped' WHERE id = ?", [workIds.W02]);
+    await core.execute(
+      'UPDATE recital_casts SET work_id = ? WHERE person_id IN (SELECT id FROM recital_people WHERE household_id = ?)',
+      [workIds.W02, droppedHid],
+    );
+    // まとめた世帯の「出る」の人
+    const mergedHid = await seedHousehold(ev, { total: 26500, cast: 'in' });
+    await core.execute("UPDATE recital_households SET status = 'merged' WHERE id = ?", [mergedHid]);
+
+    const now = new Date('2027-01-08T01:00:00Z');
+    const f = await db.loadCountsFacts(ev, now);
+    expect(f.counts).toMatchObject({ going: 1, unpaid: 1, maybe: 1, special: 0 });
+    expect(f.countedAt).toBe(f.counts.countedAt);
+    expect(f.countedAt.startsWith('2027-01-08T01:00:00')).toBe(true);
+    expect(f.byWork.find((w) => w.workCode === 'W01')).toEqual({ workCode: 'W01', title: '作品A', in: 1, maybe: 1 });
+    expect(f.byWork.some((w) => w.workCode === 'W02')).toBe(false);
+    expect(f.byWork.map((w) => w.workCode).slice(0, 3)).toEqual(['W01', 'W03', 'W04']);
+    expect(f.ages.find((b) => b.label === '中1')?.count).toBe(1);
+    expect(f.ages.reduce((a, b) => a + b.count, 0)).toBe(1);
+    expect(f.seat).toEqual({ general: 1000 - 50 - 100 - 40 - 10 - 1, low: false });
+  });
+  it('loadCountsFacts：席の総数が空なら seat は null', async () => {
+    const ev = 't-db-counts-noseat';
+    await seedRecitalTestEvent(ev, { isTest: 0 });
+    const f = await db.loadCountsFacts(ev, new Date('2027-01-08T01:00:00Z'));
+    expect(f.seat).toBeNull();
+    expect(f.counts.going).toBe(0);
+  });
+});
