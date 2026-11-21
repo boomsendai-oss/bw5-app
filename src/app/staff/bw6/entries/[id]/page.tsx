@@ -3,6 +3,7 @@
 // 発表会の設定は世帯の event_key で読む（?ev= は使わない）。鍵（edit_token）とメールアドレスは画面にも client の部品にも渡さない。
 // 「お支払い」の欄は StaffPaySection、入金の行は PaymentRows にまとめてある（23 が「振り込みましたの印を付ける」を StaffPaySection に足した。
 // 28 が「この入金を取り消す」（CancelPaymentButton）を PaymentRows の行の横に足した。家庭の部品 src/app/bw6/my/PaySection.tsx とは別の物）。
+// 段階2 Task 6 が「入金が取り消された（カードの異議）」の印を金額の欄に足した（disputeOpen のあいだ。列は持たない K220）。
 // 20 が「特別な料金」（FeeClassPanel）・「世帯をまとめる」（MergePanel）を操作の欄に、「照合を決める」（MatchPanel）を人の横に足した。
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -13,7 +14,7 @@ import { householdViewLabel, schoolGrade } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, listWorks, loadHouseholdDetail, loadMembersLite, type HouseholdDetail, type WorkRow } from '@/lib/recitalDb';
 import { memberWarn } from '@/lib/recitalMatch';
 import { countRecitalMailsToday } from '@/lib/recitalMail';
-import { maybeDoubleRecord } from '@/lib/recitalMoneyDb';
+import { disputeOpen, maybeDoubleRecord } from '@/lib/recitalMoneyDb';
 import { reversedBankPaymentIds } from '@/lib/recitalMyPage';
 import {
   BANK_TOLD_BY_LABEL, CAST_STATUS_LABEL, FEE_CLASS_LABEL, MAIL_KIND_LABEL, MATCH_STATUS_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_SOURCE_LABEL,
@@ -277,6 +278,9 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
               )}
               ）
             </p>
+          )}
+          {disputeOpen(d.payments) && (
+            <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">入金が取り消された（カードの異議）</p>
           )}
           {maybeDoubleRecord(d.payments) && (
             <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">二重の記録かもしれません</p>

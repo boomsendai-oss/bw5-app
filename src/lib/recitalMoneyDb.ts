@@ -63,6 +63,32 @@ export function maybeDoubleRecord(payments: { source: string; memo: string | nul
   return manual && stripe;
 }
 
+/** カードの異議でお金が取り戻された時に、しくみが作るマイナスの行のメモ（段階2 Task 6。K206・K220 の (イ) の見分け） */
+export const MEMO_DISPUTE = 'カードの異議で取り戻された';
+/** カードの異議の分が戻った時に、しくみが作るプラスの行のメモ（段階2 Task 6） */
+export const MEMO_REINSTATED = 'カードの異議の分が戻った';
+
+/**
+ * 「入金が取り消された（カードの異議）」のあいだか（K220 の (イ)）。列は持たず、入金の行から見る。
+ * いちばん新しい（id が大きい）memo=MEMO_DISPUTE のマイナスの行のあとに、memo=MEMO_REINSTATED のプラスの行が無ければ true。
+ */
+export function disputeOpen(payments: { amount: number; method: string; memo: string | null; id: number }[]): boolean {
+  let lastDispute = -Infinity;
+  for (const p of payments) if (p.amount < 0 && p.memo === MEMO_DISPUTE && p.id > lastDispute) lastDispute = p.id;
+  if (lastDispute === -Infinity) return false;
+  return !payments.some((p) => p.amount > 0 && p.memo === MEMO_REINSTATED && p.id > lastDispute);
+}
+
+/**
+ * しくみが付ける「この世帯は待つ」（K220。pay_due_override には書かない・計算で見る）。
+ * (ア) 返す分 todo の合計が残り以上（残りも返す分も 0 の世帯は当たらない）→ 'refund'、(イ) カードの異議のあいだ → 'dispute'、どちらでもなければ null。
+ */
+export function systemWait(x: { m: MoneySummary; refundTodo: number; payments: Parameters<typeof disputeOpen>[0] }): 'refund' | 'dispute' | null {
+  if (x.refundTodo > 0 && x.refundTodo >= x.m.remaining) return 'refund';
+  if (disputeOpen(x.payments)) return 'dispute';
+  return null;
+}
+
 /** 合計が下がった時に返す額：max(0, min(前の合計, 払った額) − あとの合計)（05 5-7） */
 export function refundForDecrease(x: { totalBefore: number; paid: number; totalAfter: number }): number {
   return Math.max(0, Math.min(x.totalBefore, x.paid) - x.totalAfter);

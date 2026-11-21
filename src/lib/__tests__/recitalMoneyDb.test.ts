@@ -225,3 +225,38 @@ describe('守り', () => {
     });
   });
 });
+
+// 段階2 Task 6：カードの異議の印（K220 の (イ)）と、しくみの「この世帯は待つ」（(ア)(イ)）
+describe('disputeOpen・systemWait（純）', () => {
+  const { disputeOpen, systemWait, MEMO_DISPUTE, MEMO_REINSTATED } = money;
+  const card = (id: number, amount: number, memo: string | null = null) => ({ id, amount, method: 'card', memo });
+
+  it('定数', () => {
+    expect(MEMO_DISPUTE).toBe('カードの異議で取り戻された');
+    expect(MEMO_REINSTATED).toBe('カードの異議の分が戻った');
+  });
+  it('disputeOpen：マイナスのあとに戻りがあれば false', () => {
+    expect(disputeOpen([])).toBe(false);
+    expect(disputeOpen([card(1, 26500)])).toBe(false);
+    expect(disputeOpen([card(1, 26500), card(2, -26500, MEMO_DISPUTE)])).toBe(true);
+    expect(disputeOpen([card(1, 26500), card(2, -26500, MEMO_DISPUTE), card(3, 26500, MEMO_REINSTATED)])).toBe(false);
+    // 戻りのあとに、また取り戻された
+    expect(disputeOpen([card(1, 26500), card(2, -26500, MEMO_DISPUTE), card(3, 26500, MEMO_REINSTATED), card(4, -26500, MEMO_DISPUTE)])).toBe(true);
+    // 並びは id で見る（渡された順ではない）
+    expect(disputeOpen([card(3, 26500, MEMO_REINSTATED), card(2, -26500, MEMO_DISPUTE)])).toBe(false);
+    // 戻りのメモでも、マイナスの行は戻りに数えない・異議のメモでもプラスの行は異議に数えない
+    expect(disputeOpen([card(2, -26500, MEMO_DISPUTE), card(3, -100, MEMO_REINSTATED)])).toBe(true);
+    expect(disputeOpen([card(2, 26500, MEMO_DISPUTE)])).toBe(false);
+  });
+  it('systemWait：返す分 todo ≧ 残り → refund・異議 → dispute・両方なし → null・残り 0 で返す分 0 → null', () => {
+    const m = (remaining: number) => ({ total: 32500, paid: 32500 - remaining, remaining, overpaid: 0 });
+    const disputed = [card(1, 26500), card(2, -26500, MEMO_DISPUTE)];
+    expect(systemWait({ m: m(6000), refundTodo: 6000, payments: [] })).toBe('refund');
+    expect(systemWait({ m: m(6000), refundTodo: 7000, payments: [] })).toBe('refund');
+    expect(systemWait({ m: m(6000), refundTodo: 5999, payments: [] })).toBeNull();
+    expect(systemWait({ m: m(26500), refundTodo: 0, payments: disputed })).toBe('dispute');
+    expect(systemWait({ m: m(26500), refundTodo: 26500, payments: disputed })).toBe('refund');
+    expect(systemWait({ m: m(6000), refundTodo: 0, payments: [card(1, 26500)] })).toBeNull();
+    expect(systemWait({ m: m(0), refundTodo: 0, payments: [] })).toBeNull();
+  });
+});

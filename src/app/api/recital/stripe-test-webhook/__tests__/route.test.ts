@@ -77,4 +77,13 @@ describe('試しの鍵の受け口', () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'apply failed' });
   });
+  // 段階2 Task 6：印の無い異議の知らせも発表会の分かれ道にそのまま渡し、結果を返す
+  it('印の無い異議の知らせも handleRecitalWebhook に渡し、記録した結果をそのまま返す', async () => {
+    const dispute = { id: 'evt_dp_t1', type: 'charge.dispute.funds_withdrawn', livemode: false, data: { object: { id: 'du_t1', object: 'dispute', payment_intent: 'pi_t1', amount: 26500, metadata: {} } } };
+    handle.mockResolvedValue({ handled: true, httpStatus: 200, result: 'recital_dispute_recorded' });
+    const res = await POST(signed(dispute));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, result: 'recital_dispute_recorded' });
+    expect(handle).toHaveBeenCalledWith(dispute);
+  });
 });

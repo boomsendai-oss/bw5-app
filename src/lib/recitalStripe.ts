@@ -187,4 +187,24 @@ export function parseRecitalWebhookEvent(event: unknown): RecitalWebhookEvent | 
     paymentStatus: typeof obj.payment_status === 'string' ? obj.payment_status : null,
   };
 }
+
+// ---------- 印の無い charge.* の知らせを読む（段階2 Task 6） ----------
+
+export type RecitalChargeEvent = { eventId: string; type: string; livemode: boolean; piId: string; amount: number | null };
+
+/**
+ * `charge.` で始まる知らせのうち、payment_intent の番号が取れる物だけを読む（印は見ない）。発表会の分かは呼ぶ側が番号で引いて決める。
+ * U38（段階2 Task 6・docs.stripe.com/api/events/types と api/disputes/object で確かめた）：charge.dispute.*（created・updated・closed・
+ * funds_withdrawn・funds_reinstated）の data.object は Dispute で、payment_intent（null のことがある）と amount（異議の額）を持つ。
+ * charge.refunded の data.object は Charge（payment_intent・amount を持つ）。
+ */
+export function parseRecitalChargeEvent(event: unknown): RecitalChargeEvent | null {
+  const e = event as any;
+  if (!e || typeof e.id !== 'string' || e.id === '' || typeof e.type !== 'string' || !e.type.startsWith('charge.')) return null;
+  const obj = e.data?.object;
+  if (!obj || typeof obj !== 'object') return null;
+  const piId = idOf(obj.payment_intent);
+  if (piId == null) return null;
+  return { eventId: e.id, type: e.type, livemode: e.livemode === true, piId, amount: typeof obj.amount === 'number' ? obj.amount : null };
+}
 /* eslint-enable @typescript-eslint/no-explicit-any */

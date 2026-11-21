@@ -5,6 +5,7 @@ import {
   buildRecitalCheckoutParams,
   createRecitalCheckout,
   expireRecitalCheckout,
+  parseRecitalChargeEvent,
   parseRecitalWebhookEvent,
   retrieveRecitalCheckout,
   stripeKeyFor,
@@ -164,5 +165,29 @@ describe('parseRecitalWebhookEvent', () => {
     expect(parseRecitalWebhookEvent(ch)).toMatchObject({ type: 'charge.refunded', sessionId: null, piId: 'pi_9', checkoutId: null, amountTotal: null });
     expect(parseRecitalWebhookEvent(session(meta, { payment_intent: { id: 'pi_x' } }))).toMatchObject({ piId: 'pi_x' });
     expect(parseRecitalWebhookEvent(session({ ...meta, recital_event_key: '' }))).toBeNull();
+  });
+});
+
+// 段階2 Task 6：印の無い charge.* を読む（Dispute の data.object には payment_intent と amount＝異議の額が入る。docs.stripe.com/api/disputes/object で確かめた）
+describe('parseRecitalChargeEvent', () => {
+  const dispute = (over: Record<string, unknown> = {}, type = 'charge.dispute.funds_withdrawn') => ({ id: 'evt_dp1', type, livemode: false,
+    data: { object: { id: 'du_1', object: 'dispute', charge: 'ch_1', payment_intent: 'pi_1', amount: 26500, metadata: {}, ...over } } });
+
+  it('charge.dispute.funds_withdrawn の知らせから pi と額を読む・印が無くても読む', () => {
+    expect(parseRecitalChargeEvent(dispute())).toEqual({ eventId: 'evt_dp1', type: 'charge.dispute.funds_withdrawn', livemode: false, piId: 'pi_1', amount: 26500 });
+    expect(parseRecitalChargeEvent({ ...dispute({ payment_intent: { id: 'pi_2' }, amount: 1000 }, 'charge.dispute.funds_reinstated'), livemode: true }))
+      .toEqual({ eventId: 'evt_dp1', type: 'charge.dispute.funds_reinstated', livemode: true, piId: 'pi_2', amount: 1000 });
+    // charge.refunded の data.object は Charge（payment_intent を持つ）
+    const refunded = { id: 'evt_rf', type: 'charge.refunded', livemode: false, data: { object: { id: 'ch_1', object: 'charge', payment_intent: 'pi_3', amount: 26500 } } };
+    expect(parseRecitalChargeEvent(refunded)).toMatchObject({ type: 'charge.refunded', piId: 'pi_3' });
+    expect(parseRecitalChargeEvent(dispute({ amount: undefined }))).toMatchObject({ piId: 'pi_1', amount: null });
+  });
+  it('charge. で始まらない・payment_intent が無い → null', () => {
+    expect(parseRecitalChargeEvent(dispute({}, 'payment_intent.succeeded'))).toBeNull();
+    expect(parseRecitalChargeEvent(dispute({ payment_intent: null }))).toBeNull();
+    expect(parseRecitalChargeEvent(dispute({ payment_intent: '' }))).toBeNull();
+    expect(parseRecitalChargeEvent({ id: 'evt_x', type: 'charge.dispute.created' })).toBeNull();
+    expect(parseRecitalChargeEvent({ type: 'charge.dispute.created', data: { object: { payment_intent: 'pi_1' } } })).toBeNull();
+    expect(parseRecitalChargeEvent(null)).toBeNull();
   });
 });
