@@ -285,6 +285,18 @@ it('ご案内は同じ金額を続けて出さず、元の金額に戻れば出�
   expect(keys).toEqual([`bank_guide:${hid}:26500:1`, `bank_guide:${hid}:32500:2`, `bank_guide:${hid}:26500:3`]);
 });
 
+it('ご案内の forceWait：送らずに待ちの行だけ作る（スタッフの作品の取りやめ・合同・出演とりやめ・戻すから。出すのは15分おきの回）', async () => {
+  const hid = await seedHousehold('t-mail', { total: 26500, cast: 'in', payMethod: 'bank' });
+  const before = sendEmailNoBcc.mock.calls.length;
+  await mail.maybeResendBankGuide(hid, { forceWait: true });
+  expect(sendEmailNoBcc.mock.calls.length).toBe(before);
+  const rows = await core.getAll("SELECT status, dedupe_key FROM recital_mail_log WHERE household_id=? AND mail_kind='bank_guide'", [hid]);
+  expect(rows.map((r) => [r.status, r.dedupe_key])).toEqual([['waiting', `bank_guide:${hid}:26500:1`]]);
+  // 同じ金額の2回目は、待ちの行があるので積まない
+  await mail.maybeResendBankGuide(hid, { forceWait: true });
+  expect(Number((await core.getOne("SELECT COUNT(*) n FROM recital_mail_log WHERE household_id=? AND mail_kind='bank_guide'", [hid])).n)).toBe(1);
+});
+
 it('ご案内：振込でない世帯・残り0・bank_text が空・返す分≧残り のときは出さない', async () => {
   const n = async (hid: number) => Number((await core.getOne("SELECT COUNT(*) n FROM recital_mail_log WHERE household_id=? AND mail_kind='bank_guide'", [hid])).n);
   const card = await seedHousehold('t-mail', { total: 26500, cast: 'in', payMethod: 'card' });

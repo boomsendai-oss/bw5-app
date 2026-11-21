@@ -11,6 +11,8 @@ import { isSelectable } from '@/lib/recitalEntryDb';
 import StaffEntryForm, { type StaffEntryWork } from './StaffEntryForm';
 
 export const dynamic = 'force-dynamic';
+// この画面のボタンの処理（お金が変わったあとの仕事・メールの待ちの積み）が、ふつうの時間で切れないように（Server Action はこの画面の時間を使う）
+export const maxDuration = 60;
 
 /** 今の受付の状態（時刻を読むのはここだけ。描画の中で Date.now を呼ばない） */
 function phaseNow(s: RecitalSettings): EntryPhase {

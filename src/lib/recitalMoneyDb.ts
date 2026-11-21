@@ -334,8 +334,9 @@ export async function recordManualPayment(
 /**
  * お金が変わったあとの仕事（21 のカードの作り直し、23 のご案内の出し直し）。書き込み（withWriteTx）の中から呼ばない。
  * 失敗は console.error だけで、呼んだ操作は止めない（throw しない）。
+ * opts.forceWait はご案内をその場で送らず待ちに積む（スタッフの作品の取りやめ・合同・出演とりやめ・戻す。最後の見直し I-1）。
  */
-export async function afterMoneyChanged(householdId: number, cause: 'total' | 'payment'): Promise<void> {
+export async function afterMoneyChanged(householdId: number, cause: 'total' | 'payment', opts: { forceWait?: boolean } = {}): Promise<void> {
   // カード（Task 21）：開いている支払いの額が今の払う額（0 も含む）とちがえば切る。新しい画面は、次に家庭が「払う」を押した時に作る
   try {
     const open = await getOne("SELECT amount FROM recital_checkouts WHERE household_id = ? AND status = 'open' ORDER BY id LIMIT 1", [householdId]);
@@ -358,7 +359,7 @@ export async function afterMoneyChanged(householdId: number, cause: 'total' | 'p
       if (h && String(h.pay_method) === 'bank' && String(h.status) === 'active') {
         // recitalMail はこのファイルを読むので、関数の中で読む
         const { maybeResendBankGuide } = await import('./recitalMail');
-        await maybeResendBankGuide(householdId);
+        await maybeResendBankGuide(householdId, { forceWait: opts.forceWait });
       }
     } catch (e) {
       console.error(`[recital] お振込みのご案内の出し直しに失敗しました household=${householdId}`, e instanceof Error ? e.message : String(e));

@@ -1186,11 +1186,14 @@ async function recomputeAndRefundTx(
   return refunds;
 }
 
-/** 書き込みのあと、合計が変わったかもしれない世帯ごとに afterMoneyChanged（失敗はログだけ） */
+/**
+ * 書き込みのあと、合計が変わったかもしれない世帯ごとに afterMoneyChanged（失敗はログだけ）。
+ * 世帯の数に上限が無いので、振込のご案内はその場で送らず待ちに積む（forceWait。出すのは15分おきの回。最後の見直し I-1）
+ */
 async function afterWorkChange(householdIds: number[]): Promise<void> {
   for (const hid of householdIds) {
     try {
-      await afterMoneyChanged(hid, 'total');
+      await afterMoneyChanged(hid, 'total', { forceWait: true });
     } catch (e) {
       console.error(`[recital] afterMoneyChanged に失敗しました household=${hid}`, errText(e));
     }

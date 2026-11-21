@@ -2,7 +2,8 @@
 // この世帯は待つ・延長、と「待つ」の印の読み方（waitState）。段階2 Task 21 で、返事待ちの返す分に家庭の返事を入れる resolveWaitingRefund を足した。
 // 決まりの正本は設計書 4-4（1867・1897〜1904行）・5-7（3196行）、決まり K48・K168・K187・K198・K206・K207・K217・K220。
 // どれも1回の withWriteTx の中で書き、記録（recital_changes）も同じ書き込みに入れる。変更の控えのメールは送らない（出演とりやめ・戻すで合計が
-// 変わると、afterMoneyChanged から、振込を選んでいて残りがある世帯に新しい金額の「お振込みのご案内」が出る。段階1の決まり）。
+// 変わると、afterMoneyChanged から、振込を選んでいて残りがある世帯に新しい金額の「お振込みのご案内」が出る。段階1の決まり。
+// その場では送らず待ちに積み、15分おきの回で出す。最後の見直し I-1）。
 // afterMoneyChanged は書き込みのあとに呼ぶ（書き込みの中から呼ばない）。まとめた世帯（status<>'active'）では何もさせない。
 import type { Transaction } from '@libsql/client';
 import { getOne, withWriteTx } from '@/lib/db';
@@ -28,10 +29,10 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const rowsOf = async (tx: Transaction, sql: string, args: (string | number | null)[]): Promise<any[]> => (await tx.execute({ sql, args })).rows as any[];
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** 書き込みはもう成り立っているので、あとの仕事の失敗はログだけにする */
-async function after(householdId: number, cause: 'total' | 'payment'): Promise<void> {
+/** 書き込みはもう成り立っているので、あとの仕事の失敗はログだけにする。forceWait は振込のご案内を待ちに積む（出演とりやめ・戻す） */
+async function after(householdId: number, cause: 'total' | 'payment', opts: { forceWait?: boolean } = {}): Promise<void> {
   try {
-    await afterMoneyChanged(householdId, cause);
+    await afterMoneyChanged(householdId, cause, opts);
   } catch (e) {
     console.error(`[recital] afterMoneyChanged に失敗しました household=${householdId}`, errText(e));
   }
@@ -150,7 +151,7 @@ export async function withdrawPeople(householdId: number, personIds: number[], x
     if (e instanceof Rollback) return e.result;
     throw e;
   }
-  if (out.ok && out.totalAfter !== out.totalBefore) await after(householdId, 'total');
+  if (out.ok && out.totalAfter !== out.totalBefore) await after(householdId, 'total', { forceWait: true });
   return out;
 }
 
@@ -203,7 +204,7 @@ export async function undoWithdraw(changeId: number, staffName: string): Promise
     return { ok: true, totalChanged: r.totalAfter !== r.totalBefore };
   });
   if (!out.ok) return out;
-  if (out.totalChanged) await after(householdId, 'total');
+  if (out.totalChanged) await after(householdId, 'total', { forceWait: true });
   return { ok: true };
 }
 

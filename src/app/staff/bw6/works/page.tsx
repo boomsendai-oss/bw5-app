@@ -12,6 +12,8 @@ import { WORK_ENTRY_MODE_LABEL, WORK_FEE_TYPE_LABEL, WORK_STATUS_LABEL } from '.
 import WorkForm, { type WorkFormValue } from './WorkForm';
 
 export const dynamic = 'force-dynamic';
+// この画面のボタンの処理（お金が変わったあとの仕事・メールの待ちの積み）が、ふつうの時間で切れないように（Server Action はこの画面の時間を使う）
+export const maxDuration = 60;
 
 type Counts = { in: number; maybe: number; paid: number; unpaid: number; snsNg: boolean };
 const ZERO: Counts = { in: 0, maybe: 0, paid: 0, unpaid: 0, snsNg: false };

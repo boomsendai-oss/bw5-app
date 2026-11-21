@@ -13,6 +13,8 @@ import { countRecitalMailsToday } from '@/lib/recitalMail';
 import MailTroublePanel from './MailTroublePanel';
 
 export const dynamic = 'force-dynamic';
+// この画面のボタンの処理（お金が変わったあとの仕事・メールの待ちの積み）が、ふつうの時間で切れないように（Server Action はこの画面の時間を使う）
+export const maxDuration = 60;
 
 const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
 const MANUAL_DAYS = 7;

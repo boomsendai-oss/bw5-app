@@ -87,16 +87,28 @@ describe('出演とりやめ（withdrawPeople）', () => {
     expect((await castsOf(h.personIds[0])).map((c) => c.status)).toEqual(['in']);
   });
 
-  it('振込を選んで残りがある世帯の一部を取りやめると、afterMoneyChanged から新しい金額の「お振込みのご案内」が出し直される（変更の控えは出ない）', async () => {
+  it('振込を選んで残りがある世帯の一部を取りやめると、新しい金額の「お振込みのご案内」が待ちに積まれる（その場では送らない・変更の控えは出ない）', async () => {
     const ev = 't-ops-2b';
     await seedEvent(ev, { settings: { suspended: '0', entry_open_at: '2026-11-01 00:00', bank_text: 'TEST-BANK-TEXT' } });
     await seedRules(ev); const w1 = await seedWork(ev, 'W01');
     const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }, { casts: [[w1, 'in']] }] });
     await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
+    const sent0 = sendEmailNoBcc.mock.calls.length;
     expect(await ops.withdrawPeople(h.householdId, [h.personIds[1]], W)).toMatchObject({ ok: true, totalBefore: 34500, totalAfter: 26500 });
-    const mails = await core.getAll('SELECT mail_kind, dedupe_key FROM recital_mail_log WHERE household_id = ? ORDER BY id', [h.householdId]);
+    const mails = await core.getAll('SELECT mail_kind, dedupe_key, status FROM recital_mail_log WHERE household_id = ? ORDER BY id', [h.householdId]);
     expect(mails.map((m) => m.mail_kind)).toEqual(['bank_guide']);
     expect(String(mails[0].dedupe_key)).toBe(`bank_guide:${h.householdId}:26500:1`);
+    expect(String(mails[0].status)).toBe('waiting');
+    expect(sendEmailNoBcc.mock.calls.length).toBe(sent0);
+    // 取りやめを戻すと、元の金額のご案内も待ちに積まれる（その場では送らない）
+    const c = await core.getOne("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'withdraw'", [h.householdId]);
+    expect(await ops.undoWithdraw(Number(c?.id), NAME)).toEqual({ ok: true });
+    const after = await core.getAll("SELECT dedupe_key, status FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'bank_guide' ORDER BY id", [h.householdId]);
+    expect(after.map((m) => [m.dedupe_key, m.status])).toEqual([
+      [`bank_guide:${h.householdId}:26500:1`, 'waiting'],
+      [`bank_guide:${h.householdId}:34500:2`, 'waiting'],
+    ]);
+    expect(sendEmailNoBcc.mock.calls.length).toBe(sent0);
   });
 
   it('理由が未払いは総点検の前は unpaid_locked', async () => {

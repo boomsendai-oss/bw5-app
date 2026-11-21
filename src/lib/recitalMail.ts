@@ -610,8 +610,10 @@ export async function countRecitalMailsToday(now: Date = new Date()): Promise<{ 
 /**
  * お振込みのご案内を（出し直しも）出す。振込の世帯・bank_text あり・返す分 todo＜残り・ご案内の金額＞0 のときだけ。
  * いちばん新しいご案内（取りやめ以外）と同じ金額なら出さない。鍵は bank_guide:<世帯id>:<金額>:<その世帯のご案内の記録の数＋1>（K208）。
+ * forceWait はその場で送らず待ちの行だけ作る（出すのは15分おきの flushWaitingMails。8:00〜21:00 だけ・1回20通まで）。
+ * スタッフの作品の取りやめ・合同・出演とりやめ・戻すのように、一度に多くの世帯の合計が変わる操作から使う（最後の見直し I-1）。
  */
-export async function maybeResendBankGuide(householdId: number): Promise<void> {
+export async function maybeResendBankGuide(householdId: number, opts: { forceWait?: boolean } = {}): Promise<void> {
   const money = await readHouseholdMoney(householdId);
   if (money.payMethod !== 'bank') return;
   const h = await getOne('SELECT event_key FROM recital_households WHERE id = ?', [householdId]);
@@ -624,7 +626,7 @@ export async function maybeResendBankGuide(householdId: number): Promise<void> {
   const rows = await getAll("SELECT dedupe_key, status FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'bank_guide' ORDER BY id DESC", [householdId]);
   const latest = rows.find((r) => r.status !== 'cancelled');
   if (latest && Number(String(latest.dedupe_key ?? '').split(':')[2]) === amount) return;
-  await sendRecitalMail({ kind: 'bank_guide', householdId, dedupeKey: `bank_guide:${householdId}:${amount}:${rows.length + 1}` });
+  await sendRecitalMail({ kind: 'bank_guide', householdId, dedupeKey: `bank_guide:${householdId}:${amount}:${rows.length + 1}`, forceWait: opts.forceWait });
 }
 
 // ---------- 段階2 Task 4：スタッフ宛のメール（週のまとめ・見回りの失敗） ----------

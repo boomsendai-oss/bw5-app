@@ -20,7 +20,8 @@ let money: typeof import('../recitalMoneyDb');
 let ops: typeof import('../recitalHouseholdOps');
 
 // 合計が変わったあとの振込のご案内の出し直しは本物の送信を呼ばない（送る口だけ mock）
-const emailMock = () => ({ isMailConfigured: () => true, sendEmailNoBcc: async () => {}, sendEmail: async () => {} });
+const sendEmailNoBcc = vi.fn(async () => {});
+const emailMock = () => ({ isMailConfigured: () => true, sendEmailNoBcc: () => sendEmailNoBcc(), sendEmail: () => sendEmailNoBcc() });
 vi.mock('@/lib/email', () => emailMock());
 vi.mock('@/lib/email.ts', () => emailMock());
 
@@ -244,6 +245,35 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
     expect((await core.getOne('SELECT status, merged_into FROM recital_works WHERE id=?', [from]))).toMatchObject({ status: 'open', merged_into: null });
     expect((await core.getAll('SELECT id FROM recital_refunds WHERE household_id = ?', [both.householdId]))).toHaveLength(0);
     expect((await money.readHouseholdMoney(both.householdId)).m.total).toBe(32500);
+  });
+});
+
+describe('作品の取りやめ・合同のあとの「お振込みのご案内」（最後の見直し I-1）', () => {
+  const bankSetup = async (ev: string) => {
+    await seedEvent(ev, { settings: { bank_text: 'TEST-BANK-TEXT' } }); await seedRules(ev);
+  };
+  const guides = async (hid: number) =>
+    (await core.getAll("SELECT dedupe_key, status FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'bank_guide' ORDER BY id", [hid]))
+      .map((r) => [String(r.dedupe_key), String(r.status)]);
+  it('dropWork：振込を選んで残りがある世帯のご案内は待ちに積むだけ（その場では送らない）', async () => {
+    const ev = 't-works-bg1'; await bankSetup(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
+    await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
+    const sent0 = sendEmailNoBcc.mock.calls.length;
+    expect(await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0])).toMatchObject({ ok: true, households: 1 });
+    expect(await guides(h.householdId)).toEqual([[`bank_guide:${h.householdId}:26500:1`, 'waiting']]);
+    expect(sendEmailNoBcc.mock.calls.length).toBe(sent0);
+  });
+  it('mergeWork：合計が下がった振込の世帯のご案内も待ちに積むだけ', async () => {
+    const ev = 't-works-bg2'; await bankSetup(ev);
+    const into = await seedWork(ev, 'W01'); const from = await seedWork(ev, 'W02');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }] });
+    await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
+    const sent0 = sendEmailNoBcc.mock.calls.length;
+    expect(await entry.mergeWork(from, into, 1, RECITAL_STAFF_NAMES[0])).toMatchObject({ ok: true });
+    expect(await guides(h.householdId)).toEqual([[`bank_guide:${h.householdId}:26500:1`, 'waiting']]);
+    expect(sendEmailNoBcc.mock.calls.length).toBe(sent0);
   });
 });
 
