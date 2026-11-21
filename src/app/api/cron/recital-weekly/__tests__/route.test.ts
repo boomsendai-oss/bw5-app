@@ -12,6 +12,7 @@ vi.mock('@/lib/recitalSummaryDb', () => ({ getSummaryFacts: vi.fn() }));
 vi.mock('@/lib/recitalMail', () => ({ sendStaffMail: vi.fn(async () => ({ status: 'sent' })) }));
 vi.mock('@/lib/recitalInstructorDb', () => ({ queueInstructorMails: vi.fn(async () => ({ queued: 0 })) }));
 vi.mock('@/lib/recitalOutputsDb', () => ({ refreshOutputs: vi.fn(async () => ({ ready: 0, waiting: 0 })) }));
+vi.mock('@/lib/notify', () => ({ notifyTaro: vi.fn(async () => undefined) }));
 
 import { getAll } from '@/lib/db';
 import { getRecitalSettings } from '@/lib/recitalDb';
@@ -19,6 +20,7 @@ import { getSummaryFacts } from '@/lib/recitalSummaryDb';
 import { sendStaffMail } from '@/lib/recitalMail';
 import { queueInstructorMails } from '@/lib/recitalInstructorDb';
 import { refreshOutputs } from '@/lib/recitalOutputsDb';
+import { notifyTaro } from '@/lib/notify';
 import { GET, POST } from '../route';
 
 const send = vi.mocked(sendStaffMail);
@@ -73,6 +75,25 @@ describe('/api/cron/recital-weekly', () => {
     send.mockResolvedValueOnce({ status: 'duplicate' }).mockResolvedValueOnce({ status: 'no_address' });
     expect(await (await GET(req(auth))).json()).toEqual({ ok: true, sent: 0 });
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('まとめを送れなかった（failed）週は TARO に知らせる（件名と数だけ・本文は入れない）。sent・duplicate・no_address では知らせない（最後の見直し I-4）', async () => {
+    vi.setSystemTime(new Date('2026-12-20T23:20:00Z'));
+    events([{ event_key: 'bw6-a', is_test: 0 }, { event_key: 'bw6-b', is_test: 0 }, { event_key: 'bw6-c', is_test: 0 }]);
+    vi.mocked(getRecitalSettings).mockResolvedValue(parseRecitalSettings([
+      { key: 'entry_open_at', value: '2026-12-15 12:00' }, { key: 'bank_close_on', value: '2027-03-31' },
+      { key: 'staff_mail_to', value: 'a@example.com,b@example.com' },
+    ]));
+    send.mockResolvedValueOnce({ status: 'failed' }).mockResolvedValueOnce({ status: 'duplicate' }).mockResolvedValueOnce({ status: 'sent' });
+    expect(await (await POST(req(auth))).json()).toEqual({ ok: true, sent: 1 });
+    const notify = vi.mocked(notifyTaro);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toEqual({
+      subject: '今週のまとめ（12月21日）を送れませんでした',
+      subjectPrefix: '【BOOM】BW6',
+      body: 'スタッフ宛 2人のうち、送れなかった人がいます。メールの設定と staff_mail_to を確かめてください。',
+    });
+    expect(JSON.stringify(notify.mock.calls[0][0])).not.toContain('出る人');
   });
 
   it('火曜は送らない（材料も読まない）', async () => {

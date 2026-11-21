@@ -8,7 +8,7 @@
 // 材料は recitalSummaryDb の getSummaryFacts、文は recitalSummary の buildWeeklySummary、送るのは recitalMail の sendStaffMail
 // （staff_mail_to の全部に1通ずつ。空なら TARO への知らせ。同じ日の2回目は duplicate）。
 // 試しの発表会（is_test=1）には送らない（SQL とコードの両方で外す）。1つの発表会が落ちても、ほかは続ける。
-// 返す物とログに、名前・金額を入れない（返すのは送った数だけ）。
+// 返す物とログに、名前・金額を入れない（返すのは送った数だけ）。送れなかった（failed）週は TARO に件名と人数だけ知らせる。
 // 段階2 Task 25：まとめの前に、作る物と期限の一覧の自動の確かめ（refreshOutputs）を回す（試しでない発表会・まとめを出す月曜だけ）。
 // 段階2 Task 24：同じ月曜の朝に、イントラ宛の「今週の人数」（queueInstructorMails(…, 'instructor_weekly')）を積む。こちらは試しの発表会でも積む
 // （送る時に test_mail_to へすりかわる）。送るのは待ちを出す回（見回りのア・15分おき）。積むのが落ちても週のまとめは止めない。
@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAll } from '@/lib/db';
 import { STAFF_ORIGIN } from '@/lib/appOrigin';
 import { cronAuthorized } from '@/lib/inboxAlert/cronAuth';
+import { notifyTaro } from '@/lib/notify';
 import { nowJstOf } from '@/lib/recitalAsk';
 import { getRecitalSettings } from '@/lib/recitalDb';
 import { queueInstructorMails } from '@/lib/recitalInstructorDb';
@@ -59,6 +60,18 @@ async function handle(req: NextRequest) {
       const { subject, text } = buildWeeklySummary(facts, URLS);
       const res = await sendStaffMail({ eventKey, kind: 'weekly_summary', dedupeKey: `weekly_summary:${eventKey}:${facts.dateJst}`, subject, text }, now);
       if (res.status === 'sent') sent++;
+      // 送れなかった週は TARO に知らせる（件名と人数だけ。本文は入れない。送り直しの一覧にこの行は出ないため。最後の見直し I-4）
+      if (res.status === 'failed') {
+        try {
+          await notifyTaro({
+            subject: `${subject.replace(/^【BOOM】BW6\s*/, '')}を送れませんでした`,
+            subjectPrefix: '【BOOM】BW6',
+            body: `スタッフ宛 ${s.staff_mail_to.length}人のうち、送れなかった人がいます。メールの設定と staff_mail_to を確かめてください。`,
+          });
+        } catch (e) {
+          console.error(`[recital-weekly] 送れなかった知らせを出せませんでした event=${eventKey}`, e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
+        }
+      }
     } catch (e) {
       // ほかの発表会は続ける。エラーの文は中身を含むことがあるので、recital_ の決まった言葉のほかは出さない
       console.error(`[recital-weekly] まとめを送れませんでした event=${eventKey}`, e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
