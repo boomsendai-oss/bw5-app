@@ -10,6 +10,7 @@ import { isIsoDate, nowUtcIso, shiftDays, todayJst, weekdayJst } from '@/lib/dat
 import {
   MAIL_SEND_FROM,
   MAIL_SEND_UNTIL,
+  RECITAL_STAFF_NAMES,
   deadlineMs,
   jstToMs,
   payGate,
@@ -472,4 +473,51 @@ export async function maybeResendBankGuide(householdId: number): Promise<void> {
   const latest = rows.find((r) => r.status !== 'cancelled');
   if (latest && Number(String(latest.dedupe_key ?? '').split(':')[2]) === amount) return;
   await sendRecitalMail({ kind: 'bank_guide', householdId, dedupeKey: `bank_guide:${householdId}:${amount}:${rows.length + 1}` });
+}
+
+// ---------- 段階2 Task 3：届かなかった・止まったメールの送り直し ----------
+
+/** 1回に送り直す行の数（その場で送るのは 10 通まで＝MAIL_NOW_MAX と同じ数） */
+export const RESEND_MAX = 10;
+/** waiting のまま sent_at（取った印）が入って、この分数たった行は「取ったあとに止まった」行 */
+export const MAIL_STUCK_MINUTES = 30;
+
+/** 止まった行か：status='waiting'・sent_at あり・sent_at が now より MAIL_STUCK_MINUTES 分以上前（時刻は Date でくらべる） */
+export function isStuckMail(row: { status: unknown; sent_at: unknown }, now: Date): boolean {
+  if (String(row.status) !== 'waiting' || row.sent_at == null) return false;
+  const ms = Date.parse(String(row.sent_at));
+  return Number.isFinite(ms) && now.getTime() - ms >= MAIL_STUCK_MINUTES * 60_000;
+}
+
+/**
+ * 届かなかった（failed）・止まった（stuck）世帯の行を送り直す。世帯の行だけ（household_id が空の行＝スタッフ宛・イントラ宛は skipped）。
+ * 行を waiting・sent_at=NULL・error=NULL に戻してから、取って（claimLog）同じ行を deliver に通す。dedupe_key は変えない。
+ * 1回 RESEND_MAX 行まで（それより後ろは skipped）。取りやめ・送った行・ふつうの待ち・JST 8:00〜21:00 の外は skipped（行は変えない）。
+ * staffName は RECITAL_STAFF_NAMES のどれか（ちがえば投げる）。
+ */
+export async function resendFailedMails(
+  logIds: number[], staffName: string, now: Date = new Date(),
+): Promise<{ sent: number; failed: number; skipped: number }> {
+  if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_mail:staff_name');
+  const ids = [...new Set(logIds.filter((x) => Number.isInteger(x) && x > 0))];
+  const out = { sent: 0, failed: 0, skipped: logIds.length - ids.length };
+  for (const [i, logId] of ids.entries()) {
+    if (i >= RESEND_MAX || !inSendWindow(now)) { out.skipped++; continue; }
+    const r = await getOne('SELECT household_id, mail_kind, dedupe_key, status, sent_at FROM recital_mail_log WHERE id = ?', [logId]);
+    if (!r || r.household_id == null || !(String(r.status) === 'failed' || isStuckMail(r, now))) { out.skipped++; continue; }
+    // 見たときと同じ状態のときだけ戻す（ほかの出し手が先に動いたら戻さない）
+    const reset = await execute(
+      "UPDATE recital_mail_log SET status = 'waiting', sent_at = NULL, error = NULL WHERE id = ? AND status = ? AND sent_at IS ?",
+      [logId, String(r.status), r.sent_at == null ? null : String(r.sent_at)],
+    );
+    if (reset.rowsAffected !== 1 || !(await claimLog(logId, now))) { out.skipped++; continue; }
+    const res = await deliver(
+      { logId, kind: String(r.mail_kind) as MailKind, householdId: Number(r.household_id), dedupeKey: r.dedupe_key == null ? null : String(r.dedupe_key) },
+      undefined,
+      now,
+    );
+    if (res === 'sent') out.sent++;
+    else out.failed++;
+  }
+  return out;
 }

@@ -343,3 +343,89 @@ it('countRecitalMailsToday：夜に待ちになって次の朝に出したメー
   expect((await mail.countRecitalMailsToday(at('2027-03-01 23:00'))).count).toBe(before20);
   expect((await mail.countRecitalMailsToday(at('2027-03-02 12:00'))).count).toBe(before21 + 1);
 });
+
+// ---------- 段階2 Task 3：届かなかった・止まったメールの送り直し ----------
+
+describe('resendFailedMails', () => {
+  const statusOf = async (id: number) => (await core.getOne('SELECT status, sent_at, error, dedupe_key FROM recital_mail_log WHERE id = ?', [id]));
+
+  it('送り直し：failed の行を waiting に戻して送る・同じ dedupe_key のまま・sent の行は skipped', async () => {
+    await seedRecitalTestEvent('t-mail-resend');
+    const hid = await seedHousehold('t-mail-resend', { total: 0, cast: 'in' });
+    sendEmailNoBcc.mockRejectedValueOnce(Object.assign(new Error('down'), { code: 'ECONNECTION' }));
+    const bad = await mail.sendRecitalMail({ kind: 'complete', householdId: hid, dedupeKey: `complete:${hid}` }, at('2026-12-20 10:00'));
+    expect(bad.status).toBe('failed');
+    const hid2 = await seedHousehold('t-mail-resend', { total: 26500, cast: 'in' });
+    const ok = await mail.sendRecitalMail({ kind: 'receipt', householdId: hid2 }, at('2026-12-20 10:00'));
+    expect(ok.status).toBe('sent');
+    sendEmailNoBcc.mockClear();
+    const r = await mail.resendFailedMails([bad.logId!, ok.logId!], 'TARO', at('2026-12-20 11:00'));
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1 });
+    expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
+    expect(lastCall().subject).toContain('完了');
+    const row = await statusOf(bad.logId!);
+    expect(row.status).toBe('sent');
+    expect(row.error).toBeNull();
+    expect(row.dedupe_key).toBe(`complete:${hid}`);
+    expect(Number((await core.getOne('SELECT COUNT(*) n FROM recital_mail_log WHERE household_id = ?', [hid])).n)).toBe(1);
+  });
+
+  it('止まった行（waiting で sent_at が30分より前）も送り直す。取りやめ・取って間もない行は skipped', async () => {
+    await seedRecitalTestEvent('t-mail-resend2');
+    const hid = await seedHousehold('t-mail-resend2', { total: 26500, cast: 'in' });
+    const ins = async (status: string, sentAt: string | null) =>
+      Number((await core.execute(
+        "INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, sent_at, created_at) VALUES ('t-mail-resend2', ?, 'resend_url', ?, ?, ?)",
+        [hid, status, sentAt, at('2026-12-20 09:00').toISOString()],
+      )).lastInsertRowid);
+    const stuck = await ins('waiting', at('2026-12-20 10:00').toISOString());
+    const fresh = await ins('waiting', at('2026-12-20 10:45').toISOString());
+    const cancelled = await ins('cancelled', null);
+    const r = await mail.resendFailedMails([stuck, fresh, cancelled], 'KEIKO', at('2026-12-20 11:00'));
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 2 });
+    expect((await statusOf(stuck)).status).toBe('sent');
+    expect((await statusOf(fresh)).status).toBe('waiting');
+    expect((await statusOf(cancelled)).status).toBe('cancelled');
+  });
+
+  it('1回 10 行まで（11行目は skipped）', async () => {
+    await seedRecitalTestEvent('t-mail-resend3');
+    const ids: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const hid = await seedHousehold('t-mail-resend3', { total: 26500, cast: 'in' });
+      configured = false;
+      ids.push((await mail.sendRecitalMail({ kind: 'resend_url', householdId: hid }, at('2026-12-20 10:00'))).logId!);
+      configured = true;
+    }
+    const r = await mail.resendFailedMails(ids, 'TARO', at('2026-12-20 11:00'));
+    expect(r).toEqual({ sent: 10, failed: 0, skipped: 1 });
+    expect((await statusOf(ids[10])).status).toBe('failed');
+  }, 60_000);
+
+  it('household_id が空の行は skipped（deliver に通さない）', async () => {
+    const id = Number((await core.execute(
+      "INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, error, created_at) VALUES ('t-mail-resend', NULL, 'weekly_summary', 'failed', '送信に失敗', ?)",
+      [new Date().toISOString()],
+    )).lastInsertRowid);
+    sendEmailNoBcc.mockClear();
+    sendEmail.mockClear();
+    const r = await mail.resendFailedMails([id], 'TARO', at('2026-12-20 11:00'));
+    expect(r).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+    const row = await statusOf(id);
+    expect(row.status).toBe('failed');
+    expect(row.error).toBe('送信に失敗');
+  });
+
+  it('送り直しでもまた送れなければ failed に戻る・名前が決まった3人以外なら投げる', async () => {
+    await seedRecitalTestEvent('t-mail-resend4');
+    const hid = await seedHousehold('t-mail-resend4', { total: 26500, cast: 'in' });
+    configured = false;
+    const r0 = await mail.sendRecitalMail({ kind: 'resend_url', householdId: hid }, at('2026-12-20 10:00'));
+    expect(await mail.resendFailedMails([r0.logId!], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 0, failed: 1, skipped: 0 });
+    configured = true;
+    expect((await statusOf(r0.logId!)).status).toBe('failed');
+    await expect(mail.resendFailedMails([r0.logId!], 'だれか', at('2026-12-20 11:00'))).rejects.toThrow();
+  });
+});
