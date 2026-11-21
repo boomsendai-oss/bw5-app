@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import type { Transaction } from '@libsql/client';
 import { batch, getAll, getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso, todayJst } from '@/lib/dateJst';
-import { normalizeEmail, normalizePhone, RECITAL_STAFF_NAMES } from '@/lib/recital';
+import { entryPhase, normalizeEmail, normalizePhone, RECITAL_STAFF_NAMES } from '@/lib/recital';
 import { getRecitalSettings, loadMembersLite, logChangeTx } from '@/lib/recitalDb';
 import { insertPersonTx } from '@/lib/recitalEntryDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
@@ -37,26 +37,26 @@ export type MocchinRow = {
   workId: number | null;
 };
 
-type EntryLite = { id: number; name: string; kana: string; phone: string; email: string; classNumber: string; isMember: boolean };
+type EntryLite = { id: number; name: string; kana: string; phone: string; email: string; classNumber: string; isMember: boolean; guardianName: string };
 
 const str = (v: unknown) => (v == null ? '' : String(v));
 
 function entryOf(r: Record<string, unknown>): EntryLite {
   return {
     id: Number(r.id), name: str(r.name), kana: str(r.kana), phone: str(r.phone), email: str(r.email),
-    classNumber: str(r.class_number), isMember: Number(r.is_member) === 1,
+    classNumber: str(r.class_number), isMember: Number(r.is_member) === 1, guardianName: str(r.guardian_name).trim(),
   };
 }
 
 /** 読む申込：status='active' で、試しの申込（スタッフのメモに「テスト」）でない物（仮＝「作る前に止まって聞く物」7） */
 async function readEntries(): Promise<EntryLite[]> {
-  const rows = await getAll("SELECT id, name, kana, phone, email, class_number, is_member, staff_note FROM mocchin_entries WHERE status = 'active' ORDER BY id");
+  const rows = await getAll("SELECT id, name, kana, phone, email, class_number, is_member, guardian_name, staff_note FROM mocchin_entries WHERE status = 'active' ORDER BY id");
   return rows.filter((r) => !isMocchinTestEntry(str(r.staff_note))).map((r) => entryOf(r));
 }
 
 async function readEntry(entryId: number): Promise<EntryLite | null> {
   if (!Number.isInteger(entryId) || entryId <= 0) return null;
-  const r = await getOne('SELECT id, name, kana, phone, email, class_number, is_member, staff_note, status FROM mocchin_entries WHERE id = ?', [entryId]);
+  const r = await getOne('SELECT id, name, kana, phone, email, class_number, is_member, guardian_name, staff_note, status FROM mocchin_entries WHERE id = ?', [entryId]);
   if (!r || r.status !== 'active' || isMocchinTestEntry(str(r.staff_note))) return null;
   return entryOf(r);
 }
@@ -113,21 +113,33 @@ async function alreadyTx(tx: Transaction, eventKey: string, entryId: number): Pr
  * 「クラスのナンバーにも出るか」の yes／no／undecided のため。仮に決めた）。それ以外は null。
  */
 export async function mocchinWorkId(eventKey: string, classNumber: string): Promise<number | null> {
-  const works = await getAll(
+  return pickMocchinWork(await readSeparateWorks(eventKey), classNumber);
+}
+
+type SeparateWork = { id: number; workCode: string; title: string };
+
+async function readSeparateWorks(eventKey: string): Promise<SeparateWork[]> {
+  const rows = await getAll(
     "SELECT id, work_code, title FROM recital_works WHERE event_key = ? AND fee_type = 'separate' AND status <> 'dropped' ORDER BY sort_order, id",
     [eventKey],
   );
-  const key = (classNumber ?? '').normalize('NFKC').trim();
+  return rows.map((w) => ({ id: Number(w.id), workCode: str(w.work_code), title: str(w.title) }));
+}
+
+function pickMocchinWork(works: SeparateWork[], classNumber: string): number | null {
+  const norm = (v: string) => v.normalize('NFKC').trim();
+  const key = norm(classNumber ?? '');
   if (key !== '') {
-    const hit = works.find((w) => str(w.work_code).normalize('NFKC').trim() === key || str(w.title).normalize('NFKC').trim() === key);
-    if (hit) return Number(hit.id);
+    const hit = works.find((w) => norm(w.workCode) === key || norm(w.title) === key);
+    if (hit) return hit.id;
   }
-  return works.length === 1 ? Number(works[0].id) : null;
+  return works.length === 1 ? works[0].id : null;
 }
 
 /** 一覧（読むのは status='active' の申込だけ。試しの申込は読まない）。done は読み終えた申込 */
 export async function listMocchinRows(eventKey: string): Promise<MocchinRow[]> {
-  const [entries, people, done] = await Promise.all([readEntries(), readPeople(eventKey), doneEntryIds(eventKey)]);
+  // 作品は1回だけ読み、申込ごとに使い回す
+  const [entries, people, done, works] = await Promise.all([readEntries(), readPeople(eventKey), doneEntryIds(eventKey), readSeparateWorks(eventKey)]);
   const byId = new Map(people.map((p) => [p.personId, p]));
   const out: MocchinRow[] = [];
   for (const e of entries) {
@@ -139,7 +151,7 @@ export async function listMocchinRows(eventKey: string): Promise<MocchinRow[]> {
       name: e.name,
       kana: e.kana,
       classNumber: e.classNumber,
-      workId: await mocchinWorkId(eventKey, e.classNumber),
+      workId: pickMocchinWork(works, e.classNumber),
     });
   }
   return out;
@@ -220,6 +232,8 @@ export async function importMocchinEntry(
         }
       } else {
         const name = splitMocchinName(entry.name);
+        // 連絡する人：保護者の名前があればその人（カナは申込に無いので空）。無ければ本人
+        const contact = entry.guardianName !== '' ? splitMocchinName(entry.guardianName) : null;
         const kana = splitMocchinName(entry.kana.normalize('NFKC'));
         const toKata = (s: string) => s.replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
         const email = entry.email.trim() === '' ? null : normalizeEmail(entry.email);
@@ -239,7 +253,8 @@ export async function importMocchinEntry(
                     email, phone, edit_token, source, status, applied_at, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mocchin', 'active', ?, ?)`,
               args: [
-                eventKey, Number(hs.rows[0].n), pick, name.last, name.first, toKata(kana.last), toKata(kana.first),
+                eventKey, Number(hs.rows[0].n), pick, contact ? contact.last : name.last, contact ? contact.first : name.first,
+                contact ? null : toKata(kana.last), contact ? null : toKata(kana.first),
                 email, phone, randomBytes(24).toString('hex'), at, at,
               ],
             });
@@ -280,7 +295,7 @@ export async function importMocchinEntry(
 /**
  * MOCCHIN から読んだ人（世帯に source='mocchin' の出演がある・生年月日が空）の生年月日を、マイページから家庭が入れる
  * （「作る前に止まって聞く物」7 の案 (b)：作る）。入れたら会員の照合をやり直す（失敗しても生年月日は入っている）。
- * もう生年月日がある人・ほかの世帯の人・先の日・読めない日は invalid。記録 birthday_set（人の id だけ。日付は入れない）。
+ * もう生年月日がある人・ほかの世帯の人・先の日・読めない日・受付を止めている間は invalid。照合のやり直しは match_status が pending の時だけ。記録 birthday_set（人の id だけ。日付は入れない）。
  */
 export async function setMocchinBirthday(
   token: string, personId: number, birthday: string, now: Date = new Date(),
@@ -292,6 +307,9 @@ export async function setMocchinBirthday(
   const p = d.people.find((x) => Number(x.id) === Number(personId) && x.status === 'active');
   if (!p || p.birthday != null) return { ok: false, code: 'invalid' };
   if (!d.casts.some((c) => Number(c.person_id) === Number(p.id) && c.source === 'mocchin')) return { ok: false, code: 'invalid' };
+  // インスタの欄（updateInstaHandle）と同じく、受付を止めている間は入れられない
+  const settings = await getRecitalSettings(d.household.event_key);
+  if (entryPhase(settings, now.getTime(), d.household.extend_until) === 'suspended') return { ok: false, code: 'invalid' };
   const householdId = Number(d.household.id);
   const changed = await withWriteTx(async (tx) => {
     const r = await tx.execute({ sql: 'UPDATE recital_people SET birthday = ? WHERE id = ? AND household_id = ? AND birthday IS NULL', args: [bd, p.id, householdId] });
@@ -300,12 +318,17 @@ export async function setMocchinBirthday(
     return true;
   });
   if (!changed) return { ok: false, code: 'invalid' };
+  // 照合は確認待ち（pending）の時だけやり直す（スタッフが先に決めた照合は消さない）
+  if (p.match_status !== 'pending') return { ok: true };
   try {
     const m = matchMember(
       { lastName: p.last_name, firstName: p.first_name ?? '', lastKana: p.last_kana ?? '', firstKana: p.first_kana ?? '', birthday: bd },
       await loadMembersLite(),
     );
-    await batch([{ sql: 'UPDATE recital_people SET member_id = ?, match_status = ? WHERE id = ?', args: [m.status === 'auto' ? m.memberId : null, m.status, p.id] }]);
+    await batch([{
+      sql: "UPDATE recital_people SET member_id = ?, match_status = ? WHERE id = ? AND match_status = 'pending'",
+      args: [m.status === 'auto' ? m.memberId : null, m.status, p.id],
+    }]);
   } catch (e) {
     console.error(`[recital] 生年月日のあとの照合に失敗しました person=${p.id}`, e instanceof Error ? e.message.slice(0, 80) : 'unknown');
   }

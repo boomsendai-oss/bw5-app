@@ -66,7 +66,7 @@ function Row(props: { ev: string; row: MocchinRowView; name: string }) {
         <span className="text-sm text-sand-800">{row.kana}</span>
         {row.done && <span className="rounded bg-brand-50 px-2 text-xs font-bold text-brand-700">読み込みずみ</span>}
       </div>
-      <p className="mt-1 text-sm">作品：{row.workTitle ?? '決まりません（作品の画面で、別建ての作品に番号を入れてください）'}</p>
+      <p className="mt-1 text-sm">作品：{row.workTitle ?? '決まりません（別建て（MOCCHIN）の作品が2本以上あります。1本にしてから読み込んでください）'}</p>
       {!row.done && (
         <div className="mt-3 space-y-2">
           {row.candidates.length === 0 ? (

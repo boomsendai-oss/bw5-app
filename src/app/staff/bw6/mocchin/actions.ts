@@ -14,7 +14,7 @@ const PATH = '/staff/bw6/mocchin';
 const MESSAGES: Record<MocchinImportCode, string> = {
   already: 'この申込は、もう読み込んであります。画面を開き直してください',
   not_found: 'この申込は、取り消されたか試しの申込です。画面を開き直してください',
-  no_work: 'MOCCHIN の作品が決まりません。作品の画面で、別建て（MOCCHIN）の作品に番号を入れてください',
+  no_work: '別建て（MOCCHIN）の作品が2本以上あります。1本にしてから読み込んでください',
   not_candidate: 'この人は候補に入っていません。画面を開き直してください',
   bad_staff: '名前を選んでください',
   busy: 'ただいま混み合っています。もう一度押してください',

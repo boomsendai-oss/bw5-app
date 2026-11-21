@@ -61,12 +61,12 @@ async function family(ev: string, w: Record<string, number>, o: { kana: [string,
 }
 
 /** MOCCHIN の申込1件（架空の名前・example.com） */
-async function entry(o: { name: string; kana: string; phone: string; email: string; status?: string; staffNote?: string; classNumber?: string; isMember?: 0 | 1 }): Promise<number> {
+async function entry(o: { name: string; kana: string; phone: string; email: string; status?: string; staffNote?: string; classNumber?: string; isMember?: 0 | 1; guardian?: string }): Promise<number> {
   const now = new Date().toISOString();
   const r = await core.execute(
-    `INSERT INTO mocchin_entries (status, name, kana, age, phone, email, is_member, class_number, staff_note, applied_on, created_at, updated_at)
-     VALUES (?, ?, ?, '10', ?, ?, ?, ?, ?, '2026-11-20', ?, ?)`,
-    [o.status ?? 'active', o.name, o.kana, o.phone, o.email, o.isMember ?? 0, o.classNumber ?? 'yes', o.staffNote ?? '', now, now],
+    `INSERT INTO mocchin_entries (status, name, kana, age, guardian_name, phone, email, is_member, class_number, staff_note, applied_on, created_at, updated_at)
+     VALUES (?, ?, ?, '10', ?, ?, ?, ?, ?, ?, '2026-11-20', ?, ?)`,
+    [o.status ?? 'active', o.name, o.kana, o.guardian ?? '', o.phone, o.email, o.isMember ?? 0, o.classNumber ?? 'yes', o.staffNote ?? '', now, now],
   );
   return Number(r.lastInsertRowid);
 }
@@ -222,6 +222,7 @@ describe('家庭の側：MOCCHIN の出演は家庭から変えられない', ()
     const all = await fam.withdrawAllByFamily(token, { now: t });
     expect(all).toMatchObject({ ok: true });
     expect(await mocchinCasts(f.pid)).toEqual([{ id: expect.any(Number), work_id: w.W12, status: 'in' }]);
+    expect((await core.getOne('SELECT status FROM recital_casts WHERE person_id = ? AND work_id = ?', [f.pid, w.W01])).status).toBe('out');
   });
 });
 
@@ -236,10 +237,51 @@ describe('setMocchinBirthday（MOCCHIN だけの人のマイページの生年�
     expect(await mo.setMocchinBirthday(token, r.personId, '2014-07-07', NOW)).toEqual({ ok: true });
     const p = await core.getOne('SELECT birthday, match_status FROM recital_people WHERE id = ?', [r.personId]);
     expect(p.birthday).toBe('2014-07-07');
-    expect(p.match_status).not.toBeNull();
+    expect(p.match_status).toBe('unmatched');
     expect(await mo.setMocchinBirthday(token, r.personId, '2014-07-08', NOW)).toEqual({ ok: false, code: 'invalid' });
     const log = await core.getAll("SELECT after_json FROM recital_changes WHERE person_id = ? AND action = 'birthday_set'", [r.personId]);
     expect(log).toHaveLength(1);
     expect(String(log[0].after_json)).not.toContain('2014');
+  });
+
+  it('会員と合えば auto で会員の id が入る・スタッフが先に決めた照合（pending 以外）は消さない', async () => {
+    const { seedMember } = await import('./recitalStaffSeed');
+    const { ev } = await newEvent();
+    const memberId = await seedMember({ fullName: '中村 澪', kana: 'ナカムラ ミオ', birthday: '2013-03-03' });
+    const e1 = await entry({ name: '中村 澪', kana: 'ナカムラ ミオ', phone: '09012340012', email: 'bd2@example.com' });
+    const r1 = await mo.importMocchinEntry(ev, e1, { newPerson: true }, STAFF, NOW);
+    const tok = async (hid: number) => String((await core.getOne('SELECT edit_token FROM recital_households WHERE id = ?', [hid])).edit_token);
+    expect(await mo.setMocchinBirthday(await tok(r1.householdId), r1.personId, '2013-03-03', NOW)).toEqual({ ok: true });
+    expect({ ...(await core.getOne('SELECT match_status, member_id FROM recital_people WHERE id = ?', [r1.personId])) }).toEqual({ match_status: 'auto', member_id: memberId });
+
+    // スタッフが「会員ではない」（none）と決めたあとに家庭が生年月日を入れても、照合は変わらない
+    const e2 = await entry({ name: '中村 澪', kana: 'ナカムラ ミオ', phone: '09012340013', email: 'bd3@example.com' });
+    const r2 = await mo.importMocchinEntry(ev, e2, { newPerson: true }, STAFF, NOW);
+    await core.execute("UPDATE recital_people SET match_status = 'none', member_id = NULL WHERE id = ?", [r2.personId]);
+    expect(await mo.setMocchinBirthday(await tok(r2.householdId), r2.personId, '2013-03-03', NOW)).toEqual({ ok: true });
+    expect({ ...(await core.getOne('SELECT birthday, match_status, member_id FROM recital_people WHERE id = ?', [r2.personId])) })
+      .toEqual({ birthday: '2013-03-03', match_status: 'none', member_id: null });
+  });
+
+  it('受付を止めている間は入れられない（インスタの欄と同じ）', async () => {
+    const { ev } = await newEvent();
+    const id = await entry({ name: '松本 楓', kana: 'マツモトカエデ', phone: '09012340014', email: 'bd4@example.com' });
+    const r = await mo.importMocchinEntry(ev, id, { newPerson: true }, STAFF, NOW);
+    await core.execute("UPDATE recital_settings SET value = '1' WHERE event_key = ? AND key = 'suspended'", [ev]);
+    const token = String((await core.getOne('SELECT edit_token FROM recital_households WHERE id = ?', [r.householdId])).edit_token);
+    expect(await mo.setMocchinBirthday(token, r.personId, '2014-07-07', NOW)).toEqual({ ok: false, code: 'invalid' });
+    expect((await core.getOne('SELECT birthday FROM recital_people WHERE id = ?', [r.personId])).birthday).toBeNull();
+  });
+});
+
+describe('新しい世帯の連絡する人', () => {
+  it('保護者の名前があれば連絡する人はその人（カナは空）・無ければ本人', async () => {
+    const { ev } = await newEvent();
+    const id = await entry({ name: '山本 陽', kana: 'ヤマモト ヒナタ', phone: '09012340015', email: 'g@example.com', guardian: '山本　陽子' });
+    const r = await mo.importMocchinEntry(ev, id, { newPerson: true }, STAFF, NOW);
+    expect({ ...(await core.getOne('SELECT contact_last_name, contact_first_name, contact_last_kana, contact_first_kana FROM recital_households WHERE id = ?', [r.householdId])) })
+      .toEqual({ contact_last_name: '山本', contact_first_name: '陽子', contact_last_kana: null, contact_first_kana: null });
+    expect({ ...(await core.getOne('SELECT last_name, first_name, last_kana, first_kana FROM recital_people WHERE id = ?', [r.personId])) })
+      .toEqual({ last_name: '山本', first_name: '陽', last_kana: 'ヤマモト', first_kana: 'ヒナタ' });
   });
 });

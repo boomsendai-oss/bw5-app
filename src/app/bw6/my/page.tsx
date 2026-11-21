@@ -370,7 +370,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
         )}
       </section>
 
-      {birthdayPeople.length > 0 && <MocchinBirthday token={h.edit_token} people={birthdayPeople} />}
+      {birthdayPeople.length > 0 && phase !== 'suspended' && <MocchinBirthday token={h.edit_token} people={birthdayPeople} />}
 
       {canEditWorks && (
         <section className={`${boxCls} space-y-4`}>
