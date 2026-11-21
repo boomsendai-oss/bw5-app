@@ -1,6 +1,6 @@
 // BW6 発表会（段階2 Task 15）の人数と席の見込み・年齢別（純関数）。DB は recitalDb.ts の loadCountsFacts。
 // 席の式は設計書 2358行。low の1割と、出演者席が空の時に「出る人」を使う決め方は仮（計画「迷って仮に決めた所」7）。
-import { schoolGrade, type RecitalSettings } from '@/lib/recital';
+import { GRADE_ORDER, schoolGrade, type RecitalSettings } from '@/lib/recital';
 
 type SeatSettings = Pick<RecitalSettings, 'seat_total' | 'seat_blocked' | 'seat_reserved' | 'seat_invite' | 'seat_tech' | 'seat_cast'>;
 
@@ -22,7 +22,8 @@ const PRESCHOOL = '未就学';
 const NO_BIRTHDAY = '生年月日なし';
 /** schoolGrade の年少〜年長と未就学は「未就学」にまとめる */
 const PRESCHOOL_GRADES = new Set(['年少', '年中', '年長', PRESCHOOL]);
-const BUCKET_LABELS = [PRESCHOOL, '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人', NO_BIRTHDAY] as const;
+/** 学年の並びは recital.ts の GRADE_ORDER から導く（未就学にまとめる4つだけ手で持つ） */
+const BUCKET_LABELS: readonly string[] = [PRESCHOOL, ...GRADE_ORDER.filter((g) => !PRESCHOOL_GRADES.has(g)), NO_BIRTHDAY];
 
 /**
  * 学年ごとの人数（本番の日の学年。段階1の schoolGrade の値）。並びは BUCKET_LABELS で、0人の学年も入れる。
