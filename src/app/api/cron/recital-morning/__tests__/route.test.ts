@@ -45,7 +45,7 @@ beforeEach(() => {
   delete process.env.CRON_SECRET_CF;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.mocked(getRecitalSettings).mockResolvedValue(settings);
-  vi.mocked(getBankAskFacts).mockResolvedValue({ startDate: '2026-12-29', lastShotOn: '2026-12-29', reviewCount: 1, okBatchToday: false });
+  vi.mocked(getBankAskFacts).mockResolvedValue({ startDate: '2026-12-29', lastShotOn: '2026-12-29', reviewCount: 1, okBatchToday: false, okBatchSince17: false });
   flush.mockResolvedValue({ sent: 2, failed: 1 });
   patrol.mockImplementation(async (_ek, now) => patrolResult(now.toISOString().slice(0, 10)));
   today.mockResolvedValue({ id: 1, checkResult: 'ok', rejected: 0 });

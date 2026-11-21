@@ -79,6 +79,7 @@ const JOBS = [
   { at: '08:00', path: '/api/cron/recital-morning', label: 'recital-morning' },
   { at: '08:05', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry1' },  // 追い打ち：待ちが20通をこえた朝は待ちのメールを出し、見回りが終わっていなければもう一度見回る（アプリが決める）
   { at: '08:10', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry2' },
+  { at: '12:00', path: '/api/cron/recital-bank-ask?slot=12:00', label: 'recital-bank-ask-1200' },  // 2/8〜2/10 の昼の声かけ（ほかの日はアプリが出さない）
   { at: '19:00', path: '/api/cron/recital-bank-ask?slot=19:00', label: 'recital-bank-ask-1900' },
   { at: '20:30', path: '/api/cron/recital-bank-ask?slot=20:30', label: 'recital-bank-ask-2030' },
   // ── BW6 待ちのメールを15分おきに出す（催促は待ちに積んでから出すため）。

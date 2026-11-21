@@ -891,7 +891,7 @@ describe('getBankAskFacts', () => {
     await seedEvent(ev);   // pay_open_at='2026-12-15 12:00'
     await execute(`INSERT INTO recital_settings (event_key, key, value, created_at) VALUES (?, 'pay_ok_at', '2026-12-14 10:00', ?) ON CONFLICT(event_key,key) DO UPDATE SET value=excluded.value`, [ev, new Date().toISOString()]);
     const f = await getBankAskFacts(ev, new Date('2026-12-15T10:00:00Z'));
-    expect(f).toEqual({ startDate: '2026-12-14', lastShotOn: null, reviewCount: 0, okBatchToday: false });
+    expect(f).toEqual({ startDate: '2026-12-14', lastShotOn: null, reviewCount: 0, okBatchToday: false, okBatchSince17: false });
   });
   it('開始日は台帳のいちばん新しい振込の入金の行の日（manual は数えない）', async () => {
     await insertLedgerRow(ev, { row_date: '2026-12-18', source: 'chat', balance: 150000 });
@@ -921,6 +921,31 @@ describe('getBankAskFacts', () => {
     expect(f.reviewCount).toBe(before + 1);
     expect(f.reviewCount).toBe((await listReviewRows(ev)).filter((x) => x.group !== 'closed').length);
     expect((await listReviewRows(ev)).some((x) => x.group === 'closed')).toBe(true);
+  });
+  it('getBankAskFacts.okBatchSince17：16:59 の束は false・17:01 は true・manual は数えない（段階2 Task 18）', async () => {
+    const ev2 = 't-ask17';
+    await seedEvent(ev2);
+    const add = (importedAt: string, source: string, check = 'ok') =>
+      execute(
+        `INSERT INTO recital_imports (event_key, created_at, kind, imported_by, imported_at, shot_on, source, check_result) VALUES (?, ?, 'statement', 'test', ?, '2027-01-14', ?, ?)`,
+        [ev2, importedAt, importedAt, source, check],
+      );
+    const at1900 = new Date('2027-01-14T10:00:00Z');   // 1/14 19:00 JST
+    await add('2027-01-14T07:59:00.000Z', 'chat');      // 1/14 16:59 JST の chat ok
+    let f = await getBankAskFacts(ev2, at1900);
+    expect(f.okBatchToday).toBe(true);
+    expect(f.okBatchSince17).toBe(false);
+    await add('2027-01-14T08:00:00.000Z', 'file');      // ちょうど 17:00 は数えない（isStaleMorning と同じ「より後」）
+    expect((await getBankAskFacts(ev2, at1900)).okBatchSince17).toBe(false);
+    await add('2027-01-14T08:30:00.000Z', 'manual');    // 17:30 の manual ok は数えない
+    await add('2027-01-14T08:40:00.000Z', 'chat', 'ng:1/14:26500');   // 17:40 の合わなかった束も数えない
+    expect((await getBankAskFacts(ev2, at1900)).okBatchSince17).toBe(false);
+    await add('2027-01-14T08:01:00.000Z', 'chat');      // 1/14 17:01 JST の chat ok
+    f = await getBankAskFacts(ev2, at1900);
+    expect(f.okBatchSince17).toBe(true);
+    expect(f.okBatchToday).toBe(true);
+    // 次の日（JST）の晩には、前の日の 17:01 の束は数えない
+    expect((await getBankAskFacts(ev2, new Date('2027-01-15T10:00:00Z'))).okBatchSince17).toBe(false);
   });
 });
 

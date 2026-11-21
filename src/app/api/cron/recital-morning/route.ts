@@ -80,7 +80,7 @@ async function handle(req: NextRequest) {
       const eventKey = String(r.event_key);
       try {
         const s = await getRecitalSettings(eventKey);
-        if (!shouldAskTaro({ nowJst, slot: MORNING_SLOT, s, gate: payGate(s, now.getTime()), okBatchToday: false })) continue;
+        if (!shouldAskTaro({ nowJst, slot: MORNING_SLOT, s, gate: payGate(s, now.getTime()), okBatchToday: false, okBatchSince17: false })) continue;
         const f = await getBankAskFacts(eventKey, now);
         await notifyTaro({
           ...buildAskMessage({ startDate: f.startDate, lastShotOn: f.lastShotOn, reviewCount: f.reviewCount, url: BANK_URL, afterRest: true }),

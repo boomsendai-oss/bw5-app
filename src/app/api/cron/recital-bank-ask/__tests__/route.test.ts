@@ -28,8 +28,8 @@ const settings = parseRecitalSettings([
   { key: 'bank_rest_from', value: '2026-12-30' }, { key: 'bank_rest_to', value: '2027-01-03' },
   { key: 'bank_audit_on', value: '2027-02-12' },
 ]);
-const facts = (over: Partial<{ okBatchToday: boolean; reviewCount: number }> = {}) =>
-  vi.mocked(getBankAskFacts).mockResolvedValue({ startDate: '2026-12-18', lastShotOn: '2026-12-19', reviewCount: 0, okBatchToday: false, ...over });
+const facts = (over: Partial<{ okBatchToday: boolean; okBatchSince17: boolean; reviewCount: number }> = {}) =>
+  vi.mocked(getBankAskFacts).mockResolvedValue({ startDate: '2026-12-18', lastShotOn: '2026-12-19', reviewCount: 0, okBatchToday: false, okBatchSince17: false, ...over });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -101,6 +101,51 @@ describe('/api/cron/recital-bank-ask', () => {
     expect(await (await POST(req('/api/cron/recital-bank-ask?slot=19:00', auth))).json()).toEqual({ ok: true, asked: 0 });
     expect(getBankAskFacts).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
+  });
+  it('route：slot=12:00 を受ける・試しの発表会には出さない（2/8〜2/10 だけ・いつもの文）', async () => {
+    events([{ event_key: 'bw6', is_test: 0 }, { event_key: 'bw6-test', is_test: 1 }]);
+    vi.setSystemTime(new Date('2027-02-09T03:00:00Z'));   // JST 2/9 12:00（2/9 は晩の日でも、昼はいつもの文）
+    facts({ reviewCount: 2 });
+    const res = await POST(req('/api/cron/recital-bank-ask?slot=12:00', auth));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, asked: 1 });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(getBankAskFacts).toHaveBeenCalledWith('bw6', expect.any(Date));
+    expect(getBankAskFacts).not.toHaveBeenCalledWith('bw6-test', expect.anything());
+    expect(notify.mock.calls[0][0].body.split('\n').at(-1)).toBe('見てほしい入金 2件　https://bw5-app.vercel.app/staff/bw6/bank');
+    // 2/7 の昼は出さない（事実も読まない）
+    vi.clearAllMocks();
+    vi.mocked(getRecitalSettings).mockResolvedValue(settings);
+    events([{ event_key: 'bw6', is_test: 0 }]);
+    facts();
+    vi.setSystemTime(new Date('2027-02-07T03:00:00Z'));
+    expect(await (await POST(req('/api/cron/recital-bank-ask?slot=12:00', auth))).json()).toEqual({ ok: true, asked: 0 });
+    expect(getBankAskFacts).not.toHaveBeenCalled();
+    // 2/10 の昼でも、今日の合った束があれば出さない
+    vi.setSystemTime(new Date('2027-02-10T03:00:00Z'));
+    facts({ okBatchToday: true });
+    expect(await (await POST(req('/api/cron/recital-bank-ask?slot=12:00', auth))).json()).toEqual({ ok: true, asked: 0 });
+    expect(notify).not.toHaveBeenCalled();
+  });
+  it('催促の前の晩（1/14 19:00）：16:00 の束だけなら出る・終わりの行が変わる／17:00 より後の束があれば出ない', async () => {
+    events([{ event_key: 'bw6', is_test: 0 }]);
+    vi.setSystemTime(new Date('2027-01-14T10:00:00Z'));   // JST 1/14 19:00
+    facts({ okBatchToday: true, okBatchSince17: false, reviewCount: 3 });
+    expect(await (await POST(req('/api/cron/recital-bank-ask?slot=19:00', auth))).json()).toEqual({ ok: true, asked: 1 });
+    expect(notify.mock.calls[0][0].body.split('\n').at(-1)).toBe('見てほしい入金が 3件あります。あしたの催促の前に、片づけてください。　https://bw5-app.vercel.app/staff/bw6/bank');
+    notify.mockClear();
+    facts({ okBatchToday: true, okBatchSince17: true, reviewCount: 3 });
+    expect(await (await POST(req('/api/cron/recital-bank-ask?slot=20:30', auth))).json()).toEqual({ ok: true, asked: 0 });
+    expect(notify).not.toHaveBeenCalled();
+  });
+  it('晩でない日（1/13 19:00）：今日の束があれば出ない・出る日の文はいつもの文', async () => {
+    events([{ event_key: 'bw6', is_test: 0 }]);
+    vi.setSystemTime(new Date('2027-01-13T10:00:00Z'));
+    facts({ okBatchToday: true, okBatchSince17: false });
+    expect(await (await POST(req('/api/cron/recital-bank-ask?slot=19:00', auth))).json()).toEqual({ ok: true, asked: 0 });
+    facts({ okBatchToday: false, reviewCount: 1 });
+    expect(await (await POST(req('/api/cron/recital-bank-ask?slot=19:00', auth))).json()).toEqual({ ok: true, asked: 1 });
+    expect(notify.mock.calls[0][0].body.split('\n').at(-1)).toBe('見てほしい入金 1件　https://bw5-app.vercel.app/staff/bw6/bank');
   });
   it('1つの発表会が落ちても、ほかの発表会は続ける（ログに中身を出さない）', async () => {
     vi.setSystemTime(new Date('2026-12-20T10:00:00Z'));

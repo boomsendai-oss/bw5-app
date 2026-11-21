@@ -110,12 +110,14 @@ async function lastOkDate(eventKey: string): Promise<string | null> {
  * startDate＝bankStartDate（正本。ここで計算し直さない）。
  * lastShotOn・okBatchToday＝合った束（kind='statement'・check_result='ok'・source が chat か file）のいちばん新しい1行から。
  * 手で打った束（manual）と合わなかった束は数えない（K211）。今日＝JST の今日の 0:00 以後（imported_at は UTC ISO の文字のまま比べる）。
+ * okBatchSince17＝同じ合った束が、今日（JST）の 17:00 より後（ちょうど 17:00 は数えない＝isStaleMorning と同じ「より後」）。
+ * 催促の前の晩の声かけが見る（段階2 Task 18・K211）。
  * reviewCount＝見てほしい入金の件数（listReviewRows のうち、片づいた closed を数えない）。
  */
 export async function getBankAskFacts(
   eventKey: string,
   now: Date,
-): Promise<{ startDate: string; lastShotOn: string | null; reviewCount: number; okBatchToday: boolean }> {
+): Promise<{ startDate: string; lastShotOn: string | null; reviewCount: number; okBatchToday: boolean; okBatchSince17: boolean }> {
   const s = await getRecitalSettings(eventKey);
   const startDate = await bankStartDate(eventKey, s);
   const last = await getOne(
@@ -131,6 +133,7 @@ export async function getBankAskFacts(
     lastShotOn: last?.shot_on ? String(last.shot_on) : null,
     reviewCount,
     okBatchToday: last?.imported_at != null && String(last.imported_at) >= todayStart,
+    okBatchSince17: last?.imported_at != null && Date.parse(String(last.imported_at)) > jstToMs(`${todayJst(now)} 17:00`),
   };
 }
 
