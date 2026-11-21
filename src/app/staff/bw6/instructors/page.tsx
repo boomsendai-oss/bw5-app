@@ -8,7 +8,7 @@ import { weekdayJst } from '@/lib/dateJst';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, pickStaffEventKey } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings } from '@/lib/recitalDb';
-import { askDueOn } from '@/lib/recitalInstructor';
+import { askAnswerKey, askDueOn } from '@/lib/recitalInstructor';
 import { listAskAnswers, listAsks, listInstructorRows } from '@/lib/recitalInstructorDb';
 import InstructorRows, { type AskView, type RowView } from './InstructorRows';
 
@@ -44,7 +44,7 @@ export default async function StaffBw6InstructorsPage({ searchParams }: { search
   const [event, settings, rows, asks, answers] = await Promise.all([
     getRecitalEvent(ev), getRecitalSettings(ev), listInstructorRows(ev), listAsks(ev), listAskAnswers(ev),
   ]);
-  const showDate = event?.show_date ?? '2027-04-11';
+  const showDate = event?.show_date ?? '';
 
   const askViews: AskView[] = asks.map((a) => {
     const due = askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate);
@@ -54,9 +54,8 @@ export default async function StaffBw6InstructorsPage({ searchParams }: { search
       tentativeOk: a.tentativeOk,
     };
   });
-  const answerKey = (askId: number, workId: number | null, linkId: number | null) => `${askId}:${workId ?? 0}:${linkId ?? 0}`;
   const answerMap: Record<string, { status: string; size: string | null }> = {};
-  for (const x of answers) answerMap[answerKey(x.askId, x.workId, x.instructorLinkId)] = { status: x.status, size: x.answer?.size ?? null };
+  for (const x of answers) answerMap[askAnswerKey(x.askId, x.workId, x.instructorLinkId)] = { status: x.status, size: x.answer?.size ?? null };
 
   const rowViews: RowView[] = rows.map((r) => ({
     linkId: r.linkId, instructorId: r.instructorId, displayName: r.displayName, kindLabel: LINK_KIND_LABEL[r.linkKind] ?? r.linkKind,
@@ -70,6 +69,11 @@ export default async function StaffBw6InstructorsPage({ searchParams }: { search
         {!isLive && (
           <p className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-700">
             試しの発表会（{ev}）を見ています。
+          </p>
+        )}
+        {!event && (
+          <p className="rounded-lg border border-sand-300 bg-sand-50 px-3 py-2 text-sm text-sand-800">
+            この発表会（{ev}）は、まだ作られていません。
           </p>
         )}
 

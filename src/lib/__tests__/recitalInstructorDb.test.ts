@@ -88,6 +88,36 @@ describe('issueInstructorLink・revokeInstructorLink', () => {
     expect(rows.map((r) => Number(r.instructor_link_id))).toEqual([b.linkId]);
   });
 
+  it('止める → 作る でも、止めた鍵の答えは新しい鍵へ移る・新しい鍵にもうある物は移さない', async () => {
+    const ev = 't-ins-carry2';
+    await seedEvent(ev, { isTest: true });
+    const ask2 = await seedAsk(ev, 2, 'instructor');
+    const ask3 = await seedAsk(ev, 3, 'instructor');
+    const a = await db.issueInstructorLink(ev, { instructorId: 11, displayName: '試験', linkKind: 'instructor' }, NAME);
+    await db.setAskAnswer({ askId: ask2, instructorLinkId: a.linkId, workId: null, status: 'checked', answer: { size: 'S' } }, NAME);
+    await db.revokeInstructorLink(a.linkId, NAME);
+    const b = await db.issueInstructorLink(ev, { instructorId: 11, displayName: '試験', linkKind: 'instructor' }, NAME);
+    const r2 = await core.getAll('SELECT instructor_link_id, answer_json FROM recital_ask_answers WHERE ask_id = ?', [ask2]);
+    expect(r2.map((r) => Number(r.instructor_link_id))).toEqual([b.linkId]);
+    expect(JSON.parse(String(r2[0].answer_json))).toEqual({ size: 'S' });
+
+    // 新しい鍵 b に答えを入れたあと、古い鍵 a に（直接）残っていた同じ頼みごとの答えは、次の作り直しで b の答えを上書きしない
+    await db.setAskAnswer({ askId: ask2, instructorLinkId: b.linkId, workId: null, status: 'checked', answer: { size: 'L' } }, NAME);
+    await core.execute(
+      `INSERT INTO recital_ask_answers (event_key, ask_id, work_id, instructor_link_id, status, answer_json, created_at) VALUES (?, ?, NULL, ?, 'checked', ?, ?)`,
+      [ev, ask2, a.linkId, JSON.stringify({ size: 'S' }), NOW],
+    );
+    await db.setAskAnswer({ askId: ask3, instructorLinkId: b.linkId, workId: null, status: 'checked' }, NAME);
+    await db.revokeInstructorLink(b.linkId, NAME);
+    const c = await db.issueInstructorLink(ev, { instructorId: 11, displayName: '試験', linkKind: 'instructor' }, NAME);
+    const onC = await core.getAll('SELECT ask_id, answer_json FROM recital_ask_answers WHERE instructor_link_id = ? ORDER BY ask_id', [c.linkId]);
+    expect(onC.map((r) => Number(r.ask_id))).toEqual([ask2, ask3]);
+    expect(JSON.parse(String(onC[0].answer_json))).toEqual({ size: 'L' });
+    // 別の人の鍵の答えは動かない
+    const other = await db.issueInstructorLink(ev, { instructorId: 12, displayName: '別の人', linkKind: 'instructor' }, NAME);
+    expect(await core.getAll('SELECT id FROM recital_ask_answers WHERE instructor_link_id = ?', [other.linkId])).toHaveLength(0);
+  });
+
   it('revokeInstructorLink：revoked_at が入る・記録が残る', async () => {
     const ev = 't-ins-revoke';
     await seedEvent(ev, { isTest: true });

@@ -6,6 +6,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import StaffNamePicker from '@/components/recital/StaffNamePicker';
+import { askAnswerKey } from '@/lib/recitalInstructor';
 import { issueLinkAction, pasteTextAction, revokeLinkAction, setAskAction } from './actions';
 
 const BTN_MAIN = 'rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50';
@@ -18,8 +19,6 @@ export type RowView = {
   works: { workId: number; workCode: string; title: string }[]; hasLink: boolean; openedLabel: string | null;
 };
 type Answers = Record<string, { status: string; size: string | null }>;
-
-const answerKey = (askId: number, workId: number | null, linkId: number | null) => `${askId}:${workId ?? 0}:${linkId ?? 0}`;
 
 export default function InstructorRows(props: { ev: string; rows: RowView[]; asks: AskView[]; answers: Answers; sizes: string[] }) {
   const [name, setName] = useState('');
@@ -126,13 +125,13 @@ function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answer
             a.target === 'work' ? (
               row.works.map((w) => (
                 <AskLine key={`${a.id}:${w.workId}`} ev={ev} ask={a} label={`${a.askNo}. ${a.title}（${w.workCode}）`}
-                  workId={w.workId} linkId={null} answer={answers[answerKey(a.id, w.workId, null)]} sizes={sizes} name={name} onError={setError} />
+                  workId={w.workId} linkId={null} answer={answers[askAnswerKey(a.id, w.workId, null)]} sizes={sizes} name={name} onError={setError} />
               ))
             ) : row.linkId == null ? (
               <li key={a.id} className="text-sand-800">{a.askNo}. {a.title}：鍵を作ると入れられます</li>
             ) : (
               <AskLine key={a.id} ev={ev} ask={a} label={`${a.askNo}. ${a.title}`}
-                workId={null} linkId={row.linkId} answer={answers[answerKey(a.id, null, row.linkId)]} sizes={sizes} name={name} onError={setError} />
+                workId={null} linkId={row.linkId} answer={answers[askAnswerKey(a.id, null, row.linkId)]} sizes={sizes} name={name} onError={setError} />
             ),
           )}
         </ul>

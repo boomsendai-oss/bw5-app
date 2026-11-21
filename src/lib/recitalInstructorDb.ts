@@ -3,7 +3,7 @@
 // 鍵は世帯の鍵と同じ形 randomBytes(24).toString('hex')（48けたの16進。段階1の isTokenShape がそのまま通す）。
 // 鍵の文字（access_token）は記録・ログ・エラー文に書かない。記録 instructor_link には id と種類だけ（名前も入れない）。
 // 作り直すと前の行に revoked_at を入れる（古い URL はすぐ使えなくなる）。生きている鍵（revoked_at IS NULL）は1人に1つ。
-// 作り直した時、前の鍵に付いていた頼みごとの答えは新しい鍵へ移す（答えはイントラごとに持つ。鍵を変えても消さない）。
+// 新しい鍵を作った時、同じ人の前の鍵（止めた鍵もふくむ）に付いていた頼みごとの答えは新しい鍵へ移す（答えはイントラごとに持つ。鍵を変えても消さない）。
 import { randomBytes } from 'node:crypto';
 import { getAll, getOne, withWriteTx } from '@/lib/db';
 import { nowUtcIso } from '@/lib/dateJst';
@@ -112,8 +112,20 @@ export async function issueInstructorLink(
       args: [eventKey, x.linkKind, x.instructorId, displayName, token, now],
     });
     const linkId = Number(ins.lastInsertRowid);
-    for (const id of oldIds) {
-      await tx.execute({ sql: 'UPDATE recital_ask_answers SET instructor_link_id = ? WHERE instructor_link_id = ?', args: [linkId, id] });
+    // 同じ人の前の鍵（今止めた鍵も、前に「止める」で止めた鍵も）の答えを新しい鍵へ移す。新しい順に見て、
+    // 新しい鍵にもうある（同じ頼みごと・同じ作品）物は移さない（一意の索引にぶつけない。新しい答えを残す）。
+    const earlier = x.instructorId != null
+      ? await tx.execute({ sql: 'SELECT id FROM recital_instructor_links WHERE event_key = ? AND id <> ? AND instructor_id = ? ORDER BY id DESC', args: [eventKey, linkId, x.instructorId] })
+      : await tx.execute({ sql: 'SELECT id FROM recital_instructor_links WHERE event_key = ? AND id <> ? AND instructor_id IS NULL AND TRIM(display_name) = ? ORDER BY id DESC', args: [eventKey, linkId, displayName] });
+    for (const r of earlier.rows) {
+      await tx.execute({
+        sql: `UPDATE recital_ask_answers SET instructor_link_id = ?
+              WHERE instructor_link_id = ? AND NOT EXISTS (
+                SELECT 1 FROM recital_ask_answers n
+                WHERE n.instructor_link_id = ? AND n.ask_id = recital_ask_answers.ask_id
+                  AND COALESCE(n.work_id, 0) = COALESCE(recital_ask_answers.work_id, 0))`,
+        args: [linkId, Number(r.id), linkId],
+      });
     }
     await logChangeTx(tx, {
       eventKey, action: 'instructor_link', actor: staffName,

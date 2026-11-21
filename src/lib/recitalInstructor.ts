@@ -20,10 +20,10 @@ export function recitalInstructorUrl(token: string): string {
   return `${RECITAL_PUBLIC_ORIGIN}/bw6/i?t=${encodeURIComponent(token)}`;
 }
 
-/** 頼みごとの期限 'YYYY-MM-DD'。due_on があればそれ、無ければ本番の日から due_offset_days 日前、両方無ければ null */
+/** 頼みごとの期限 'YYYY-MM-DD'。due_on があればそれ、無ければ本番の日から due_offset_days 日前、両方無い（または本番の日が空）なら null */
 export function askDueOn(ask: { due_on: string | null; due_offset_days: number | null }, showDate: string): string | null {
   if (ask.due_on != null && ask.due_on.trim() !== '') return ask.due_on;
-  if (ask.due_offset_days != null && Number.isFinite(ask.due_offset_days)) return shiftDays(showDate, -ask.due_offset_days);
+  if (ask.due_offset_days != null && Number.isFinite(ask.due_offset_days) && showDate.trim() !== '') return shiftDays(showDate, -ask.due_offset_days);
   return null;
 }
 
@@ -61,4 +61,9 @@ export function pasteText3(name: string, url: string): string {
     '',
     '迷うことがあったら、いつでもLINEください。',
   ].join('\n');
+}
+
+/** 頼みごとの答えの相手の鍵（recital_ask_answers の一意の索引と同じ形：ask_id・work_id・instructor_link_id） */
+export function askAnswerKey(askId: number, workId: number | null, linkId: number | null): string {
+  return `${askId}:${workId ?? 0}:${linkId ?? 0}`;
 }

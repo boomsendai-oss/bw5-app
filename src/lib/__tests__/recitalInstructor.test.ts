@@ -1,7 +1,7 @@
 // BW6 発表会（段階2 Task 13）のイントラの鍵まわりの純関数（recitalInstructor.ts）の試験。
 // URL・頼みごとの期限・貼る文3（設計書 7-10）・担当の並び・鍵の種類。名前は架空の字だけ。
 import { describe, it, expect } from 'vitest';
-import { askDueOn, linkKindOf, pasteText3, recitalInstructorUrl, sortInstructorRows, type InstructorRow } from '../recitalInstructor';
+import { askAnswerKey, askDueOn, linkKindOf, pasteText3, recitalInstructorUrl, sortInstructorRows, type InstructorRow } from '../recitalInstructor';
 
 describe('recitalInstructorUrl', () => {
   it('recitalInstructorUrl の形', () => { expect(recitalInstructorUrl('abc')).toBe('https://event.boom-sendai.com/bw6/i?t=abc'); });
@@ -15,6 +15,9 @@ describe('askDueOn', () => {
     expect(askDueOn({ due_on: null, due_offset_days: 41 }, '2027-04-11')).toBe('2027-03-01');
     expect(askDueOn({ due_on: null, due_offset_days: null }, '2027-04-11')).toBeNull();
     expect(askDueOn({ due_on: '', due_offset_days: null }, '2027-04-11')).toBeNull();
+    // 本番の日が読めない（発表会が無い）時は、offset からは出さない
+    expect(askDueOn({ due_on: null, due_offset_days: 10 }, '')).toBeNull();
+    expect(askDueOn({ due_on: '2027-02-21', due_offset_days: null }, '')).toBe('2027-02-21');
   });
 });
 
@@ -54,5 +57,12 @@ describe('linkKindOf', () => {
     expect(linkKindOf(false, ['club'])).toBe('club');
     expect(linkKindOf(false, ['guest', 'class'])).toBe('instructor');
     expect(linkKindOf(false, [])).toBe('instructor');
+  });
+});
+
+describe('askAnswerKey', () => {
+  it('ask_id・work_id・instructor_link_id（空は 0）', () => {
+    expect(askAnswerKey(3, null, 12)).toBe('3:0:12');
+    expect(askAnswerKey(1, 5, null)).toBe('1:5:0');
   });
 });
