@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expectedCharges, pickFirstPerson, diffCharges, feeCheck, type FeeRule, type FeePerson, type ChargeLine } from '../recitalFee';
+import { expectedCharges, pickFirstPerson, diffCharges, feeCheck, quoteTry, type FeeRule, type FeePerson, type ChargeLine } from '../recitalFee';
 import { moneySummary } from '../recital';
 import type { FeeClass } from '../recital';
 
@@ -185,5 +185,30 @@ describe('検算（05 5-1）', () => {
   it('is_tentative の行があれば、額が合っても ng', () => {
     const t = RULES.map((r, i) => (i === 0 ? { ...r, is_tentative: 1 } : r));
     expect(feeCheck(t, [26500, 32500, 35500, 38500, 41500], 8000)).toMatchObject({ ok: false, tentative: true });
+  });
+});
+
+describe('金額を試す（quoteTry）', () => {
+  it('1人 1〜5作品：26,500／32,500／35,500／38,500／41,500', () => {
+    expect([1, 2, 3, 4, 5].map((n) => quoteTry(RULES, [n]).total)).toEqual([26500, 32500, 35500, 38500, 41500]);
+  });
+  it('家族の例（seedRules の規則）：[1,1]→34,500・[2,1]→37,500（1人目は1作品の人）・[1,1,1]→42,500・[1,1,1,1]→50,500', () => {
+    expect(quoteTry(RULES, [1, 1]).total).toBe(34500);
+    const q = quoteTry(RULES, [2, 1]);
+    expect(q.total).toBe(37500);
+    expect(q.perPerson.find((p) => p.first)?.idx).toBe(1);
+    expect(q.perPerson.reduce((a, p) => a + p.amount, 0)).toBe(37500);
+    expect(quoteTry(RULES, [1, 1, 1]).total).toBe(42500);
+    expect(quoteTry(RULES, [1, 1, 1, 1]).total).toBe(50500);
+  });
+  it('0作品の人は数えない・6作品は error', () => {
+    const q = quoteTry(RULES, [0, 1, 0, 1]);
+    expect(q.total).toBe(34500);
+    expect(q.perPerson.map((p) => p.idx)).toEqual([1, 3]);
+    expect(q.perPerson).toHaveLength(2);
+    expect(quoteTry(RULES, [0, 0]).total).toBe(0);
+    expect(() => quoteTry(RULES, [6])).toThrow();
+    expect(() => quoteTry(RULES, [-1])).toThrow();
+    expect(() => quoteTry(RULES, [1.5])).toThrow();
   });
 });

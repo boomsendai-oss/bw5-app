@@ -2,7 +2,7 @@
 // 純関数。DB にさわらない。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
 // 規則は設計書 03 3-4 の規則の表（段階1は item_code が base／tshirt／coop_ticket／add_work の4種類）。
 
-import type { FeeClass } from './recital';
+import { FIRST5_LIMIT, type FeeClass } from './recital';
 
 export type FeeRule = {
   payer_role: 'first' | 'family';
@@ -158,4 +158,26 @@ export function feeCheck(rules: FeeRule[], checkFirst: number[], checkFamily: nu
   const tentative = rules.some((r) => r.is_tentative === 1);
   const sameFirst = first.length === checkFirst.length && first.every((v, i) => v === checkFirst[i]);
   return { ok: sameFirst && family === checkFamily && !tentative, first, family, tentative };
+}
+
+/**
+ * 「金額を試す」：人ごとの作品の数だけで計算する（会員かどうか・特別な料金・別料金の作品は見ない）。
+ * 0作品の人は数えない（perPerson に出さない）。idx は counts の位置。世帯の行（協力チケット）は1人目の分に入れる。
+ * 作品の数が整数でない・負・FIRST5_LIMIT をこえる時は throw。
+ */
+export function quoteTry(rules: FeeRule[], counts: number[]): { total: number; perPerson: { idx: number; amount: number; first: boolean }[] } {
+  for (const c of counts) {
+    if (!Number.isInteger(c) || c < 0 || c > FIRST5_LIMIT) throw new Error('recitalFee: 作品の数が正しくありません');
+  }
+  const people: FeePerson[] = [];
+  counts.forEach((c, idx) => {
+    if (c >= 1) people.push({ personId: idx, seq: idx + 1, feeClass: null, counted: c, extraWorks: [] });
+  });
+  const { lines, firstPersonId, total } = expectedCharges(rules, people, null);
+  const perPerson = people.map((p) => ({
+    idx: p.personId,
+    first: p.personId === firstPersonId,
+    amount: lines.filter((l) => l.personId === p.personId || (l.personId === null && p.personId === firstPersonId)).reduce((a, l) => a + l.amount, 0),
+  }));
+  return { total, perPerson };
 }

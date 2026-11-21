@@ -11,7 +11,9 @@ const mail = vi.hoisted(() => ({
 }));
 // ログインの確かめ（Task 20 の試験で「ログインしていない」を作るために切りかえる。初めは true）
 const auth = vi.hoisted(() => ({ ok: true }));
-vi.mock('@/lib/eventAuth', () => ({ isAuthorizedServer: async () => auth.ok }));
+const rate = vi.hoisted(() => ({ ok: true }));
+vi.mock('@/lib/eventAuth', () => ({ isAuthorizedServer: async () => auth.ok, checkRateLimit: async () => rate.ok }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-forwarded-for': '203.0.113.9' }) }));
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 // 書き込みの直前に1回だけ差し込む仕事（「画面の確かめのあと、書く前に別の人がまとめた」を作る）。空のときは本物の withWriteTx をそのまま通す
 const txHook = vi.hoisted(() => ({ before: null as null | (() => Promise<void>) }));
@@ -248,5 +250,30 @@ describe('マイページの「家族を足す」の Server Actions（段階2 Ta
     expect(await my.saveFamilyAddAction(a.token, kidOf(w1), false)).toMatchObject({ ok: true, totalBefore: 26500, totalAfter: 34500 });
     expect(await countOf('SELECT COUNT(*) AS n FROM recital_people WHERE household_id = ?', [a.householdId])).toBe(2);
     expect(mail.sendRecitalMail.mock.calls.filter((c) => (c as unknown as [{ kind: string }])[0].kind === 'change')).toHaveLength(1);
+  });
+});
+
+describe('金額を試す（quoteTryAction）', () => {
+  it('quoteTryAction：回数制限をこえると error・6作品は error・DB に書かない（呼ぶ前と後で recital_ の表の行の数が同じ）', async () => {
+    const fee = await import('../../app/bw6/fee/actions');
+    const { recitalPreviewKey } = await import('../recitalPreview');
+    const ev = 't-act-try'; await seedEvent(ev, { isTest: true }); await seedRules(ev);
+    const pv = recitalPreviewKey(ev);
+    const tables = (await core.getAll(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'recital\\_%' ESCAPE '\\'`)).map((r) => String(r.name));
+    const rows = async () => {
+      let n = 0;
+      for (const t of tables) n += Number((await core.getOne(`SELECT COUNT(*) AS n FROM ${t}`, []))?.n ?? 0);
+      return n;
+    };
+    const before = await rows();
+    const ok = await fee.quoteTryAction(ev, [2, 1], pv);
+    expect(ok).toMatchObject({ total: 37500 });
+    expect(await fee.quoteTryAction(ev, [6], pv)).toHaveProperty('error');
+    expect(await fee.quoteTryAction(ev, [1, 1, 1, 1, 1, 1], pv)).toHaveProperty('error');
+    expect(await fee.quoteTryAction(ev, 'x' as never, pv)).toHaveProperty('error');
+    expect(await fee.quoteTryAction(ev, [1], null)).toHaveProperty('error');
+    rate.ok = false;
+    try { expect(await fee.quoteTryAction(ev, [1], pv)).toHaveProperty('error'); } finally { rate.ok = true; }
+    expect(await rows()).toBe(before);
   });
 });
