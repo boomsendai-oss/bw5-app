@@ -63,11 +63,6 @@ export function outputDueLabel(iso: string): string {
 
 type SummaryRow = { title: string; owner: string | null; status: string; dueOn: string | null };
 
-/**
- * 週1回のまとめに足す行（設計書 2-3 の4）。どちらも無い週は []。期限の近い順。
- * 「今週、確定を押す物」＝ready で期限が7日以内／「期限が近いのに材料が足りない物」＝waiting で期限が14日以内（持ち主が空なら「未定」）。
- * 期限の無い行・confirmed・done は入れない。渡す行は呼ぶ側で unset でない行に絞る（unset の行は unsetDueLines）。
- */
 /** statuses のどれかで、期限が今日から days 日以内（過ぎた物も）の行を、期限の近い順に */
 function dueWithin(rows: SummaryRow[], statuses: string[], todayJst: string, days: number): (SummaryRow & { dueOn: string })[] {
   const last = shiftDays(todayJst, days);
@@ -78,6 +73,11 @@ function dueWithin(rows: SummaryRow[], statuses: string[], todayJst: string, day
 
 const ownerLabel = (owner: string | null) => (owner != null && owner.trim() !== '' ? owner : '未定');
 
+/**
+ * 週1回のまとめに足す行（設計書 2-3 の4）。どちらも無い週は []。期限の近い順。
+ * 「今週、確定を押す物」＝ready で期限が7日以内／「期限が近いのに材料が足りない物」＝waiting で期限が14日以内（持ち主が空なら「未定」）。
+ * 期限の無い行・confirmed・done は入れない。渡す行は呼ぶ側で unset でない行に絞る（unset の行は unsetDueLines）。
+ */
 export function outputsSummaryLines(rows: SummaryRow[], todayJst: string): string[] {
   const pick = (status: string, days: number) => dueWithin(rows, [status], todayJst, days);
   const out: string[] = [];

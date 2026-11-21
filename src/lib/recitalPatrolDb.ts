@@ -178,7 +178,7 @@ async function tellStale(eventKey: string, now: Date, remindDay: boolean): Promi
   }
 }
 
-/** イを積む。投げたら null（呼ぶ側は見回りの行を running のまま残す＝追い打ちがやり直す・8:30 を過ぎれば7番に出る） */
+/** イを積む。投げたら null（呼ぶ側は見回りの行を running のまま残す＝追い打ちがやり直す・8:30 を過ぎれば7番に出る。①が失敗した朝だけは ng:recheck を書く） */
 async function runUnconfirmed(eventKey: string, now: Date): Promise<UnconfirmedStepResult | null> {
   try {
     return await patrolSteps.unconfirmed(eventKey, now);
@@ -333,7 +333,7 @@ export async function runPatrol(
   // イと②（止める決まりの順に見る）
   let result = recheckOk ? PATROL_OK : PATROL_NG_RECHECK;
   let notifyStale = false;
-  let stepFailed = false;   // イ・②・迷っている作品の知らせのどれかが投げた（見送りが投げたことと合わせて、行を running のまま残す）
+  let stepFailed = false;   // イ・②・迷っている作品の知らせ・イントラ宛の締切のメールのどれかが投げた（見送りが投げたことと合わせて、行を running のまま残す。①が失敗した朝は ng:recheck を書く）
   const counts = { read: 0, inserted: 0, existing: 0, rejected: 0 };
   if (s.remind_paused) {
     out.stoppedBy = 'paused';

@@ -12,7 +12,7 @@ import { loadMembersLite, logChangeTx } from '@/lib/recitalDb';
 import { recomputeChargesTx } from '@/lib/recitalEntryDb';
 import { sendRecitalMail } from '@/lib/recitalMail';
 import { matchMember, type MemberLite } from '@/lib/recitalMatch';
-import { afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
+import { MEMO_MOVED, afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
 import { expireOpenCheckout } from '@/lib/recitalPayDb';
 
 // ---------- 型（Task 20 の Produces） ----------
@@ -30,7 +30,6 @@ type PresetClass = Exclude<FeeClass, null>;
 const FEE_CLASSES: readonly string[] = ['free', 'no_coop', 'tshirt_only'];
 const REASON_FEE_CLASS = '払ったあとに、スタッフが特別な料金の種類を直した';
 const REASON_MERGED = '世帯をまとめた';
-const MEMO_MOVED = '移した';
 const WITHDRAW_SAME_PERSON = '同じ人の二重（世帯をまとめた）';
 const ADJUST_LABEL = '手の調整';
 
