@@ -202,6 +202,7 @@ export async function mergeWorkAction(
   }
   if (!r.ok) {
     if (r.code === 'same') return { ok: false, error: 'ほかの作品を選んでください' };
+    if (r.code === 'fee_differs') return { ok: false, error: '料金の扱いがちがう作品どうしは合同にできません' };
     return { ok: false, error: r.code === 'count_changed' ? COUNT_CHANGED : WORK_NOT_FOUND };
   }
   if (!dryRun) changeDone();

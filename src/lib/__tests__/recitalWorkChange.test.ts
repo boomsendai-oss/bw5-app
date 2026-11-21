@@ -2,7 +2,7 @@
 // 返す額は段階1の refundForDecrease を使う（同じ式をここに書かない）。家庭への一言は設計書 3486行・7-9（4549〜4555行）。
 import { describe, it, expect } from 'vitest';
 import { refundForDecrease } from '../recitalMoneyDb';
-import { schoolDropNotice, schoolDropReason, schoolMergeReason } from '../recitalWorkChange';
+import { mergeWithdrawReason, sameFeeTerms, schoolDropNotice, schoolDropReason, schoolMergeReason } from '../recitalWorkChange';
 
 describe('返す額（refundForDecrease）', () => {
   it('refundForDecrease を使った返す額：35,500 → 32,500 で 3,000（設計書 5-7 の例）', () => {
@@ -25,6 +25,18 @@ describe('返す分の理由', () => {
   });
   it('合同：止めた作品→残る作品', () => {
     expect(schoolMergeReason('W02', 'W01')).toBe('スクールの都合で作品が合同になった（W02→W01）');
+  });
+});
+
+describe('合同の決まり', () => {
+  it('out にした出演の理由：合同（W02→W01）', () => {
+    expect(mergeWithdrawReason('W02', 'W01')).toBe('合同（W02→W01）');
+  });
+  it('sameFeeTerms：fee_type が同じで、別料金なら額も同じ時だけ true（別料金でない時の額は見ない）', () => {
+    expect(sameFeeTerms({ fee_type: 'counted', extra_fee: null }, { fee_type: 'counted', extra_fee: 3000 })).toBe(true);
+    expect(sameFeeTerms({ fee_type: 'counted', extra_fee: null }, { fee_type: 'not_counted', extra_fee: null })).toBe(false);
+    expect(sameFeeTerms({ fee_type: 'extra', extra_fee: 3000 }, { fee_type: 'extra', extra_fee: 3000 })).toBe(true);
+    expect(sameFeeTerms({ fee_type: 'extra', extra_fee: 3000 }, { fee_type: 'extra', extra_fee: 5000 })).toBe(false);
   });
 });
 

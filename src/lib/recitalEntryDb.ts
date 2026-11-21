@@ -31,7 +31,7 @@ import { pickRef } from '@/lib/recitalRef';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { sendRecitalMail } from '@/lib/recitalMail';
 import { afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
-import { schoolDropNotice, schoolDropReason, schoolMergeReason } from '@/lib/recitalWorkChange';
+import { mergeWithdrawReason, sameFeeTerms, schoolDropNotice, schoolDropReason, schoolMergeReason } from '@/lib/recitalWorkChange';
 
 // ---------- 型（split.md ③） ----------
 
@@ -1130,7 +1130,7 @@ export type DropWorkResult =
 
 export type MergeWorkResult =
   | { ok: true; moved: number; doubled: { householdId: number; personId: number }[]; refunds: SchoolRefund[] }
-  | { ok: false; code: 'not_found' | 'count_changed' | 'same' };
+  | { ok: false; code: 'not_found' | 'count_changed' | 'same' | 'fee_differs' };
 
 /** dryRun の印（取りやめ・合同）。計算が終わったら投げて巻き戻し、外で返り値にする */
 class WorkChangeDryRun<T> extends Error {
@@ -1198,7 +1198,7 @@ async function afterWorkChange(householdIds: number[]): Promise<void> {
  * スクールの都合で作品を取りやめる（status を dropped にする）。confirmCount は画面に出した「申込の人数」
  * （in＋maybe・人 active・世帯 active）。今の数とちがえば count_changed（古い画面から押した）。
  * 1回の書き込みで：作品を dropped → その作品に in／maybe で出る世帯の請求を作り直す → 合計が下がった払った世帯に
- * 返す分4番（waitingReply）→ 記録 works_drop（after に { workId, households: 世帯の id, refunds }）。
+ * 返す分4番（waitingReply）→ 記録 works_drop（after に { workId, households: 世帯の id, refunds }）。取りやめ済みの作品は not_found。
  * 書き込みのあとで afterMoneyChanged。家庭へのメールは出さない（一言は世帯の画面の貼る文。schoolDropNotice）。
  * dryRun は同じ計算をして巻き戻す（確かめの「払った世帯 ◯・返す分 ◯円」）。
  */
@@ -1208,8 +1208,8 @@ export async function dropWork(workId: number, confirmCount: number, staffName: 
   let out: Out;
   try {
     out = await withWriteTx(async (tx): Promise<Out> => {
-      const [w] = await rowsOf(tx, 'SELECT id, event_key, work_code FROM recital_works WHERE id = ?', [workId]);
-      if (!w) return { ok: false, code: 'not_found', count: 0 };
+      const [w] = await rowsOf(tx, 'SELECT id, event_key, work_code, status FROM recital_works WHERE id = ?', [workId]);
+      if (!w || String(w.status) === 'dropped') return { ok: false, code: 'not_found', count: 0 };
       const casts = await liveCastsOfWorkTx(tx, workId);
       const count = casts.length;
       if (count !== confirmCount) return { ok: false, code: 'count_changed', count };
@@ -1239,7 +1239,9 @@ export async function dropWork(workId: number, confirmCount: number, staffName: 
  * 1回の書き込みで：from の生きている出演を into へ移す（同じ人がもう into に in／maybe で出ていれば移さずに from の方を out＝
  * 両方に出ていた人は1作品へる。into に out などの行があればその行を from の状態にして from を out。どちらも無ければ行を into へ付けかえる）
  * → from を dropped・merged_into=into → 請求を作り直し、合計が下がった払った世帯に返す分4番（waitingReply）→ 記録 works_merge。
- * 書き込みのあとで afterMoneyChanged。メールは出さない。同じ作品どうしは same、無い・取りやめた・ちがう発表会の作品は not_found。
+ * 止める作品で in・残る作品で maybe の人は、残る作品を in に上げる。out にした行の withdraw_reason は「合同（W02→W01）」。
+ * 書き込みのあとで afterMoneyChanged。メールは出さない。同じ作品どうしは same、無い・取りやめた・ちがう発表会の作品は not_found、
+ * 料金の扱い（fee_type・別料金の額）がちがう作品どうしは fee_differs。
  */
 export async function mergeWork(
   fromWorkId: number,
@@ -1254,11 +1256,15 @@ export async function mergeWork(
   let out: Out;
   try {
     out = await withWriteTx(async (tx): Promise<Out> => {
-      const [from] = await rowsOf(tx, 'SELECT id, event_key, work_code, status FROM recital_works WHERE id = ?', [fromWorkId]);
-      const [into] = await rowsOf(tx, 'SELECT id, event_key, work_code, status FROM recital_works WHERE id = ?', [intoWorkId]);
+      const workSql = 'SELECT id, event_key, work_code, status, fee_type, extra_fee FROM recital_works WHERE id = ?';
+      const [from] = await rowsOf(tx, workSql, [fromWorkId]);
+      const [into] = await rowsOf(tx, workSql, [intoWorkId]);
       if (!from || !into || String(from.status) === 'dropped' || String(into.status) === 'dropped' || String(from.event_key) !== String(into.event_key)) {
         return { ok: false, code: 'not_found' };
       }
+      const feeOf = (w: { fee_type: unknown; extra_fee: unknown }) => ({ fee_type: String(w.fee_type), extra_fee: w.extra_fee == null ? null : Number(w.extra_fee) });
+      if (!sameFeeTerms(feeOf(from), feeOf(into))) return { ok: false, code: 'fee_differs' };
+      const outReason = mergeWithdrawReason(String(from.work_code), String(into.work_code));
       const casts = await liveCastsOfWorkTx(tx, fromWorkId);
       if (casts.length !== confirmCount) return { ok: false, code: 'count_changed' };
       const householdIds = [...new Set(casts.map((c) => c.householdId))];
@@ -1266,10 +1272,17 @@ export async function mergeWork(
       const now = nowUtcIso();
       let moved = 0;
       const doubled: { householdId: number; personId: number }[] = [];
+      const setOut = (castId: number) =>
+        tx.execute({ sql: "UPDATE recital_casts SET status = 'out', withdrawn_at = ?, withdraw_reason = ? WHERE id = ?", args: [now, outReason, castId] });
       for (const c of casts) {
         const [there] = await rowsOf(tx, 'SELECT id, status FROM recital_casts WHERE person_id = ? AND work_id = ?', [c.personId, intoWorkId]);
-        if (there && (String(there.status) === 'in' || String(there.status) === 'maybe')) {
-          await tx.execute({ sql: "UPDATE recital_casts SET status = 'out', withdrawn_at = ? WHERE id = ?", args: [now, c.id] });
+        const thereStatus = there ? String(there.status) : null;
+        if (thereStatus === 'in' || thereStatus === 'maybe') {
+          // 両方に申し込んでいた人。止める作品で「出る」・残る作品で「迷っている」なら、残る作品を「出る」に上げる（合計は変わらない）
+          if (c.status === 'in' && thereStatus === 'maybe') {
+            await tx.execute({ sql: "UPDATE recital_casts SET status = 'in', decided_at = ? WHERE id = ?", args: [now, Number(there.id)] });
+          }
+          await setOut(c.id);
           doubled.push({ householdId: c.householdId, personId: c.personId });
           continue;
         }
@@ -1278,7 +1291,7 @@ export async function mergeWork(
             sql: `UPDATE recital_casts SET status = ?, withdrawn_at = NULL, withdraw_reason = NULL${c.status === 'in' ? ', decided_at = ?' : ''} WHERE id = ?`,
             args: c.status === 'in' ? [c.status, now, Number(there.id)] : [c.status, Number(there.id)],
           });
-          await tx.execute({ sql: "UPDATE recital_casts SET status = 'out', withdrawn_at = ? WHERE id = ?", args: [now, c.id] });
+          await setOut(c.id);
         } else {
           await tx.execute({ sql: 'UPDATE recital_casts SET work_id = ? WHERE id = ?', args: [intoWorkId, c.id] });
         }

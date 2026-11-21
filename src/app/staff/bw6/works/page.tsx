@@ -7,6 +7,7 @@ import StaffPageHeader from '@/components/StaffPageHeader';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, pickStaffEventKey } from '@/lib/recital';
 import { listWorkCounts, listWorkLinks, listWorkPickOptions, listWorks, type WorkRow } from '@/lib/recitalDb';
+import { sameFeeTerms } from '@/lib/recitalWorkChange';
 import { WORK_ENTRY_MODE_LABEL, WORK_FEE_TYPE_LABEL, WORK_STATUS_LABEL } from '../labels';
 import WorkForm, { type WorkFormValue } from './WorkForm';
 
@@ -113,7 +114,9 @@ export default async function StaffBw6WorksPage({ searchParams }: { searchParams
             applied={appliedOf(editing.id)}
             nextSortOrder={nextSortOrder}
             listHref={listHref}
-            mergeTargets={sorted.filter((w) => w.status !== 'dropped' && w.id !== editing.id).map((w) => ({ id: w.id, work_code: w.work_code, title: w.title }))}
+            mergeTargets={sorted
+              .filter((w) => w.status !== 'dropped' && w.id !== editing.id && sameFeeTerms(w, editing))
+              .map((w) => ({ id: w.id, work_code: w.work_code, title: w.title }))}
           />
         )}
 

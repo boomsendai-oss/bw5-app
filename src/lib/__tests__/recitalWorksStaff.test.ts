@@ -119,6 +119,22 @@ describe('dropWork（段階2 Task 21：払った世帯には返す分4番）', (
   it('無い作品は not_found', async () => {
     expect(await entry.dropWork(999999, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found', count: 0 });
   });
+  it('取りやめ済みの作品は not_found（2回目は何もしない）', async () => {
+    const ev = 't-works-6'; await seedEvent(ev); await seedRules(ev);
+    const w = await seedWork(ev, 'W01', { status: 'dropped' });
+    expect(await entry.dropWork(w, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found', count: 0 });
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE event_key = ? AND action = 'works_drop'", [ev])).toHaveLength(0);
+  });
+  it('2人の世帯（払った 34,500）で1人目の唯一の作品がなくなる → 2人目が1人目の料金になり 26,500・返す分 8,000（設計書 5-7 の表）', async () => {
+    const ev = 't-works-7'; await seedEvent(ev); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }, { casts: [[w2, 'in']] }], payments: [34500] });
+    expect((await money.readHouseholdMoney(h.householdId)).m.total).toBe(34500);
+    expect(await entry.dropWork(w1, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 1, refunds: [{ householdId: h.householdId, amount: 8000 }] });
+    const m = (await money.readHouseholdMoney(h.householdId)).m;
+    expect(m.total).toBe(26500);
+    expect(m.remaining).toBe(0);
+  });
   it('迷っている人も数える。迷っているだけの払った世帯は合計が変わらないので返す分なし', async () => {
     const ev = 't-works-5'; await seedEvent(ev); await seedRules(ev);
     const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
@@ -136,10 +152,14 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
     const both = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }], payments: [32500] });
     const moved = await seedHousehold(ev, { recompute: true, people: [{ casts: [[from, 'in']] }] });
     const revived = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'out'], [from, 'maybe']] }] });
-    const r = await entry.mergeWork(from, into, 3, RECITAL_STAFF_NAMES[0]);
+    const upgraded = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'maybe'], [from, 'in']] }], payments: [26500] });
+    const r = await entry.mergeWork(from, into, 4, RECITAL_STAFF_NAMES[0]);
     expect(r).toEqual({
       ok: true, moved: 2,
-      doubled: [{ householdId: both.householdId, personId: both.personIds[0] }],
+      doubled: [
+        { householdId: both.householdId, personId: both.personIds[0] },
+        { householdId: upgraded.householdId, personId: upgraded.personIds[0] },
+      ],
       refunds: [{ householdId: both.householdId, amount: 6000 }],
     });
     const w = await core.getOne('SELECT status, merged_into FROM recital_works WHERE id = ?', [from]);
@@ -152,6 +172,16 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
     expect(await castOf(moved.personIds[0], from)).toBeNull();
     expect(await castOf(revived.personIds[0], into)).toBe('maybe');
     expect(await castOf(revived.personIds[0], from)).toBe('out');
+    // 止める作品で「出る」・残る作品で「迷っている」→ 残る作品を「出る」に上げる。合計は変わらず返す分もできない
+    const up = await core.getOne('SELECT status, decided_at FROM recital_casts WHERE person_id = ? AND work_id = ?', [upgraded.personIds[0], into]);
+    expect(up?.status).toBe('in');
+    expect(up?.decided_at).not.toBeNull();
+    expect(await castOf(upgraded.personIds[0], from)).toBe('out');
+    expect((await money.readHouseholdMoney(upgraded.householdId)).m.total).toBe(26500);
+    expect(await core.getAll('SELECT id FROM recital_refunds WHERE household_id = ?', [upgraded.householdId])).toHaveLength(0);
+    // out にした行の理由は「合同（W02→W01）」
+    const reasons = await core.getAll("SELECT withdraw_reason FROM recital_casts WHERE work_id = ? AND status = 'out'", [from]);
+    expect(reasons.map((x) => x.withdraw_reason)).toEqual(['合同（W02→W01）', '合同（W02→W01）', '合同（W02→W01）']);
     expect((await money.readHouseholdMoney(both.householdId)).m.total).toBe(26500);
     expect((await money.readHouseholdMoney(moved.householdId)).m.total).toBe(26500);
     const rf = await core.getAll('SELECT * FROM recital_refunds WHERE household_id = ?', [both.householdId]);
@@ -161,8 +191,11 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
     expect(Number(log?.work_id)).toBe(from);
     expect(JSON.parse(String(log?.after_json))).toEqual({
       fromWorkId: from, intoWorkId: into,
-      households: [both.householdId, moved.householdId, revived.householdId],
-      moved: 2, doubled: [{ householdId: both.householdId, personId: both.personIds[0] }],
+      households: [both.householdId, moved.householdId, revived.householdId, upgraded.householdId],
+      moved: 2, doubled: [
+        { householdId: both.householdId, personId: both.personIds[0] },
+        { householdId: upgraded.householdId, personId: upgraded.personIds[0] },
+      ],
       refunds: [{ householdId: both.householdId, amount: 6000 }],
     });
   });
@@ -173,6 +206,20 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
     expect(await entry.mergeWork(from, from, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'same' });
     expect(await entry.mergeWork(from, into, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'count_changed' });
     expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [from]))?.status).toBe('open');
+  });
+  it('料金の扱い（fee_type・別料金の額）がちがう作品どうしは fee_differs。何も変えない', async () => {
+    const ev = 't-works-m5'; await seedEvent(ev); await seedRules(ev);
+    const counted = await seedWork(ev, 'W01');
+    const notCounted = await seedWork(ev, 'W02', { feeType: 'not_counted' });
+    const extraA = await seedWork(ev, 'W03', { feeType: 'extra' });
+    const extraB = await seedWork(ev, 'W04', { feeType: 'extra' });
+    await core.execute('UPDATE recital_works SET extra_fee = 3000 WHERE id = ?', [extraA]);
+    await core.execute('UPDATE recital_works SET extra_fee = 5000 WHERE id = ?', [extraB]);
+    await seedHousehold(ev, { recompute: true, people: [{ casts: [[notCounted, 'in'], [extraA, 'in']] }] });
+    expect(await entry.mergeWork(notCounted, counted, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'fee_differs' });
+    expect(await entry.mergeWork(extraA, extraB, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'fee_differs' });
+    expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [notCounted]))?.status).toBe('open');
+    expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [extraA]))?.status).toBe('open');
   });
   it('無い作品・取りやめた作品・ほかの発表会の作品は not_found／名前が無ければ throw', async () => {
     const ev = 't-works-m3'; await seedEvent(ev); await seedRules(ev);

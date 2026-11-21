@@ -14,6 +14,20 @@ export function schoolMergeReason(fromCode: string, intoCode: string): string {
   return `スクールの都合で作品が合同になった（${fromCode}→${intoCode}）`;
 }
 
+/** 合同で out にした出演の withdraw_reason（止めた作品→残る作品） */
+export function mergeWithdrawReason(fromCode: string, intoCode: string): string {
+  return `合同（${fromCode}→${intoCode}）`;
+}
+
+/**
+ * 合同にしてよい料金の扱いか（fee_type と、別料金の時だけ意味を持つ extra_fee が同じ）。ちがう作品どうしを合同にすると、
+ * 移した人の金額が変わってしまうため断る（作品の画面の選び肢と mergeWork が共有する）。
+ */
+export function sameFeeTerms(a: { fee_type: string; extra_fee: number | null }, b: { fee_type: string; extra_fee: number | null }): boolean {
+  const extra = (w: { fee_type: string; extra_fee: number | null }) => (w.fee_type === 'extra' ? w.extra_fee ?? null : null);
+  return a.fee_type === b.fee_type && extra(a) === extra(b);
+}
+
 const SWAP_LINE = 'ほかの作品へ入れ替えたいときは、公式LINEでお知らせください。';
 const REFUND_LINE = '1作品分のご返金もえらべます。';
 

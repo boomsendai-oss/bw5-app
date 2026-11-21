@@ -78,6 +78,7 @@ export default function WorkForm(props: {
   const [staffName, setStaffName] = useState('');
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
+  const [changeDone, setChangeDone] = useState<ChangeDone | null>(null);
 
   // 今の表に無い（休みになった）クラス・イントラを選んでいた行も、選び肢に残す
   const classOptions = [...options.classes];
@@ -310,8 +311,13 @@ export default function WorkForm(props: {
         {error && <p className="w-full text-sm text-red-700">{error}</p>}
       </div>
 
-      {initial && !isDropped && (
-        <SchoolChangePanel workId={initial.id} applied={applied} mergeTargets={mergeTargets} listHref={listHref} />
+      {/* 済んだまとめは WorkForm が持つ（本番の実行のあと画面が作り直され、取りやめ済みになってもまとめを出し続ける） */}
+      {changeDone ? (
+        <ChangeDoneBox done={changeDone} listHref={listHref} />
+      ) : (
+        initial && !isDropped && (
+          <SchoolChangePanel workId={initial.id} applied={applied} mergeTargets={mergeTargets} onDone={setChangeDone} />
+        )
       )}
     </section>
   );
@@ -362,14 +368,29 @@ function ChangeSummary({ view, kind }: { view: WorkChangeView; kind: 'drop' | 'm
  * スクールの都合で作品を取りやめる・合同にする（段階2 Task 21）。家庭へのメールは出ない。
  * 済んだら、関係する世帯の画面の「貼る文を写す」で、公式LINEに一言を送る（自動では送らない）。
  */
-function SchoolChangePanel(props: { workId: number; applied: number; mergeTargets: MergeTarget[]; listHref: string }) {
-  const { workId, applied, mergeTargets, listHref } = props;
+type ChangeDone = { kind: 'drop' | 'merge'; view: WorkChangeView };
+
+/** 取りやめ・合同が済んだあとのまとめ */
+function ChangeDoneBox({ done, listHref }: { done: ChangeDone; listHref: string }) {
   const router = useRouter();
+  return (
+    <div className="mt-6 space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-navy-700">
+      <p className="font-bold">{done.kind === 'drop' ? '取りやめました。' : '合同にしました。'}家庭へのメールは出ていません。</p>
+      <ChangeSummary view={done.view} kind={done.kind} />
+      <p>関係する世帯の画面の「スクールの都合の一言」で、貼る文を写して公式LINEで送ってください。</p>
+      <button type="button" onClick={() => router.push(listHref)} className="rounded-md border border-sand-300 bg-white px-3 py-1 text-brand-700">
+        作品の一覧へ
+      </button>
+    </div>
+  );
+}
+
+function SchoolChangePanel(props: { workId: number; applied: number; mergeTargets: MergeTarget[]; onDone: (d: ChangeDone) => void }) {
+  const { workId, applied, mergeTargets, onDone } = props;
   const [mode, setMode] = useState<'' | 'drop' | 'merge'>('');
   const [intoId, setIntoId] = useState('');
   const [name, setName] = useState('');
   const [preview, setPreview] = useState<WorkChangeView | null>(null);
-  const [done, setDone] = useState<WorkChangeView | null>(null);
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
   const reset = () => { setPreview(null); setError(''); };
@@ -378,29 +399,17 @@ function SchoolChangePanel(props: { workId: number; applied: number; mergeTarget
   const run = (dryRun: boolean) => {
     if (!name) { setError('名前を選んでください'); return; }
     if (mode === 'merge' && !intoId) { setError('残る作品を選んでください'); return; }
+    const kind = mode === 'merge' ? 'merge' : 'drop';
     startTransition(async () => {
-      const r = mode === 'drop'
+      const r = kind === 'drop'
         ? await dropWorkAction(workId, applied, name, dryRun)
         : await mergeWorkAction(workId, Number(intoId), applied, name, dryRun);
       if (!r.ok) { setError(r.error); setPreview(null); return; }
       setError('');
       if (dryRun) setPreview(r);
-      else { setPreview(null); setDone(r); }
+      else { setPreview(null); onDone({ kind, view: r }); }
     });
   };
-
-  if (done) {
-    return (
-      <div className="mt-6 space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-navy-700">
-        <p className="font-bold">{mode === 'drop' ? '取りやめました。' : '合同にしました。'}家庭へのメールは出ていません。</p>
-        <ChangeSummary view={done} kind={mode === 'merge' ? 'merge' : 'drop'} />
-        <p>関係する世帯の画面の「スクールの都合の一言」で、貼る文を写して公式LINEで送ってください。</p>
-        <button type="button" onClick={() => router.push(listHref)} className="rounded-md border border-sand-300 bg-white px-3 py-1 text-brand-700">
-          作品の一覧へ
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
