@@ -5,6 +5,8 @@
 // 28 が「この入金を取り消す」（CancelPaymentButton）を PaymentRows の行の横に足した。家庭の部品 src/app/bw6/my/PaySection.tsx とは別の物）。
 // 段階2 Task 6 が「入金が取り消された（カードの異議）」の印を金額の欄に足した（disputeOpen のあいだ。列は持たない K220）。
 // 20 が「特別な料金」（FeeClassPanel）・「世帯をまとめる」（MergePanel）を操作の欄に、「照合を決める」（MatchPanel）を人の横に足した。
+// 段階2 Task 7 が、出演とりやめ・取りやめを戻す・返す分を作る（6番）・この世帯は待つ・延長を操作の欄に、返金を記録を返す分の行の横に、
+// 「待つ」の印（waitState）を金額の欄に足した。まとめた世帯では出さない。
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
@@ -14,7 +16,8 @@ import { householdViewLabel, schoolGrade } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, listWorks, loadHouseholdDetail, loadMembersLite, type HouseholdDetail, type WorkRow } from '@/lib/recitalDb';
 import { memberWarn } from '@/lib/recitalMatch';
 import { countRecitalMailsToday } from '@/lib/recitalMail';
-import { disputeOpen, maybeDoubleRecord } from '@/lib/recitalMoneyDb';
+import { waitState } from '@/lib/recitalHouseholdOps';
+import { disputeOpen, maybeDoubleRecord, systemWait } from '@/lib/recitalMoneyDb';
 import { reversedBankPaymentIds } from '@/lib/recitalMyPage';
 import {
   BANK_TOLD_BY_LABEL, CAST_STATUS_LABEL, FEE_CLASS_LABEL, MAIL_KIND_LABEL, MATCH_STATUS_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_SOURCE_LABEL,
@@ -27,7 +30,9 @@ import type { CastValue, EditorContact, EditorPerson } from './editorModel';
 import FeeClassPanel, { type AdjustRow, type FeePanelPerson } from './FeeClassPanel';
 import MatchPanel from './MatchPanel';
 import MergePanel, { type MergePerson } from './MergePanel';
-import MoneyButtons, { BankToldButton, RefundCancelButton } from './MoneyButtons';
+import MoneyButtons, {
+  BankToldButton, ExceptionRefundButton, ExtendButton, RefundCancelButton, RefundDoneButton, UndoWithdrawButton, WaitButton, WithdrawPanel,
+} from './MoneyButtons';
 
 export const dynamic = 'force-dynamic';
 // この画面のボタンの処理（メール・お金が変わったあとの仕事）が、ふつうの時間で切れないように（Server Action はこの画面の時間を使う）
@@ -57,6 +62,24 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-sand-700">{children}</p>;
+
+const WAIT_LABEL: Record<string, string> = {
+  refund: 'しくみが待っています（返す分が残り以上）',
+  dispute: 'しくみが待っています（カードの異議）',
+};
+
+/** まだ戻していない「出演とりやめ」の記録（withdraw_undo の after の changeId で戻したかを見る） */
+function openWithdraws(d: HouseholdDetail): { id: number; created_at: string; reason: string | null }[] {
+  const undone = new Set<number>();
+  for (const c of d.changes) {
+    if (c.action !== 'withdraw_undo' || !c.after_json) continue;
+    try {
+      const id = Number((JSON.parse(c.after_json) as { changeId?: unknown }).changeId);
+      if (Number.isInteger(id)) undone.add(id);
+    } catch { /* 読めない記録は飛ばす */ }
+  }
+  return d.changes.filter((c) => c.action === 'withdraw' && !undone.has(c.id)).map((c) => ({ id: c.id, created_at: c.created_at, reason: c.reason }));
+}
 
 /** 「お支払い」の欄（払い方と「振り込みました」の印）。有効な世帯で残りがある間だけ「振り込みましたの印を付ける」（Task 23） */
 function StaffPaySection({ d }: { d: HouseholdDetail }) {
@@ -208,6 +231,13 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
   const activePeople = d.people.filter((p) => p.status === 'active');
   const listHref = `/staff/bw6/entries?ev=${encodeURIComponent(ev)}`;
   const payDue = h.pay_due_override ?? settings.pay_due;
+  const today = todayJst();
+  const wait = waitState(h, systemWait({ m: d.money, refundTodo: d.refundTodo, payments: d.payments }), today);
+  // 出演とりやめの相手：生きている人のうち、in・maybe の出演がある人
+  const withdrawable = activePeople
+    .filter((p) => d.casts.some((c) => c.person_id === p.id && (c.status === 'in' || c.status === 'maybe')))
+    .map((p) => ({ id: p.id, name: `${p.last_name} ${s(p.first_name)}`.trim() }));
+  const withdraws = h.status === 'active' ? openWithdraws(d) : [];
 
   const editorPeople: EditorPerson[] = activePeople.map((p) => ({
     id: p.id, last_name: p.last_name, first_name: s(p.first_name), last_kana: s(p.last_kana), first_kana: s(p.first_kana),
@@ -282,6 +312,14 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
           {disputeOpen(d.payments) && (
             <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">入金が取り消された（カードの異議）</p>
           )}
+          {wait === 'manual' && (
+            <p className="mt-2 rounded-lg border border-sand-300 bg-sand-50 px-3 py-2 text-sm font-bold">この世帯は待つ（{s(h.pay_due_override)} まで）</p>
+          )}
+          {wait === 'manual_past' && (
+            <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">待つの日（{s(h.pay_due_override)}）を過ぎました</p>
+          )}
+          {(wait === 'refund' || wait === 'dispute') && <p className="mt-2 text-sm text-sand-700">{WAIT_LABEL[wait]}</p>}
+          {h.extend_until && <p className="mt-2 text-sm">締切を延ばしています（{h.extend_until} まで）</p>}
           {maybeDoubleRecord(d.payments) && (
             <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">二重の記録かもしれません</p>
           )}
@@ -301,6 +339,7 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                   <span className="font-bold">{yen(r.amount)}</span>
                   <span className="min-w-0 break-words">{r.reason}</span>
                   <span className="text-sand-700">{labelOf(REFUND_STATUS_LABEL, r.status)}</span>
+                  {r.status === 'todo' && h.status === 'active' && <RefundDoneButton householdId={h.id} refundId={r.id} amount={Number(r.amount)} today={today} />}
                   {r.status === 'todo' && <RefundCancelButton householdId={h.id} refundId={r.id} />}
                 </li>
               ))}
@@ -361,9 +400,20 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                 tshirtSizes={settings.tshirt_sizes}
               />
             ) : (
-              <Empty>この世帯は「{h.status}」なので、代わりに直す・手で入金を記録・控えを送り直す・メールアドレスを直す・特別な料金・世帯をまとめるはできません。</Empty>
+              <Empty>この世帯は「{h.status}」なので、代わりに直す・手で入金を記録・控えを送り直す・メールアドレスを直す・特別な料金・世帯をまとめる・お金のボタンはできません。</Empty>
             )}
-            {h.status === 'active' && <MoneyButtons householdId={h.id} remaining={d.money.remaining} today={todayJst()} />}
+            {h.status === 'active' && <MoneyButtons householdId={h.id} remaining={d.money.remaining} today={today} />}
+            {h.status === 'active' && withdrawable.length > 0 && <WithdrawPanel householdId={h.id} people={withdrawable} today={today} />}
+            {withdraws.length > 0 && (
+              <div className="space-y-2 rounded-lg border border-sand-200 bg-white p-3 text-navy-700">
+                {withdraws.map((w) => (
+                  <UndoWithdrawButton key={w.id} householdId={h.id} changeId={w.id} label={`${jstAt(w.created_at)} の出演とりやめ${w.reason ? `（${w.reason}）` : ''}`} />
+                ))}
+              </div>
+            )}
+            {h.status === 'active' && d.money.overpaid > 0 && <ExceptionRefundButton householdId={h.id} overpaid={d.money.overpaid} />}
+            {h.status === 'active' && <WaitButton householdId={h.id} current={h.pay_due_override} today={today} />}
+            {h.status === 'active' && <ExtendButton householdId={h.id} current={h.extend_until} />}
             {h.status === 'active' && activePeople.length > 0 && (
               <FeeClassPanel householdId={h.id} people={feePeople} adjusts={adjusts} rowsBelowZero={rowsBelowZero} />
             )}

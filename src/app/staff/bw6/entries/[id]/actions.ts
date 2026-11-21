@@ -5,6 +5,7 @@
 // 変更の控え・afterMoneyChanged・新しいアドレスへの URL のメールは、呼ぶ先（8・9）が中でする。ここでは送らない・呼ばない。
 // 鍵（edit_token）とメールアドレスはログに出さない。
 // あとのタスク（23・20・28）は、このファイルに足す（世帯の画面の操作はここにまとめる）。28 は「この入金を取り消す」（cancelBankPaymentAction）を足した。
+// 段階2 Task 7 は、出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長を、ファイルの終わりに足した。
 import { revalidatePath } from 'next/cache';
 import { isIsoDate, todayJst } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES, jstToMs, recitalMyUrl, type FeeClass } from '@/lib/recital';
@@ -13,6 +14,9 @@ import { loadHouseholdDetail, searchHouseholds, type HouseholdHit } from '@/lib/
 import { applyHouseholdEdits, changeHouseholdEmail, type HouseholdEdit } from '@/lib/recitalEntryDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 import { sendPaidMail, sendRecitalMail } from '@/lib/recitalMail';
+import {
+  createExceptionRefund, recordRefundDone, setExtendUntil, setHouseholdWait, undoWithdraw, withdrawPeople,
+} from '@/lib/recitalHouseholdOps';
 import { cancelRefund, readHouseholdMoney, recordManualPayment } from '@/lib/recitalMoneyDb';
 import { parseYenInput, reversedBankPaymentIds } from '@/lib/recitalMyPage';
 import { markBankTold } from '@/lib/recitalPayDb';
@@ -460,4 +464,153 @@ export async function householdPeopleAction(householdId: number): Promise<{ id: 
     kana: `${p.last_kana ?? ''} ${p.first_kana ?? ''}`.trim(),
     birthday: p.birthday ?? '',
   }));
+}
+
+// =====================================================================
+// 段階2 Task 7：出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長。
+// 書き込みと決まりは src/lib/recitalHouseholdOps.ts。ここは守り（requireRecitalStaff・名前・まとめた世帯）と失敗の文だけ。
+// どれも家庭へのメールは送らない。afterMoneyChanged は lib が書き込みのあとに呼ぶ（返す分を作るは呼ばない）。
+// =====================================================================
+
+/** lib の throw（recital_ops:… と recital_money:…）を画面の文にする。知らない物は投げ直す */
+function opsError(e: unknown): string {
+  const m = errMsg(e);
+  if (m.includes('recital_ops:not_active') || m.includes('recital_money:not_active')) return NOT_ACTIVE;
+  if (m.includes('recital_ops:not_todo')) return 'この返す分は、もう済んでいるか取り消してあります。画面を開き直してください';
+  if (m.includes('recital_money:over_overpaid')) return 'お支払いずみの分より多くは作れません';
+  if (m.includes('recital_money:negative')) return '払った額がマイナスになります。作る人に知らせてください';
+  if (m.includes('recital_ops:bad_input') || m.includes('recital_money:bad_input')) return '入れた値を確かめてください';
+  throw e;
+}
+
+const WITHDRAW_FAIL: Record<string, string> = {
+  unpaid_locked: '理由が「未払い」のときは、総点検が済んで「見てほしい入金」が0件になるまで押せません',
+  invalid: '入れた値を確かめてください（取りやめる出演が無いかもしれません）',
+  not_active: NOT_ACTIVE,
+};
+const REASON_KINDS: readonly string[] = ['family', 'unpaid', 'other'];
+
+/**
+ * 出演とりやめ（人ごと・世帯ごと）。理由と「家庭に連絡した日」（今日まで）が要る。dryRun なら書かずに、
+ * 合計の前→あとと、お支払いずみの分（paidKept＝返さない額）だけ返す（押す前の文に使う）。メールは送らない。
+ */
+export async function withdrawAction(
+  householdId: number,
+  personIds: number[],
+  x: { reason: string; reasonKind: 'family' | 'unpaid' | 'other'; toldOn: string; staffName: string; dryRun?: boolean },
+): Promise<{ ok: true; totalBefore: number; totalAfter: number; paidKept: number } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId) || !Array.isArray(personIds) || personIds.length === 0 || !personIds.every(isId)) return { ok: false, error: '人を選んでください' };
+  if (!RECITAL_STAFF_NAMES.includes(x?.staffName)) return { ok: false, error: NAME_ERROR };
+  if (!REASON_KINDS.includes(x.reasonKind)) return { ok: false, error: '理由の種類を選んでください' };
+  if (isBlank(x.reason)) return { ok: false, error: '理由を入れてください' };
+  if (!isIsoDate(x.toldOn) || x.toldOn > todayJst()) return { ok: false, error: '家庭に連絡した日を確かめてください（先の日は入れられません）' };
+  const r = await withdrawPeople(householdId, personIds, {
+    reason: x.reason.trim(), reasonKind: x.reasonKind, toldOn: x.toldOn, staffName: x.staffName, dryRun: x.dryRun === true,
+  });
+  if (!r.ok) return { ok: false, error: labelOf(WITHDRAW_FAIL, r.code) };
+  if (x.dryRun !== true) done(householdId);
+  return { ok: true, totalBefore: r.totalBefore, totalAfter: r.totalAfter, paidKept: r.paidKept };
+}
+
+/** 取りやめを戻す（withdraw の記録1つ）。同じ記録の2回目は拒む。メールは送らない */
+export async function undoWithdrawAction(householdId: number, changeId: number, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId) || !isId(changeId)) return { ok: false, error: '取りやめの記録が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  const d = await loadHouseholdDetail(householdId);
+  if (!d) return { ok: false, error: '世帯が見つかりません' };
+  if (d.household.status !== 'active') return { ok: false, error: NOT_ACTIVE };
+  if (!d.changes.some((c) => c.id === changeId && c.action === 'withdraw')) return { ok: false, error: '取りやめの記録が見つかりません' };
+  let r: Awaited<ReturnType<typeof undoWithdraw>>;
+  try {
+    r = await undoWithdraw(changeId, staffName);
+  } catch (e) {
+    return { ok: false, error: opsError(e) };
+  }
+  if (!r.ok) return { ok: false, error: r.code === 'already' ? 'この取りやめは、もう戻してあります' : '取りやめの記録が見つかりません' };
+  done(householdId);
+  return { ok: true };
+}
+
+const REFUND_METHODS: readonly string[] = ['card', 'bank', 'cash'];
+
+/** 返金を記録（返す分の額のまま。日は今日まで・返し方はカード／振込／現金）。家庭の口座は受け取らない。メールは送らない */
+export async function recordRefundDoneAction(
+  householdId: number,
+  refundId: number,
+  x: { paidOn: string; method: 'card' | 'bank' | 'cash' },
+  staffName: string,
+): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId) || !isId(refundId)) return { ok: false, error: '返す分が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  if (!REFUND_METHODS.includes(x?.method)) return { ok: false, error: '返し方を選んでください' };
+  if (!isIsoDate(x.paidOn) || x.paidOn > todayJst()) return { ok: false, error: '日を確かめてください（先の日は入れられません）' };
+  const d = await loadHouseholdDetail(householdId);
+  if (!d) return { ok: false, error: '世帯が見つかりません' };
+  if (d.household.status !== 'active') return { ok: false, error: NOT_ACTIVE };
+  if (!d.refunds.some((r) => r.id === refundId && r.status === 'todo')) return { ok: false, error: '返す分が見つかりません（もう済んでいるかもしれません）' };
+  try {
+    await recordRefundDone(refundId, { paidOn: x.paidOn, method: x.method }, staffName);
+  } catch (e) {
+    return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
+}
+
+/** 返す分を作る（6番・決まりの外）。お支払いずみの分まで。理由必須 */
+export async function exceptionRefundAction(householdId: number, x: { amount: number; reason: string }, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId)) return { ok: false, error: '世帯が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  if (!(Number.isInteger(x?.amount) && x.amount >= 1)) return { ok: false, error: '金額は1円以上の整数で入れてください' };
+  if (isBlank(x.reason)) return { ok: false, error: '理由を入れてください' };
+  const bad = await activeCheck(householdId);
+  if (bad) return { ok: false, error: bad };
+  try {
+    await createExceptionRefund(householdId, { amount: x.amount, reason: x.reason.trim() }, staffName);
+  } catch (e) {
+    return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
+}
+
+/** この世帯は待つ（until は今日より後の日。null で空にする）。理由必須 */
+export async function setWaitAction(householdId: number, x: { until: string | null; reason: string }, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId)) return { ok: false, error: '世帯が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  if (x?.until !== null && (!isIsoDate(x?.until) || x.until <= todayJst())) return { ok: false, error: '日は、今日より後の日を入れてください' };
+  if (isBlank(x.reason)) return { ok: false, error: '理由を入れてください' };
+  const bad = await activeCheck(householdId);
+  if (bad) return { ok: false, error: bad };
+  try {
+    await setHouseholdWait(householdId, { until: x.until, reason: x.reason.trim() }, staffName);
+  } catch (e) {
+    return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
+}
+
+/** この世帯だけ締切を延ばす（until は JST 'YYYY-MM-DD HH:MM'。datetime-local の 'T' も受ける。null で空にする）。理由必須 */
+export async function setExtendAction(householdId: number, x: { until: string | null; reason: string }, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId)) return { ok: false, error: '世帯が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  const until = x?.until == null ? null : String(x.until).trim().replace('T', ' ');
+  if (until !== null && (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(until) || Number.isNaN(jstToMs(until)))) return { ok: false, error: '日時を確かめてください' };
+  if (isBlank(x.reason)) return { ok: false, error: '理由を入れてください' };
+  const bad = await activeCheck(householdId);
+  if (bad) return { ok: false, error: bad };
+  try {
+    await setExtendUntil(householdId, { until, reason: x.reason.trim() }, staffName);
+  } catch (e) {
+    return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
 }

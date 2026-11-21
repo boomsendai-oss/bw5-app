@@ -1,10 +1,15 @@
 // BW6 発表会（段階1）のスタッフの申込の一覧（Task 19）の DB の試験（実 DB・試験用のファイル DB ./data/test_recital_entries_staff.db）。
 // 試験ごとに自分の発表会のキー（t-ent-…）の行だけを見る。
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { mailStatusLabel } from '../../app/staff/bw6/labels';
 import { buildEdits, editPreview, editorStateFrom, type EditorState } from '../../app/staff/bw6/entries/[id]/editorModel';
 import { seedEvent, seedHousehold, seedRules, seedWork } from './recitalStaffSeed';
+
+// 世帯の画面の Server Action（段階2 Task 7 のお金のボタン）を呼ぶ試験のため、ログインの確かめと revalidatePath だけ mock する
+const auth = vi.hoisted(() => ({ ok: true }));
+vi.mock('@/lib/eventAuth', () => ({ isAuthorizedServer: async () => auth.ok }));
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 
 const TEST_DB = './data/test_recital_entries_staff.db';
 process.env.TURSO_DATABASE_URL = `file:${TEST_DB}`;
@@ -135,5 +140,53 @@ describe('書く前の確かめのお金（editPreview・K227）', () => {
   });
   it('まだ払っていない時も、残りの増えた分が追加分', () => {
     expect(editPreview(26500, 32500, 0)).toMatchObject({ remainingBefore: 26500, remainingAfter: 32500, extra: 6000 });
+  });
+});
+
+describe('世帯の画面のお金のボタンの Server Action（段階2 Task 7）', () => {
+  it('どれも requireRecitalStaff を呼ぶ（ログインしていなければ throw・書かない）', async () => {
+    const ev = 't-ent-ops1'; await seedEvent(ev, { settings: { suspended: '0', entry_open_at: '2026-11-01 00:00' } }); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [32500], refundsTodo: [6000] });
+    const refundId = Number((await core.getOne('SELECT id FROM recital_refunds WHERE household_id = ?', [h.householdId]))?.id);
+    const a = await import('../../app/staff/bw6/entries/[id]/actions');
+    const NAME = 'TARO';
+    const calls: (() => Promise<unknown>)[] = [
+      () => a.withdrawAction(h.householdId, h.personIds, { reason: 'x', reasonKind: 'family', toldOn: '2026-11-20', staffName: NAME }),
+      () => a.undoWithdrawAction(h.householdId, 1, NAME),
+      () => a.recordRefundDoneAction(h.householdId, refundId, { paidOn: '2026-11-20', method: 'bank' }, NAME),
+      () => a.exceptionRefundAction(h.householdId, { amount: 1000, reason: 'x' }, NAME),
+      () => a.setWaitAction(h.householdId, { until: '2099-01-01', reason: 'x' }, NAME),
+      () => a.setExtendAction(h.householdId, { until: '2099-01-01 21:00', reason: 'x' }, NAME),
+    ];
+    auth.ok = false;
+    try {
+      for (const c of calls) await expect(c()).rejects.toThrow('Unauthorized');
+    } finally {
+      auth.ok = true;
+    }
+    expect(await core.getOne("SELECT COUNT(*) AS n FROM recital_changes WHERE household_id = ? AND action IN ('withdraw', 'refund_done', 'refund_created', 'wait_set', 'extend_set')", [h.householdId])).toMatchObject({ n: 0 });
+  });
+
+  it('名前が RECITAL_STAFF_NAMES でなければ拒む（書かない）', async () => {
+    const ev = 't-ent-ops2'; await seedEvent(ev, { settings: { suspended: '0', entry_open_at: '2026-11-01 00:00' } }); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [32500], refundsTodo: [6000] });
+    const refundId = Number((await core.getOne('SELECT id FROM recital_refunds WHERE household_id = ?', [h.householdId]))?.id);
+    const a = await import('../../app/staff/bw6/entries/[id]/actions');
+    const BAD = '知らない人';
+    const rs = [
+      await a.withdrawAction(h.householdId, h.personIds, { reason: 'x', reasonKind: 'family', toldOn: '2026-11-20', staffName: BAD }),
+      await a.undoWithdrawAction(h.householdId, 1, BAD),
+      await a.recordRefundDoneAction(h.householdId, refundId, { paidOn: '2026-11-20', method: 'bank' }, BAD),
+      await a.exceptionRefundAction(h.householdId, { amount: 1000, reason: 'x' }, BAD),
+      await a.setWaitAction(h.householdId, { until: '2099-01-01', reason: 'x' }, BAD),
+      await a.setExtendAction(h.householdId, { until: '2099-01-01 21:00', reason: 'x' }, BAD),
+    ];
+    for (const r of rs) expect(r).toEqual({ ok: false, error: '名前を選んでください' });
+    expect(await core.getOne("SELECT COUNT(*) AS n FROM recital_changes WHERE household_id = ? AND action IN ('withdraw', 'refund_done', 'refund_created', 'wait_set', 'extend_set')", [h.householdId])).toMatchObject({ n: 0 });
+    // 正しい名前なら通る（押す前の確かめ dryRun は書かない）
+    const ok = await a.withdrawAction(h.householdId, h.personIds, { reason: 'x', reasonKind: 'family', toldOn: '2026-11-20', staffName: 'TARO', dryRun: true });
+    expect(ok).toMatchObject({ ok: true, totalBefore: 26500, totalAfter: 0, paidKept: 26500 });
   });
 });

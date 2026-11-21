@@ -4,7 +4,7 @@
 // 記録の日時は UTC ISO（nowUtcIso）。設定の日時は JST 'YYYY-MM-DD HH:MM'。
 import { batch, execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import type { Transaction } from '@libsql/client';
-import { nowUtcIso } from '@/lib/dateJst';
+import { nowUtcIso, todayJst } from '@/lib/dateJst';
 import {
   RECITAL_SETTING_DEFAULTS,
   RECITAL_SETTING_KEYS_LOCKED,
@@ -722,7 +722,7 @@ const kanaKeyOf = (v: unknown) => normalizeKana(str(v).normalize('NFKC'));
 const dismissKey = (no: number, householdId: number | null, personId: number | null) => `${no}:${householdId ?? 'null'}:${personId ?? 'null'}`;
 
 /**
- * 見てほしいこと（1・2・3・4・5・7・8 の順。6番は後の計画）。何も無ければ []。
+ * 見てほしいこと（1・2・3・4・5・6・7・8 の順）。何も無ければ []。6番は段階2 Task 7 の「待つの日を過ぎた世帯」だけ（総点検のあとの本体は段階3）。
  * 7番（段階2 Task 5）は今日の見回りの行（recitalPatrol の patrolAttention）。試しの発表会でも出す。
  * 1番と3番は、recital_changes の attention_dismissed（after_json の {no, householdId, personId} が同じ）があれば出さない。
  */
@@ -858,6 +858,17 @@ export async function listAttention(eventKey: string, now?: Date): Promise<Atten
     }
     if ((money.get(hid) ?? ZERO_MONEY).remaining > 0) {
       out.push({ no: 5, label: `返す分を、足した作品に当てるか、決めてください：${h.ref_code}`, href: entryHref(hid), householdId: hid });
+    }
+  }
+
+  // 6番の一部（段階2 Task 7）：スタッフが入れた「待つ」の日（pay_due_override）を過ぎた有効な世帯（設計書 620行）。
+  // recitalHouseholdOps はこのファイルを読むので、関数の中で読む
+  {
+    const { waitState } = await import('./recitalHouseholdOps');
+    const today = todayJst(new Date(nowMs));
+    for (const h of active) {
+      if (waitState({ pay_due_override: h.pay_due_override }, null, today) !== 'manual_past') continue;
+      out.push({ no: 6, label: `待つの日を過ぎた世帯：${h.ref_code}`, href: entryHref(Number(h.id)), householdId: Number(h.id) });
     }
   }
 
