@@ -297,6 +297,53 @@ it('ご案内の forceWait：送らずに待ちの行だけ作る（スタッフ
   expect(Number((await core.getOne("SELECT COUNT(*) n FROM recital_mail_log WHERE household_id=? AND mail_kind='bank_guide'", [hid])).n)).toBe(1);
 });
 
+describe('待ちのご案内は出す直前に見直す（直しの2回目）', () => {
+  const guides = async (hid: number) =>
+    (await core.getAll("SELECT dedupe_key, status, error FROM recital_mail_log WHERE household_id=? AND mail_kind='bank_guide' ORDER BY id", [hid]))
+      .map((r) => [String(r.dedupe_key).split(':').slice(2).join(':'), r.status, r.error]);
+  it('待ちの間に払い終わった世帯には出さない（cancelled・not_due）', async () => {
+    await seedRecitalTestEvent('t-mail-bg1');
+    const hid = await seedHousehold('t-mail-bg1', { total: 26500, cast: 'in', payMethod: 'bank' });
+    await mail.maybeResendBankGuide(hid, { forceWait: true });
+    await cardPay(hid, 26500);
+    sendEmailNoBcc.mockClear(); sendEmail.mockClear();
+    expect(await mail.flushWaitingMails('t-mail-bg1', at('2026-12-20 10:00'))).toEqual({ sent: 0, failed: 0 });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled(); expect(sendEmail).not.toHaveBeenCalled();
+    expect(await guides(hid)).toEqual([['26500:1', 'cancelled', 'not_due']]);
+  });
+  it('待ちの間にカードに替えた世帯には出さない', async () => {
+    await seedRecitalTestEvent('t-mail-bg2');
+    const hid = await seedHousehold('t-mail-bg2', { total: 26500, cast: 'in', payMethod: 'bank' });
+    await mail.maybeResendBankGuide(hid, { forceWait: true });
+    await core.execute("UPDATE recital_households SET pay_method='card' WHERE id=?", [hid]);
+    sendEmailNoBcc.mockClear(); sendEmail.mockClear();
+    expect(await mail.flushWaitingMails('t-mail-bg2', at('2026-12-20 10:00'))).toEqual({ sent: 0, failed: 0 });
+    expect(await guides(hid)).toEqual([['26500:1', 'cancelled', 'not_due']]);
+  });
+  it('待ちの間にまとめた世帯には出さない', async () => {
+    await seedRecitalTestEvent('t-mail-bg4');
+    const hid = await seedHousehold('t-mail-bg4', { total: 26500, cast: 'in', payMethod: 'bank' });
+    await mail.maybeResendBankGuide(hid, { forceWait: true });
+    await core.execute("UPDATE recital_households SET status='merged' WHERE id=?", [hid]);
+    expect(await mail.flushWaitingMails('t-mail-bg4', at('2026-12-20 10:00'))).toEqual({ sent: 0, failed: 0 });
+    expect(await guides(hid)).toEqual([['26500:1', 'cancelled', 'not_due']]);
+  });
+  it('同じ世帯に同じ金額の待ちが2行（26,500→32,500→26,500）あっても、出るのはいちばん新しい1通だけ', async () => {
+    await seedRecitalTestEvent('t-mail-bg3');
+    const hid = await seedHousehold('t-mail-bg3', { total: 26500, cast: 'in', payMethod: 'bank' });
+    await mail.maybeResendBankGuide(hid, { forceWait: true });
+    await setTotal(hid, 32500);
+    await mail.maybeResendBankGuide(hid, { forceWait: true });
+    await setTotal(hid, 26500);
+    await mail.maybeResendBankGuide(hid, { forceWait: true });
+    sendEmailNoBcc.mockClear(); sendEmail.mockClear();
+    const r = await mail.flushWaitingMails('t-mail-bg3', at('2026-12-20 10:00'));
+    expect(r).toEqual({ sent: 1, failed: 0 });
+    expect(sendEmailNoBcc.mock.calls.length + sendEmail.mock.calls.length).toBe(1);
+    expect(await guides(hid)).toEqual([['26500:1', 'cancelled', 'not_due'], ['32500:2', 'cancelled', 'not_due'], ['26500:3', 'sent', null]]);
+  });
+});
+
 it('ご案内：振込でない世帯・残り0・bank_text が空・返す分≧残り のときは出さない', async () => {
   const n = async (hid: number) => Number((await core.getOne("SELECT COUNT(*) n FROM recital_mail_log WHERE household_id=? AND mail_kind='bank_guide'", [hid])).n);
   const card = await seedHousehold('t-mail', { total: 26500, cast: 'in', payMethod: 'card' });

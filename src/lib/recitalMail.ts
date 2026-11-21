@@ -467,6 +467,11 @@ async function deliverHousehold(
         return 'cancelled';
       }
     }
+    // お振込みのご案内も送る直前に見直す（待ちの間に払い終わった・カードに替えた・まとめた・もっと新しいご案内がある、なら出さない）
+    if (row.kind === 'bank_guide' && !(await bankGuideStillDue(row.logId, row.householdId, row.dedupeKey))) {
+      await execute("UPDATE recital_mail_log SET status = 'cancelled', error = 'not_due', sent_at = NULL WHERE id = ? AND status = 'waiting'", [row.logId]);
+      return 'cancelled';
+    }
     const h = await getOne('SELECT event_key, email FROM recital_households WHERE id = ?', [row.householdId]);
     if (!h) { await markFailed(row.logId, '世帯が無い'); return 'failed'; }
     const event = await getRecitalEvent(String(h.event_key));
@@ -608,21 +613,42 @@ export async function countRecitalMailsToday(now: Date = new Date()): Promise<{ 
 }
 
 /**
- * お振込みのご案内を（出し直しも）出す。振込の世帯・bank_text あり・返す分 todo＜残り・ご案内の金額＞0 のときだけ。
+ * 今その世帯にお振込みのご案内を出してよいなら、その金額（出せなければ null）。出す時（maybeResendBankGuide）と
+ * 送る直前（deliverHousehold。待ちの間に払い終わった・カードに替えた・まとめた世帯に出さない）の両方がここだけを使う。
+ * 条件：有効な世帯・振込を選んでいる・bank_text あり・返す分 todo＜残り・ご案内の金額＞0。
+ */
+async function bankGuideAmountNow(householdId: number): Promise<number | null> {
+  const h = await getOne('SELECT event_key, status FROM recital_households WHERE id = ?', [householdId]);
+  if (!h || String(h.status) !== 'active') return null;
+  const money = await readHouseholdMoney(householdId);
+  if (money.payMethod !== 'bank') return null;
+  const s = await getRecitalSettings(String(h.event_key));
+  if (s.bank_text.trim() === '') return null;
+  if (!(money.refundTodo < money.m.remaining)) return null;
+  const amount = payableAmount(money.m, money.told);
+  return amount > 0 ? amount : null;
+}
+
+/**
+ * 送る直前のご案内の見直し：今出してよい金額が鍵の金額と同じで、その世帯のご案内の行（取りやめ以外）でいちばん新しい時だけ送る。
+ * 合わなければ送らずに取りやめ（not_due）。同じ世帯に待ちが2行あっても1通だけになる（直しの2回目）
+ */
+async function bankGuideStillDue(logId: number, householdId: number, dedupeKey: string | null): Promise<boolean> {
+  const amount = await bankGuideAmountNow(householdId);
+  if (amount === null || Number(String(dedupeKey ?? '').split(':')[2]) !== amount) return false;
+  const latest = await getOne("SELECT MAX(id) AS id FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'bank_guide' AND status <> 'cancelled'", [householdId]);
+  return Number(latest?.id) === logId;
+}
+
+/**
+ * お振込みのご案内を（出し直しも）出す。出してよい時と金額は bankGuideAmountNow（有効な振込の世帯・bank_text あり・返す分 todo＜残り・金額＞0）。
  * いちばん新しいご案内（取りやめ以外）と同じ金額なら出さない。鍵は bank_guide:<世帯id>:<金額>:<その世帯のご案内の記録の数＋1>（K208）。
  * forceWait はその場で送らず待ちの行だけ作る（出すのは15分おきの flushWaitingMails。8:00〜21:00 だけ・1回20通まで）。
  * スタッフの作品の取りやめ・合同・出演とりやめ・戻すのように、一度に多くの世帯の合計が変わる操作から使う（最後の見直し I-1）。
  */
 export async function maybeResendBankGuide(householdId: number, opts: { forceWait?: boolean } = {}): Promise<void> {
-  const money = await readHouseholdMoney(householdId);
-  if (money.payMethod !== 'bank') return;
-  const h = await getOne('SELECT event_key FROM recital_households WHERE id = ?', [householdId]);
-  if (!h) return;
-  const s = await getRecitalSettings(String(h.event_key));
-  if (s.bank_text.trim() === '') return;
-  if (!(money.refundTodo < money.m.remaining)) return;
-  const amount = payableAmount(money.m, money.told);
-  if (amount <= 0) return;
+  const amount = await bankGuideAmountNow(householdId);
+  if (amount === null) return;
   const rows = await getAll("SELECT dedupe_key, status FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'bank_guide' ORDER BY id DESC", [householdId]);
   const latest = rows.find((r) => r.status !== 'cancelled');
   if (latest && Number(String(latest.dedupe_key ?? '').split(':')[2]) === amount) return;
