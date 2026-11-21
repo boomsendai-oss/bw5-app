@@ -9,7 +9,8 @@ import { nowUtcIso, todayJst } from '@/lib/dateJst';
 import { householdView, jstToMs, moneySummary, payGate, type RecitalSettings } from '@/lib/recital';
 import { listReviewRows } from '@/lib/recitalBankDb';
 import { getRecitalSettings } from '@/lib/recitalDb';
-import { sendRecitalMail, type MailKind } from '@/lib/recitalMail';
+// 送る直前に見直す種類（REMIND_RECHECK_KINDS）の正本は recitalMail.ts（deliver が使う）
+import { REMIND_RECHECK_KINDS, sendRecitalMail, type MailKind } from '@/lib/recitalMail';
 import { MEMO_MOVED, systemWait } from '@/lib/recitalMoneyDb';
 import {
   remindDedupeKey, remindSkipReason, remindToday, reviewHitsHousehold, unconfirmedDue,
@@ -19,8 +20,6 @@ import {
 export type HouseholdRemindRow = HouseholdRemindFacts & { bankToldAmount: number | null; paymentsAfterTold: number; reviewSameAmount: boolean };
 export type RemindFacts = { s: RecitalSettings; households: HouseholdRemindRow[]; lastOkImportedAtUtc: string | null };
 
-/** 送る直前に見直すメールの種類（deliver が remindSkipNow を呼ぶ物） */
-export const REMIND_RECHECK_KINDS: readonly MailKind[] = ['pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed', 'maybe_notice'];
 
 function errText(e: unknown): string {
   return e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error';

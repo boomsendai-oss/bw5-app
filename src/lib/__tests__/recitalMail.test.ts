@@ -602,6 +602,18 @@ describe('deliver の直前の見直し（催促・まだ確認できていま�
     expect((await logsOf('t-mail-remind2')).find((x) => Number(x.household_id) === hid2)).toMatchObject({ status: 'cancelled', error: 'not_due' });
   });
 
+  it('催促系の待ちは、積んだ日（JST）と送る日がちがえば送らずに取りやめ（stale_day）・同じ日なら送る', async () => {
+    await seedRecitalTestEvent('t-mail-remind4');
+    const a = await seedHousehold('t-mail-remind4', { total: 26500, cast: 'in' });
+    const b = await seedHousehold('t-mail-remind4', { total: 26500, cast: 'in' });
+    await mail.sendRecitalMail({ kind: 'pay_guide', householdId: a, dedupeKey: `pay_guide:${a}`, forceWait: true }, at('2027-01-15 20:50'));
+    await mail.sendRecitalMail({ kind: 'resend_url', householdId: b, forceWait: true }, at('2027-01-15 20:50'));   // 催促系でない待ちは次の日でも出す
+    sendEmailNoBcc.mockClear();
+    expect(await mail.flushWaitingMails('t-mail-remind4', at('2027-01-16 08:00'), 20)).toEqual({ sent: 1, failed: 0 });
+    expect(sendEmailNoBcc.mock.calls.map((c) => c[0].subject)).toEqual(['【BOOM】BW6 マイページのご案内']);
+    expect((await logsOf('t-mail-remind4')).find((x) => x.mail_kind === 'pay_guide')).toMatchObject({ status: 'cancelled', error: 'stale_day', sent_at: null });
+  });
+
   it('pay_remind の回3（期限の日）は「今日」・追加分だけの世帯は文を変える・期限は pay_due_override の日', async () => {
     await seedRecitalTestEvent('t-mail-remind3');
     const hid = await seedHousehold('t-mail-remind3', { total: 26500, cast: 'in' });

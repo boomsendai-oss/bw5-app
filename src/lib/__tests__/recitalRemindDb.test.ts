@@ -198,3 +198,29 @@ describe('催促を止める（remind_paused）は送る直前にも効く（直
     expect(sendEmailNoBcc.mock.calls[0][0].subject).toBe('【BOOM】BW6 出演料のお支払いについて（整理番号 ' + (await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [h])).ref_code + '）');
   });
 });
+
+describe('しくみの待つ（DB 経由。直しの2回目）', () => {
+  it('返す分 todo の合計が残り以上の世帯・カードの異議のあいだの世帯には積まない', async () => {
+    const ek = await newEvent();
+    const plain = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    // 払い終えたあとに返す分 5,000円（todo）ができた世帯：残り 5,000円 ＝ 返す分 5,000円（返す分が残り以上）
+    const refund = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    await cardPay(refund, 26500);
+    await core.execute(
+      `INSERT INTO recital_refunds (event_key, household_id, amount, reason_no, reason, status, created_at, created_by) VALUES (?, ?, 5000, 6, '試し', 'todo', ?, 'TARO')`,
+      [ek, refund, new Date().toISOString()],
+    );
+    const dispute = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    await cardPay(dispute, 26500);
+    await core.execute(
+      `INSERT INTO recital_payments (event_key, household_id, method, amount, paid_on, source, memo, created_at) VALUES (?, ?, 'card', -26500, '2027-01-12', 'stripe_webhook', ?, ?)`,
+      [ek, dispute, money.MEMO_DISPUTE, new Date().toISOString()],
+    );
+    const f = await loadRemindFacts(ek, JAN15);
+    expect(f.households.find((h) => h.householdId === refund)).toMatchObject({ sysWait: 'refund', remaining: 5000 });
+    expect(f.households.find((h) => h.householdId === dispute)).toMatchObject({ sysWait: 'dispute', remaining: 26500 });
+    expect(await queueRemindMails(ek, JAN15, ALL)).toMatchObject({ queued: 1 });
+    expect((await logs(ek)).map((l) => Number(l.household_id))).toEqual([plain]);
+    expect(await remindSkipNow(dispute, 'pay_guide', JAN15)).toBe('wait');
+  });
+});

@@ -28,8 +28,11 @@ export type { MailKind, MailVia } from '@/lib/recitalEmail';
 
 type SendStatus = 'sent' | 'failed' | 'waiting' | 'duplicate' | 'cancelled';
 
-/** 送る直前に「送らない世帯」の決まりをもう一度見る種類（段階2 Task 17。正本は recitalRemindDb の REMIND_RECHECK_KINDS と同じ並び） */
-const REMIND_RECHECK: readonly string[] = ['pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed', 'maybe_notice'];
+/**
+ * 催促系のメール（段階2 Task 17）：送る直前に「送らない世帯」の決まりをもう一度見る種類（recitalRemindDb もこれを読む＝1か所）。
+ * 積んだ日（JST）と送る日がちがえば送らない（stale_day）。
+ */
+export const REMIND_RECHECK_KINDS: readonly MailKind[] = ['pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed', 'maybe_notice'];
 /** 催促の回（pay_remind_<回>:<世帯>） */
 const REMIND_ROUND_RE = /^pay_remind_([123]):/;
 
@@ -374,9 +377,12 @@ async function deliver(
   try {
     // 催促・ご案内・お願い・まだ確認できていません・迷っている作品の知らせは、送る直前に「送らない世帯」の決まりをもう一度見る（段階2 Task 17）。
     // 当たれば取りやめ（error には理由の言葉だけ。名前は入れない）。recitalRemindDb はこのファイルを読むので、関数の中で読む（循環を作らない）
-    if (REMIND_RECHECK.includes(row.kind)) {
+    if (REMIND_RECHECK_KINDS.includes(row.kind)) {
+      // 積んだ日と送る日がちがう（夜の間に残った・次の日の送り直し）なら送らない。その日の材料で積み直すのは見回りの仕事
+      const queued = await getOne('SELECT created_at FROM recital_mail_log WHERE id = ?', [row.logId]);
+      const sameDay = queued?.created_at != null && todayJst(new Date(String(queued.created_at))) === todayJst(now);
       const { remindSkipNow } = await import('@/lib/recitalRemindDb');
-      const why = await remindSkipNow(row.householdId, row.kind, now);
+      const why = sameDay ? await remindSkipNow(row.householdId, row.kind, now) : 'stale_day';
       if (why !== null) {
         await execute("UPDATE recital_mail_log SET status = 'cancelled', error = ?, sent_at = NULL WHERE id = ? AND status = 'waiting'", [why, row.logId]);
         return 'cancelled';

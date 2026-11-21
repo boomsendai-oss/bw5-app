@@ -153,21 +153,23 @@ async function tellStale(eventKey: string, now: Date, remindDay: boolean): Promi
   }
 }
 
-async function runUnconfirmed(eventKey: string, now: Date): Promise<UnconfirmedStepResult> {
+/** イを積む。投げたら null（呼ぶ側は見回りの行を running のまま残す＝追い打ちがやり直す・8:30 を過ぎれば7番に出る） */
+async function runUnconfirmed(eventKey: string, now: Date): Promise<UnconfirmedStepResult | null> {
   try {
     return await patrolSteps.unconfirmed(eventKey, now);
   } catch (e) {
     console.error(`[recital-patrol] 「まだ確認できていません」を積めませんでした event=${eventKey}`, errText(e));
-    return { queued: 0, existing: 0 };
+    return null;
   }
 }
 
-async function runRemind(eventKey: string, now: Date): Promise<RemindStepResult> {
+/** ②を積む。投げたら null（runUnconfirmed と同じ扱い） */
+async function runRemind(eventKey: string, now: Date): Promise<RemindStepResult | null> {
   try {
     return await patrolSteps.remind(eventKey, now);
   } catch (e) {
     console.error(`[recital-patrol] 催促を積めませんでした event=${eventKey}`, errText(e));
-    return { considered: 0, reminded: 0, existing: 0, skippedByRow7: 0 };
+    return null;
   }
 }
 
@@ -184,7 +186,9 @@ async function staleNow(eventKey: string, now: Date, s: RecitalSettings): Promis
 
 /**
  * 取り込みが古い朝に止めた回を、合った束のあとに出す（K211。束の入口の commit から呼ばれる）。
- * 夜8時より後なら出さずに ok:night。催促を止めている・まだ古いなら何もしない。行を ok:stale → ok にしてから（2回目の commit では出さない）イと②を積む。
+ * 夜8時より後なら出さずに ok:night。催促を止めている・まだ古いなら何もしない。
+ * 行を ok:stale → running で取ってから（2回目の commit では出さない）イと②を積み、終わったら ok。途中で切れた（60秒・投げた）ら running のまま残り、
+ * 追い打ち（?retry=1）が全部の段をやり直す（積むのは鍵で重ならない）。
  */
 async function resumeStale(eventKey: string, now: Date, rowId: number, s: RecitalSettings, out: PatrolResult, flushLimit: number | undefined): Promise<PatrolResult> {
   out.recheck = 'skipped';
@@ -196,17 +200,19 @@ async function resumeStale(eventKey: string, now: Date, rowId: number, s: Recita
   } else if ((await staleNow(eventKey, now, s)).stale) {
     out.stoppedBy = 'stale';
   } else {
-    const claim = await execute('UPDATE recital_imports SET check_result = ? WHERE id = ? AND check_result = ?', [PATROL_OK, rowId, PATROL_OK_STALE]);
+    const claim = await execute('UPDATE recital_imports SET check_result = ? WHERE id = ? AND check_result = ?', [PATROL_RUNNING, rowId, PATROL_OK_STALE]);
     if (claim.rowsAffected === 1) {
       const u = await runUnconfirmed(eventKey, now);
-      const r = await runRemind(eventKey, now);
-      out.unconfirmed = u.queued;
-      out.reminded = r.reminded;
-      out.skippedByRow7 = r.skippedByRow7;
-      await execute(
-        'UPDATE recital_imports SET read_rows = ?, inserted = ?, existing = ?, rejected = ? WHERE id = ?',
-        [r.considered, u.queued + r.reminded, u.existing + r.existing, r.skippedByRow7, rowId],
-      );
+      const r = u === null ? null : await runRemind(eventKey, now);
+      if (u !== null && r !== null) {
+        out.unconfirmed = u.queued;
+        out.reminded = r.reminded;
+        out.skippedByRow7 = r.skippedByRow7;
+        await execute(
+          'UPDATE recital_imports SET check_result = ?, read_rows = ?, inserted = ?, existing = ?, rejected = ? WHERE id = ? AND check_result = ?',
+          [PATROL_OK, r.considered, u.queued + r.reminded, u.existing + r.existing, r.skippedByRow7, rowId, PATROL_RUNNING],
+        );
+      }
     }
   }
   out.flushed = await flushSafely(eventKey, now, flushLimit);
@@ -283,6 +289,7 @@ export async function runPatrol(
   // イと②（止める決まりの順に見る）
   let result = recheckOk ? PATROL_OK : PATROL_NG_RECHECK;
   let notifyStale = false;
+  let stepFailed = false;   // イか②が投げた（行を running のまま残す）
   const counts = { read: 0, inserted: 0, existing: 0, rejected: 0 };
   if (s.remind_paused) {
     out.stoppedBy = 'paused';
@@ -303,18 +310,24 @@ export async function runPatrol(
     } else {
       // イ（①が失敗しても止めない）。取り込みが古くても止める物が無い朝は、ここを通っても何も積まない（もう積んだ印・②の日でない）
       const u = await runUnconfirmed(eventKey, now);
-      out.unconfirmed = u.queued;
-      counts.inserted += u.queued;
-      counts.existing += u.existing;
+      if (u === null) stepFailed = true;
+      else {
+        out.unconfirmed = u.queued;
+        counts.inserted += u.queued;
+        counts.existing += u.existing;
+      }
       // ② 催促（①が失敗した朝は止める。払った家に催促が届くのを防ぐため）
-      if (recheckOk) {
+      if (recheckOk && !stepFailed) {
         const r = await runRemind(eventKey, now);
-        out.reminded = r.reminded;
-        out.skippedByRow7 = r.skippedByRow7;
-        counts.read = r.considered;
-        counts.inserted += r.reminded;
-        counts.existing += r.existing;
-        counts.rejected = r.skippedByRow7;
+        if (r === null) stepFailed = true;
+        else {
+          out.reminded = r.reminded;
+          out.skippedByRow7 = r.skippedByRow7;
+          counts.read = r.considered;
+          counts.inserted += r.reminded;
+          counts.existing += r.existing;
+          counts.rejected = r.skippedByRow7;
+        }
       }
     }
   }
@@ -322,10 +335,13 @@ export async function runPatrol(
   // ア 待っていたメール（今積んだ物も、古い順に）
   out.flushed = await flushSafely(eventKey, now, flushLimit);
 
-  const upd = await execute(
-    'UPDATE recital_imports SET check_result = ?, read_rows = ?, inserted = ?, existing = ?, rejected = ? WHERE id = ? AND check_result = ?',
-    [result, counts.read, counts.inserted, counts.existing, counts.rejected, row.id, PATROL_RUNNING],
-  );
+  // イか②が投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない
+  const upd = stepFailed
+    ? { rowsAffected: 0 }
+    : await execute(
+        'UPDATE recital_imports SET check_result = ?, read_rows = ?, inserted = ?, existing = ?, rejected = ? WHERE id = ? AND check_result = ?',
+        [result, counts.read, counts.inserted, counts.existing, counts.rejected, row.id, PATROL_RUNNING],
+      );
   // 行を終わらせた1回だけが知らせる（同じ朝に2通にしない）。①が失敗した朝は②が①で止まっているので「送ると、催促が出ます」は書かない
   if (notifyStale && upd.rowsAffected === 1) await tellStale(eventKey, now, recheckOk && remindDay);
   if (!recheckOk && !isTest) await tellPatrolFailed(eventKey, date, now, remindDay);

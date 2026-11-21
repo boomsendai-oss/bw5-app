@@ -421,22 +421,109 @@ describe('runPatrol', () => {
       expect(await familyLogs(ek)).toEqual([]);
     });
 
-    it('イか②が投げても、見回りは ok で終わり、待ちのメールは出す（Task 5 の申し送り）', async () => {
+    it('イか②が投げた朝は行が running のまま残り（①と待ちのメールは止めない）、追い打ちで積まれて ok になる', async () => {
       const ek = await ev();
       await seedHousehold(ek, { total: 26500, cast: 'in' });
       const remind = vi.spyOn(patrolSteps, 'remind').mockRejectedValueOnce(new Error('boom'));
-      const unconfirmed = vi.spyOn(patrolSteps, 'unconfirmed').mockRejectedValueOnce(new Error('boom'));
       const err = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         const r = await runPatrol(ek, JAN15);
-        expect(r).toMatchObject({ recheck: 'ok', unconfirmed: 0, reminded: 0 });
+        expect(r).toMatchObject({ recheck: 'ok', reminded: 0 });
       } finally {
         err.mockRestore();
         remind.mockRestore();
+      }
+      expect((await patrolRows(ek))[0].check_result).toBe('running');
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(await familyLogs(ek)).toEqual([]);
+      await runPatrol(ek, at('2027-01-15 08:05'), { from: 'retry' });
+      expect((await familyLogs(ek)).map((l) => l.mail_kind)).toEqual(['pay_guide']);
+      expect((await patrolRows(ek))[0]).toMatchObject({ check_result: 'ok', inserted: 1 });
+    });
+
+    it('イが投げても、①の失敗の知らせは出す（行は running のまま）', async () => {
+      const ek = await ev({ settings: { staff_mail_to: '' } });
+      const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await core.execute(
+        "INSERT INTO recital_checkouts (event_key, household_id, stripe_session_id, amount, status, created_at) VALUES (?, ?, ?, 26500, 'open', ?)",
+        [ek, h, `cs_test_patrol_r${n}`, JAN15.toISOString()],
+      );
+      retrieve.mockRejectedValue(new Error('stripe down'));
+      const unconfirmed = vi.spyOn(patrolSteps, 'unconfirmed').mockRejectedValueOnce(new Error('boom'));
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runPatrol(ek, JAN15);
+      } finally {
+        err.mockRestore();
         unconfirmed.mockRestore();
       }
-      expect((await patrolRows(ek))[0].check_result).toBe('ok');
-      expect(flush).toHaveBeenCalledTimes(1);
+      expect((await patrolRows(ek))[0].check_result).toBe('running');
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(String((notify.mock.calls[0][0] as { subject: string }).subject)).toContain('今朝の見回りが失敗しました');
+    });
+
+    it('K211：止めた回の途中で切れたら（②が投げた）行は running で残り、残りが次の回（追い打ち）で積まれる', async () => {
+      const ek = await ev({ fresh: false });
+      await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await seedHousehold(ek, { total: 32500, cast: 'in' });
+      await runPatrol(ek, JAN15);
+      const t15 = at('2027-01-15 15:00');
+      await okBatch(ek, t15);
+      const remind = vi.spyOn(patrolSteps, 'remind').mockRejectedValueOnce(new Error('timeout'));
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runPatrol(ek, t15, { from: 'commit', flushLimit: 10 });
+      } finally {
+        err.mockRestore();
+        remind.mockRestore();
+      }
+      expect((await patrolRows(ek))[0].check_result).toBe('running');
+      expect(await familyLogs(ek)).toEqual([]);
+      // 束の入口は ok:stale の行の時だけ runPatrol を呼ぶ（running の行は追い打ちに任せる）
+      await runPatrol(ek, at('2027-01-15 15:15'), { from: 'retry' });
+      expect((await familyLogs(ek)).map((l) => l.mail_kind)).toEqual(['pay_guide', 'pay_guide']);
+      expect((await patrolRows(ek))[0]).toMatchObject({ check_result: 'ok', inserted: 2 });
+    });
+
+    it('K211：止めた回の commit でも、催促を止めている・まだ古い時は出さない（行は ok:stale のまま）', async () => {
+      const ek = await ev({ fresh: false });
+      await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await runPatrol(ek, JAN15);
+      // まだ古い（合った束が入っていない）
+      const r1 = await runPatrol(ek, at('2027-01-15 12:00'), { from: 'commit', flushLimit: 10 });
+      expect(r1).toMatchObject({ reminded: 0, stoppedBy: 'stale' });
+      expect((await patrolRows(ek))[0].check_result).toBe('ok:stale');
+      // 止めている
+      await okBatch(ek, at('2027-01-15 15:00'));
+      await core.execute("INSERT INTO recital_settings (event_key, key, value, created_at) VALUES (?, 'remind_paused', '1', 'x') ON CONFLICT(event_key, key) DO UPDATE SET value = excluded.value", [ek]);
+      const r2 = await runPatrol(ek, at('2027-01-15 15:00'), { from: 'commit', flushLimit: 10 });
+      expect(r2).toMatchObject({ reminded: 0, stoppedBy: 'paused' });
+      expect((await patrolRows(ek))[0].check_result).toBe('ok:stale');
+      expect(await familyLogs(ek)).toEqual([]);
+    });
+
+    it('①が失敗して取り込みも古い朝：イも②も積まない・ng:recheck・TARO への知らせは「送ると、催促が出ます」なし＋失敗の知らせ', async () => {
+      const ek = await ev({ fresh: false });
+      const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await told(h, '2027-01-12 10:00', 26500);
+      await core.execute(
+        "INSERT INTO recital_checkouts (event_key, household_id, stripe_session_id, amount, status, created_at) VALUES (?, ?, ?, 26500, 'open', ?)",
+        [ek, h, `cs_test_patrol_r${n}`, JAN15.toISOString()],
+      );
+      retrieve.mockRejectedValue(new Error('stripe down'));
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const r = await runPatrol(ek, JAN15);
+        expect(r).toMatchObject({ recheck: 'failed', unconfirmed: 0, reminded: 0, stoppedBy: 'recheck_failed' });
+      } finally {
+        err.mockRestore();
+      }
+      expect(await familyLogs(ek)).toEqual([]);
+      expect((await patrolRows(ek))[0].check_result).toBe('ng:recheck');
+      const calls = notify.mock.calls.map((c) => c[0] as { subject: string; body: string });
+      expect(calls.map((c) => c.subject)).toEqual(['きのうの分のスクショが、まだです', '今朝の見回りが失敗しました']);
+      expect(calls[0].body).not.toContain('送ると、催促が出ます');
+      expect(calls[0].body).not.toContain('夜8時');
     });
   });
 
