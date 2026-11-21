@@ -88,12 +88,17 @@ export async function createRecitalCheckout(mode: RecitalStripeMode, params: URL
   return { id: String(body.id), url: String(body.url) };
 }
 
-/** 決済の画面の今の状態を聞く。応答が ok でない・fetch が落ちた時は throw（「聞けなかった」を呼ぶ側に知らせる） */
+/** 聞く時の時間切れ（毎朝の見回りの①が、1つの応答を待ち続けて60秒をこえないため。段階2 Task 5） */
+export const RETRIEVE_TIMEOUT_MS = 10_000;
+
+/** 決済の画面の今の状態を聞く。応答が ok でない・fetch が落ちた・10秒で返らない時は throw（「聞けなかった」を呼ぶ側に知らせる） */
 export async function retrieveRecitalCheckout(mode: RecitalStripeMode, sessionId: string): Promise<RecitalCheckoutState> {
   const key = stripeKeyFor(mode);
   let res: Response;
   try {
-    res = await fetch(`${STRIPE_API}/${encodeURIComponent(sessionId)}`, { method: 'GET', headers: { Authorization: `Bearer ${key}` } });
+    res = await fetch(`${STRIPE_API}/${encodeURIComponent(sessionId)}`, {
+      method: 'GET', headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(RETRIEVE_TIMEOUT_MS),
+    });
   } catch (e) {
     console.error('[recital] checkout session retrieve failed (fetch)', e instanceof Error ? e.message : String(e));
     throw new Error('recital_stripe:retrieve_failed');

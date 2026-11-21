@@ -77,7 +77,7 @@ const JOBS = [
   // 夜7時・8時半＝TARO への入金のスクショの声かけ（出すかどうかはアプリが設定 bank_ask_at などで決める）。
   // bank_ask_at を変えた時は、この時刻表も合わせて直す（アプリは表に無い時刻を撃たれない）。
   { at: '08:00', path: '/api/cron/recital-morning', label: 'recital-morning' },
-  { at: '08:05', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry1' },  // 待ちが20通をこえた朝の追い打ち（flush だけ）
+  { at: '08:05', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry1' },  // 追い打ち：待ちが20通をこえた朝は待ちのメールを出し、見回りが終わっていなければもう一度見回る（アプリが決める）
   { at: '08:10', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry2' },
   { at: '19:00', path: '/api/cron/recital-bank-ask?slot=19:00', label: 'recital-bank-ask-1900' },
   { at: '20:30', path: '/api/cron/recital-bank-ask?slot=20:30', label: 'recital-bank-ask-2030' },

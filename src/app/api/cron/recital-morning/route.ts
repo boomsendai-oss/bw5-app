@@ -8,8 +8,9 @@
 //
 // やること（発表会ごとに try/catch。1つが落ちても、ほかは続ける）：
 //  1. 朝（retry なし）：全部の発表会（試しの発表会も）で毎朝の見回り（runPatrol。①拾い直し・ア 待ちのメール・イ・②）。
-//  2. ?retry=1：まず待ちのメールを出す（flushWaitingMails。1回20通まで）。今日の見回りの行が無い・running・ng:recheck なら、
-//     夜8時まで runPatrol(…, { from: 'retry' }) をもう一度（ng:recheck の行では①とアだけ。中は recitalPatrolDb）。
+//  2. ?retry=1：今日の見回りの行が無い・running・ng:recheck で夜8時までなら、runPatrol(…, { from: 'retry' }) をもう一度
+//     （ng:recheck の行では①とアだけ。中は recitalPatrolDb。待ちのメールは見回りのアが出す）。ほかの時は待ちのメールだけ出す
+//     （flushWaitingMails。どちらの道でも1回の呼び出しで20通まで）。
 //  3. retry が無い時だけ、試しでない発表会で、休み明けの朝（bank_rest_to の次の日）なら TARO に1回声をかける。
 // 返す物とログに、名前・金額・宛先を入れない（返すのは数だけ）。
 import { NextRequest, NextResponse } from 'next/server';
@@ -44,24 +45,32 @@ async function handle(req: NextRequest) {
   const errText = (e: unknown) => (e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
   for (const r of rows) {
     const eventKey = String(r.event_key);
-    if (retry) {
+    // ?retry=1 で見回りもやり直す回は、待ちのメールを見回りのアに任せる（1回の呼び出しで20通まで、の決まりを守る）
+    let patrolNow = !retry;
+    if (retry && nowJst.slice(11, 16) <= PATROL_RETRY_UNTIL) {
       try {
-        const res = await flushWaitingMails(eventKey, now);
-        sent += res.sent;
-        failed += res.failed;
+        patrolNow = patrolNeedsRetry(await readTodayPatrol(eventKey, now));
       } catch (e) {
-        console.error(`[recital-morning] 待ちのメールを出せませんでした event=${eventKey}`, errText(e));
+        console.error(`[recital-morning] 今日の見回りの行を読めませんでした event=${eventKey}`, errText(e));
       }
-      if (nowJst.slice(11, 16) > PATROL_RETRY_UNTIL) continue;
+    }
+    if (patrolNow) {
+      try {
+        const res = await runPatrol(eventKey, now, { from: retry ? 'retry' : 'morning' });
+        sent += res.flushed.sent;
+        failed += res.flushed.failed;
+        patrolled++;
+      } catch (e) {
+        console.error(`[recital-morning] 見回りができませんでした event=${eventKey}`, errText(e));
+      }
+      continue;
     }
     try {
-      if (retry && !patrolNeedsRetry(await readTodayPatrol(eventKey, now))) continue;
-      const res = await runPatrol(eventKey, now, { from: retry ? 'retry' : 'morning' });
-      sent += res.flushed.sent;
-      failed += res.flushed.failed;
-      patrolled++;
+      const res = await flushWaitingMails(eventKey, now);
+      sent += res.sent;
+      failed += res.failed;
     } catch (e) {
-      console.error(`[recital-morning] 見回りができませんでした event=${eventKey}`, errText(e));
+      console.error(`[recital-morning] 待ちのメールを出せませんでした event=${eventKey}`, errText(e));
     }
   }
 

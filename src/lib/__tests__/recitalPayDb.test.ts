@@ -132,7 +132,7 @@ const dropWork = (hid: number) => setWork2(hid, 'out', 26500);
 // ---------- Stripe の差しかえ ----------
 
 const API = 'https://api.stripe.com/v1/checkout/sessions';
-const stripe = { n: 0, created: [] as URLSearchParams[], expired: [] as string[], states: new Map<string, Record<string, unknown> | 'fail'>(), auth: new Map<string, string>() };
+const stripe = { n: 0, created: [] as URLSearchParams[], expired: [] as string[], states: new Map<string, Record<string, unknown> | 'fail'>(), auth: new Map<string, string>(), onGet: null as ((id: string) => void) | null };
 
 function jsonRes(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
@@ -152,13 +152,14 @@ vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     stripe.expired.push(id);
     return jsonRes(200, { id, status: 'expired' });
   }
+  if (method === 'GET') stripe.onGet?.(id);
   const st = stripe.states.get(id);
   if (st === 'fail') return jsonRes(500, { error: { code: 'api_error' } });
   return jsonRes(200, { id, status: 'open', payment_status: 'unpaid', url: `https://checkout.stripe.com/c/pay/${id}`, payment_intent: null, amount_total: null, ...(st ?? {}) });
 }));
 
 function resetStripe(): void {
-  stripe.n = 0; stripe.created = []; stripe.expired = []; stripe.states.clear(); stripe.auth.clear();
+  stripe.n = 0; stripe.created = []; stripe.expired = []; stripe.states.clear(); stripe.auth.clear(); stripe.onGet = null;
 }
 const stripeState = (id: string, s: Record<string, unknown> | 'fail') => stripe.states.set(id, s);
 const sentParams = (i: number) => stripe.created[i];
@@ -935,5 +936,105 @@ describe('段階2 Task 5 ①拾い直し（recheckCardCheckouts）', () => {
     expect(await payments(b)).toEqual([{ method: 'card', amount: 26500, source: 'stripe_recheck', stripe_session_id: 'cs_test_rc_ok', stripe_pi_id: 'pi_rc_ok' }]);
     expect((await checkout('cs_test_rc_fail')).status).toBe('open');
     expect(await payments(a)).toEqual([]);
+  });
+
+  it('recheck：まとめた世帯の行が払い済みなら、まとめ先に stripe_recheck で記録する（知らせは出さない）', async () => {
+    const ek = await newEvent();
+    const { hid: from } = await newHousehold(ek);
+    const { hid: to } = await newHousehold(ek);
+    await seedCheckoutRow(from, { sessionId: 'cs_test_rc_merged', status: 'closed', createdAt: new Date() });
+    await execute("UPDATE recital_households SET status = 'merged', merged_into = ? WHERE id = ?", [to, from]);
+    stripeState('cs_test_rc_merged', paidState('pi_rc_merged'));
+    vi.mocked(notifyTaro).mockClear();
+    expect(await recheckCardCheckouts(ek, new Date())).toEqual({ asked: 1, recorded: 1 });
+    expect(await payments(to)).toEqual([{ method: 'card', amount: 26500, source: 'stripe_recheck', stripe_session_id: 'cs_test_rc_merged', stripe_pi_id: 'pi_rc_merged' }]);
+    expect(await payments(from)).toEqual([]);
+    expect(vi.mocked(notifyTaro)).not.toHaveBeenCalled();
+  });
+
+  it('recheck：まとめ先をたどれない時は、たどれた所に記録して TARO に1回知らせる（受け口と同じ題・名前と金額なし）', async () => {
+    const ek = await newEvent();
+    const { hid } = await newHousehold(ek);
+    await seedCheckoutRow(hid, { sessionId: 'cs_test_rc_broken', status: 'closed', createdAt: new Date() });
+    await execute("UPDATE recital_households SET status = 'merged', merged_into = NULL WHERE id = ?", [hid]);
+    stripeState('cs_test_rc_broken', paidState('pi_rc_broken'));
+    vi.mocked(notifyTaro).mockClear();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await recheckCardCheckouts(ek, new Date())).toEqual({ asked: 1, recorded: 1 });
+      expect(await recheckCardCheckouts(ek, new Date())).toEqual({ asked: 0, recorded: 0 });   // paid の行は聞かない＝2回は知らせない
+    } finally {
+      err.mockRestore();
+    }
+    expect(await payments(hid)).toHaveLength(1);
+    expect(vi.mocked(notifyTaro)).toHaveBeenCalledTimes(1);
+    const msg = vi.mocked(notifyTaro).mock.calls[0][0];
+    expect(msg.subject).toBe('まとめた世帯のまとめ先をたどれませんでした（カードの入金はたどれた所の世帯に記録）');
+    expect(msg.subjectPrefix).toBe('【BOOM】BW6');
+    expect(`${msg.subject}${msg.body}`).not.toMatch(/26,?500|テスト/);
+  });
+
+  it('recheck：決済の番号の試し・本番が設定とちがえば記録せずに TARO に知らせる（cs_live_ の画面・設定は test）', async () => {
+    const ek = await newEvent();
+    const { hid } = await newHousehold(ek);
+    await seedCheckoutRow(hid, { sessionId: 'cs_live_rc_mismatch', status: 'open', createdAt: new Date() });
+    stripeState('cs_live_rc_mismatch', paidState('pi_rc_mismatch'));
+    vi.mocked(notifyTaro).mockClear();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.STRIPE_SECRET_KEY = 'sk_live_dummy';
+    try {
+      expect(await recheckCardCheckouts(ek, new Date())).toEqual({ asked: 1, recorded: 0 });
+    } finally {
+      err.mockRestore();
+      delete process.env.STRIPE_SECRET_KEY;
+    }
+    expect(await payments(hid)).toEqual([]);
+    expect((await checkout('cs_live_rc_mismatch')).status).toBe('open');
+    expect(vi.mocked(notifyTaro)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(notifyTaro).mock.calls[0][0]).toMatchObject({ subject: 'カードの入金を記録できませんでした（設定とちがう）', subjectPrefix: '【BOOM】BW6' });
+  });
+
+  it('recheck：始めてから50秒たったら、残りの行は聞かずに throw（recital_pay:recheck_timeout）', async () => {
+    const ek = await newEvent();
+    const { hid: a } = await newHousehold(ek);
+    const { hid: b } = await newHousehold(ek);
+    await seedCheckoutRow(a, { sessionId: 'cs_test_rc_slow', status: 'open', createdAt: new Date() });
+    await seedCheckoutRow(b, { sessionId: 'cs_test_rc_left', status: 'open', createdAt: new Date() });
+    stripeState('cs_test_rc_slow', paidState('pi_rc_slow'));
+    stripeState('cs_test_rc_left', paidState('pi_rc_left'));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date());
+    stripe.onGet = (id) => { if (id === 'cs_test_rc_slow') vi.setSystemTime(Date.now() + 51_000); };   // 1行目の応答に51秒かかった
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recheckCardCheckouts(ek, new Date())).rejects.toThrow('recital_pay:recheck_timeout');
+    } finally {
+      err.mockRestore();
+      vi.useRealTimers();
+    }
+    expect(await payments(a)).toHaveLength(1);           // 1行目は済ませた
+    expect(asked('cs_test_rc_left')).toBe(false);       // 2行目は聞いていない
+    expect((await checkout('cs_test_rc_left')).status).toBe('open');
+  });
+
+  it('recheck：1つの行の記録で throw しても、ほかの行は続けてから throw', async () => {
+    const ek = await newEvent();
+    const { hid: a } = await newHousehold(ek);
+    const { hid: b } = await newHousehold(ek);
+    await seedCheckoutRow(a, { sessionId: 'cs_test_rc_boom', status: 'open', createdAt: new Date() });
+    await seedCheckoutRow(b, { sessionId: 'cs_test_rc_after', status: 'open', createdAt: new Date() });
+    stripeState('cs_test_rc_boom', paidState('pi_rc_boom'));
+    stripeState('cs_test_rc_after', paidState('pi_rc_after'));
+    // 1行目の世帯の入金を書くと DB が落ちる形（試験の間だけの trigger）
+    await execute(`CREATE TRIGGER t_rc_boom BEFORE INSERT ON recital_payments WHEN NEW.household_id = ${a} BEGIN SELECT json('boom'); END`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recheckCardCheckouts(ek, new Date())).rejects.toThrow('recital_pay:recheck_failed');
+    } finally {
+      err.mockRestore();
+      await execute('DROP TRIGGER IF EXISTS t_rc_boom');
+    }
+    expect(await payments(a)).toEqual([]);
+    expect(await payments(b)).toHaveLength(1);
   });
 });

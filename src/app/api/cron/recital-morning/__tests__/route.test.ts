@@ -106,7 +106,7 @@ describe('/api/cron/recital-morning', () => {
     ['ng:recheck', { id: 1, checkResult: 'ng:recheck' }],
     ['running', { id: 1, checkResult: 'running' }],
     ['行が無い', null],
-  ] as const)('?retry=1：今日の行が %s なら runPatrol を from:retry で呼ぶ（flush のあと）', async (_name, row) => {
+  ] as const)('?retry=1：今日の行が %s なら runPatrol を from:retry で呼ぶ（待ちのメールは見回りのアに任せ、入口では flush しない）', async (_name, row) => {
     const now = new Date('2026-12-21T00:15:00Z');   // JST 12/21 9:15
     vi.setSystemTime(now);
     today.mockResolvedValue(row);
@@ -114,8 +114,8 @@ describe('/api/cron/recital-morning', () => {
     expect(today).toHaveBeenCalledWith('bw6', now);
     expect(patrol).toHaveBeenCalledWith('bw6', now, { from: 'retry' });
     expect(patrol).toHaveBeenCalledWith('bw6-test', now, { from: 'retry' });
-    expect(flush.mock.invocationCallOrder[0]).toBeLessThan(patrol.mock.invocationCallOrder[0]);
-    expect(await res.json()).toEqual({ ok: true, sent: 8, failed: 4, asked: 0, patrolled: 2 });
+    expect(flush).not.toHaveBeenCalled();
+    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0, patrolled: 2 });
   });
   it('?retry=1：夜8時より後は、行が ng:recheck でも runPatrol を呼ばない（flush だけ）', async () => {
     vi.setSystemTime(new Date('2026-12-21T11:15:00Z'));   // JST 12/21 20:15
@@ -123,6 +123,17 @@ describe('/api/cron/recital-morning', () => {
     await GET(req('/api/cron/recital-morning?retry=1', auth));
     expect(flush).toHaveBeenCalledTimes(2);
     expect(patrol).not.toHaveBeenCalled();
+    expect(today).not.toHaveBeenCalled();
+  });
+  it('?retry=1：発表会ごとに分ける（ok の発表会は flush だけ・ng:recheck の発表会は見回りだけ）', async () => {
+    vi.setSystemTime(new Date('2026-12-21T00:15:00Z'));
+    today.mockImplementation(async (ek) => ({ id: 1, checkResult: ek === 'bw6' ? 'ng:recheck' : 'ok' }));
+    const res = await GET(req('/api/cron/recital-morning?retry=1', auth));
+    expect(patrol).toHaveBeenCalledTimes(1);
+    expect(patrol).toHaveBeenCalledWith('bw6', expect.any(Date), { from: 'retry' });
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledWith('bw6-test', expect.any(Date));
+    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0, patrolled: 1 });
   });
   it('1つの発表会の runPatrol が throw しても、ほかは続ける（ログに中身を出さない）', async () => {
     vi.setSystemTime(new Date('2026-12-20T23:00:00Z'));

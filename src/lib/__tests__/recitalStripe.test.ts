@@ -95,6 +95,7 @@ describe('Stripe に聞く・切る・作る', () => {
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.stripe.com/v1/checkout/sessions/cs_1');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk_test_y');
+    expect(init.signal).toBeInstanceOf(AbortSignal);   // 時間切れ（段階2 Task 5）
   });
   it('expire：失敗しても throw せず false', async () => {
     vi.stubEnv('STRIPE_TEST_SECRET_KEY', 'sk_test_y');
