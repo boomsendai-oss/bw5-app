@@ -994,7 +994,29 @@ describe('段階2 Task 5 ①拾い直し（recheckCardCheckouts）', () => {
     expect(vi.mocked(notifyTaro).mock.calls[0][0]).toMatchObject({ subject: 'カードの入金を記録できませんでした（設定とちがう）', subjectPrefix: '【BOOM】BW6' });
   });
 
-  it('recheck：始めてから50秒たったら、残りの行は聞かずに throw（recital_pay:recheck_timeout）', async () => {
+  it('recheck：試し・本番がちがう行の知らせは、同じ日に2回拾い直しても1回・次の日はまた1回', async () => {
+    const ek = await newEvent();
+    const { hid } = await newHousehold(ek);
+    await seedCheckoutRow(hid, { sessionId: 'cs_live_rc_daily', status: 'open', createdAt: new Date() });
+    stripeState('cs_live_rc_daily', paidState('pi_rc_daily'));
+    vi.mocked(notifyTaro).mockClear();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.STRIPE_SECRET_KEY = 'sk_live_dummy';
+    const day1 = new Date('2026-12-21T23:00:00Z');   // JST 12/22 8:00
+    try {
+      await recheckCardCheckouts(ek, day1);
+      await recheckCardCheckouts(ek, new Date(day1.getTime() + 15 * 60_000));   // 8:15 の retry
+      expect(vi.mocked(notifyTaro)).toHaveBeenCalledTimes(1);
+      await recheckCardCheckouts(ek, new Date(day1.getTime() + 86_400_000));    // 次の日
+      expect(vi.mocked(notifyTaro)).toHaveBeenCalledTimes(2);
+    } finally {
+      err.mockRestore();
+      delete process.env.STRIPE_SECRET_KEY;
+    }
+    expect(await payments(hid)).toEqual([]);
+  });
+
+  it('recheck：始めてから40秒たったら、残りの行は聞かずに throw（recital_pay:recheck_timeout）', async () => {
     const ek = await newEvent();
     const { hid: a } = await newHousehold(ek);
     const { hid: b } = await newHousehold(ek);
@@ -1004,7 +1026,7 @@ describe('段階2 Task 5 ①拾い直し（recheckCardCheckouts）', () => {
     stripeState('cs_test_rc_left', paidState('pi_rc_left'));
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date());
-    stripe.onGet = (id) => { if (id === 'cs_test_rc_slow') vi.setSystemTime(Date.now() + 51_000); };   // 1行目の応答に51秒かかった
+    stripe.onGet = (id) => { if (id === 'cs_test_rc_slow') vi.setSystemTime(Date.now() + 41_000); };   // 1行目の応答に41秒かかった
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(recheckCardCheckouts(ek, new Date())).rejects.toThrow('recital_pay:recheck_timeout');

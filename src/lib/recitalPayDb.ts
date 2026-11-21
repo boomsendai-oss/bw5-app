@@ -172,8 +172,21 @@ export async function syncCardCheckout(householdId: number): Promise<void> {
 
 /** closed の行を聞き直す時間（こちらで閉じても Stripe の画面を切れずに払われた分を拾う。閉じた時刻の列は無いので created_at で見る） */
 export const RECHECK_CLOSED_HOURS = 48;
-/** ①の時間の予算（関数は60秒まで）。始めてからこれだけたったら、残りの行は見ずに失敗として throw（続きは ?retry=1 が聞く） */
-export const RECHECK_BUDGET_MS = 50_000;
+/** ①の時間の予算（関数は60秒まで。①のあとのア・イ・②の余白を残す）。始めてからこれだけたったら、残りの行は見ずに失敗として throw（続きは ?retry=1 が聞く） */
+export const RECHECK_BUDGET_MS = 40_000;
+
+/**
+ * 拾い直しの TARO への知らせを「発表会・決済の行・JST の日付」ごとに1日1回だけにする（開いたままの行は15分おきの retry のたびに見るため）。
+ * 鍵は今ある settings 表（key/value。会場予約の知らせと同じ置き場）に1行入れる。入れられた時だけ知らせる。
+ */
+async function tellTaroOncePerDay(
+  kind: 'mode_mismatch' | 'merge_broken', eventKey: string, checkoutId: number, now: Date, subject: string, body: string,
+): Promise<void> {
+  const key = `recital_notify:recheck_${kind}:${eventKey}:${checkoutId}:${todayJst(now)}`;
+  const r = await execute('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, nowUtcIso(now)]);
+  if (r.rowsAffected === 0) return;
+  await tellTaro(subject, body, `recheck:${checkoutId}`);
+}
 
 /**
  * 毎朝の見回りの①（設計書 5-6）。受け口に届かなかったカードの支払いを、Stripe に聞いて記録する。
@@ -183,6 +196,7 @@ export const RECHECK_BUDGET_MS = 50_000;
  * 決済の画面の番号の頭（cs_test_／cs_live_）が設定の stripe_mode とちがえば、記録せずに TARO に知らせる（受け口の K130 の守りと同じ）。
  * まとめた世帯の行は、まとめ先（同じ発表会の active の世帯）に記録する（受け口と同じ。たどれなければ、たどれた所に記録して TARO に知らせる）。
  * 切れていた open の行は expired。聞けなかった行・金額の無い払い済み・記録で throw した行が1つでもあれば、ほかの行を先に済ませてから throw。
+ * 試し・本番のちがい・まとめ先をたどれない知らせは、同じ行について1日1回だけ（tellTaroOncePerDay）。
  * 始めてから RECHECK_BUDGET_MS たったら、残りの行は見ずに throw（失敗＝②を止めて知らせる形に乗る）。
  */
 export async function recheckCardCheckouts(eventKey: string, now: Date): Promise<{ asked: number; recorded: number }> {
@@ -232,7 +246,7 @@ export async function recheckCardCheckouts(eventKey: string, now: Date): Promise
         const sessionMode = stripeModeForSession(sessionId);
         if (sessionMode != null && sessionMode !== settingMode) {
           console.error(`[recital] 拾い直しの決済の試し・本番が設定とちがいます checkout=${row.id} session_mode=${sessionMode}`);
-          await tellTaro('カードの入金を記録できませんでした（設定とちがう）', ids, `recheck:${row.id}`);
+          await tellTaroOncePerDay('mode_mismatch', eventKey, row.id, now, 'カードの入金を記録できませんでした（設定とちがう）', ids);
           continue;
         }
         let householdId = Number(r.household_id);
@@ -250,7 +264,7 @@ export async function recheckCardCheckouts(eventKey: string, now: Date): Promise
         if (res.status === 'recorded') {
           out.recorded++;
           if (mergeBroken) {
-            await tellTaro('まとめた世帯のまとめ先をたどれませんでした（カードの入金はたどれた所の世帯に記録）', `${ids}・記録した世帯の番号 ${householdId}`, `recheck:${row.id}`);
+            await tellTaroOncePerDay('merge_broken', eventKey, row.id, now, 'まとめた世帯のまとめ先をたどれませんでした（カードの入金はたどれた所の世帯に記録）', `${ids}・記録した世帯の番号 ${householdId}`);
           }
         }
         continue;
