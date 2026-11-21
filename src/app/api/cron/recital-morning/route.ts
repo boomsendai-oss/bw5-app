@@ -1,14 +1,16 @@
-// POST/GET /api/cron/recital-morning[?retry=1] — BW6 発表会（段階1）の朝8時の「ア」。
-// Cloudflare Worker(boom-cron)が毎朝 08:00 JST に叩く。08:05・08:10 は ?retry=1 の追い打ち（待ちが20通をこえた朝のため）。
+// POST/GET /api/cron/recital-morning[?retry=1] — BW6 発表会の朝8時の毎朝の見回り（段階1 Task 24・段階2 Task 5）。
+// Cloudflare Worker(boom-cron)が毎朝 08:00 JST に叩く。08:05・08:10・08:15〜21:00 の15分おきは ?retry=1 の追い打ち
+// （待ちが20通をこえた時・見回りが途中で切れた時・①が失敗した朝のため）。
 //
 // ⚠️ proxy の matcher 外(セッション認証なし)。理由: cron から叩く入口なので、
 // 他の cron と同じく CRON_SECRET(GitHub Actions) / CRON_SECRET_CF(Cloudflare Worker) を
 // Authorization: Bearer か x-cron-secret で受け取り、一致しなければ 401 で弾く(下の cronAuthorized)。鍵の設定が無ければ全部 401。
 //
-// やること：
-//  1. 全部の発表会（試しの発表会も）で、夜に待たせた振込の確認メールを出す（flushWaitingMails。1回20通まで。発表会ごとに try/catch）。
-//  2. retry が無い時だけ、試しでない発表会で、休み明けの朝（bank_rest_to の次の日）なら TARO に1回声をかける（発表会ごとに try/catch）。
-// 毎朝の見回り（①・イ・②）は後の計画でここに足す。
+// やること（発表会ごとに try/catch。1つが落ちても、ほかは続ける）：
+//  1. 朝（retry なし）：全部の発表会（試しの発表会も）で毎朝の見回り（runPatrol。①拾い直し・ア 待ちのメール・イ・②）。
+//  2. ?retry=1：まず待ちのメールを出す（flushWaitingMails。1回20通まで）。今日の見回りの行が無い・running・ng:recheck なら、
+//     夜8時まで runPatrol(…, { from: 'retry' }) をもう一度（ng:recheck の行では①とアだけ。中は recitalPatrolDb）。
+//  3. retry が無い時だけ、試しでない発表会で、休み明けの朝（bank_rest_to の次の日）なら TARO に1回声をかける。
 // 返す物とログに、名前・金額・宛先を入れない（返すのは数だけ）。
 import { NextRequest, NextResponse } from 'next/server';
 import { getAll } from '@/lib/db';
@@ -19,6 +21,8 @@ import { BANK_URL, MORNING_SLOT, buildAskMessage, nowJstOf, shouldAskTaro } from
 import { getBankAskFacts } from '@/lib/recitalBankDb';
 import { getRecitalSettings } from '@/lib/recitalDb';
 import { flushWaitingMails } from '@/lib/recitalMail';
+import { PATROL_RETRY_UNTIL, patrolNeedsRetry } from '@/lib/recitalPatrol';
+import { readTodayPatrol, runPatrol } from '@/lib/recitalPatrolDb';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -32,23 +36,37 @@ async function handle(req: NextRequest) {
   const now = new Date();
   const rows = await getAll('SELECT event_key, is_test FROM recital_events', []);
 
+  const nowJst = nowJstOf(now);
   let sent = 0;
   let failed = 0;
+  let patrolled = 0;
+  // エラーの文は中身（宛先など）を含むことがあるので、recital_ の決まった言葉のほかは出さない
+  const errText = (e: unknown) => (e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
   for (const r of rows) {
     const eventKey = String(r.event_key);
+    if (retry) {
+      try {
+        const res = await flushWaitingMails(eventKey, now);
+        sent += res.sent;
+        failed += res.failed;
+      } catch (e) {
+        console.error(`[recital-morning] 待ちのメールを出せませんでした event=${eventKey}`, errText(e));
+      }
+      if (nowJst.slice(11, 16) > PATROL_RETRY_UNTIL) continue;
+    }
     try {
-      const res = await flushWaitingMails(eventKey, now);
-      sent += res.sent;
-      failed += res.failed;
+      if (retry && !patrolNeedsRetry(await readTodayPatrol(eventKey, now))) continue;
+      const res = await runPatrol(eventKey, now, { from: retry ? 'retry' : 'morning' });
+      sent += res.flushed.sent;
+      failed += res.flushed.failed;
+      patrolled++;
     } catch (e) {
-      // ほかの発表会は続ける。メールの応答文は宛先を含むことがあるので、recital_ の決まった言葉のほかは出さない
-      console.error(`[recital-morning] 待ちのメールを出せませんでした event=${eventKey}`, e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
+      console.error(`[recital-morning] 見回りができませんでした event=${eventKey}`, errText(e));
     }
   }
 
   let asked = 0;
   if (!retry) {
-    const nowJst = nowJstOf(now);
     for (const r of rows.filter((x) => Number(x.is_test) === 0)) {
       const eventKey = String(r.event_key);
       try {
@@ -66,7 +84,7 @@ async function handle(req: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ok: true, sent, failed, asked });
+  return NextResponse.json({ ok: true, sent, failed, asked, patrolled });
 }
 
 export const POST = handle;

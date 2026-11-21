@@ -3,7 +3,7 @@
 // 04 4-2 の「払う」の表、決まり K55・K172・K194・K204・K207・K224、裁定 R-43・R-98。
 // 金額はいつもサーバで、その時の今の残り（印があれば 残り−印の金額）から出す。家庭から金額を受けない。
 // 22（Stripe の知らせ）・23（銀行振込を選ぶ・「振り込みました」）がこのファイルに足した。ログに名前・メールは出さない。金額は 22 の「額がちがう」の1行だけ（計画どおり）。
-import { execute, getOne, withWriteTx } from '@/lib/db';
+import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso, todayJst } from '@/lib/dateJst';
 import { payableAmount, payButtonState, payGate, recitalMyUrl } from '@/lib/recital';
 import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
@@ -166,6 +166,72 @@ async function syncOpenCheckout(householdId: number): Promise<{ row: OpenRow; st
 /** マイページを開いた時・「払う」の時に、開いている支払いを Stripe に聞く（R-43・R-98）。聞けなかった時は throw */
 export async function syncCardCheckout(householdId: number): Promise<void> {
   await syncOpenCheckout(householdId);
+}
+
+// ---------- 毎朝の見回りの①拾い直し（段階2 Task 5） ----------
+
+/** closed の行を聞き直す時間（こちらで閉じても Stripe の画面を切れずに払われた分を拾う。閉じた時刻の列は無いので created_at で見る） */
+export const RECHECK_CLOSED_HOURS = 48;
+
+/**
+ * 毎朝の見回りの①（設計書 5-6）。受け口に届かなかったカードの支払いを、Stripe に聞いて記録する。
+ * 聞くのは status='open' の行と、status='closed'・stripe_session_id あり・created_at が48時間以内の行。expired・paid と、番号の無い closed は聞かない。
+ * 番号の無い open の行は聞けないので、作っている途中（60秒以内）でなければ閉じる（段階1の closeStaleEmptyRow）。
+ * 払い終わっていれば recordCardPayment（source='stripe_recheck'。同じ決済を2回記録しない守りはそのまま。完了のメールもその中）。
+ * まとめた世帯の行は、まとめ先（同じ発表会の active の世帯）に記録する（Stripe の知らせと同じ。お金を落とさない）。
+ * 切れていた open の行は expired。聞けなかった行（と金額の無い払い済み）が1つでもあれば、ほかの行を先に済ませてから throw。
+ */
+export async function recheckCardCheckouts(eventKey: string, now: Date): Promise<{ asked: number; recorded: number }> {
+  const since = new Date(now.getTime() - RECHECK_CLOSED_HOURS * 3600_000).toISOString();
+  const rows = await getAll(
+    `SELECT id, household_id, amount, stripe_session_id, status, created_at FROM recital_checkouts
+     WHERE event_key = ? AND (status = 'open' OR (status = 'closed' AND stripe_session_id IS NOT NULL AND stripe_session_id <> '' AND created_at >= ?))
+     ORDER BY id`,
+    [eventKey, since],
+  );
+  const out = { asked: 0, recorded: 0 };
+  let failed = 0;
+  for (const r of rows) {
+    const row: OpenRow = {
+      id: Number(r.id), eventKey, amount: Number(r.amount),
+      sessionId: r.stripe_session_id == null || String(r.stripe_session_id) === '' ? null : String(r.stripe_session_id),
+      createdAt: String(r.created_at),
+    };
+    if (row.sessionId == null) {
+      await closeStaleEmptyRow(row);
+      continue;
+    }
+    out.asked++;
+    let state: RecitalCheckoutState;
+    try {
+      state = await retrieveRecitalCheckout(await modeForRow(row, row.sessionId), row.sessionId);
+    } catch {
+      failed++;
+      console.error(`[recital] 拾い直しで Stripe に聞けませんでした checkout=${row.id}`);
+      continue;
+    }
+    if (state.status === 'complete' && state.payment_status === 'paid') {
+      if (state.amount_total == null || state.amount_total <= 0) {
+        failed++;
+        console.error(`[recital] 拾い直しで払い済みの額がありません checkout=${row.id}`);
+        continue;
+      }
+      let householdId = Number(r.household_id);
+      const h = await getOne('SELECT status FROM recital_households WHERE id = ?', [householdId]);
+      if (h && String(h.status) === 'merged') householdId = (await resolveMergedTarget(householdId, eventKey)).id;
+      const res = await recordCardPayment({
+        householdId, checkoutId: row.id, amount: state.amount_total, source: 'stripe_recheck',
+        stripeEventId: null, stripeSessionId: row.sessionId, stripePiId: state.payment_intent,
+      });
+      if (res.status === 'recorded') out.recorded++;
+      continue;
+    }
+    if (state.status === 'expired' && String(r.status) === 'open') {
+      await execute("UPDATE recital_checkouts SET status = 'expired' WHERE id = ? AND status = 'open'", [row.id]);
+    }
+  }
+  if (failed > 0) throw new Error('recital_pay:recheck_failed');
+  return out;
 }
 
 // ---------- 切る ----------

@@ -14,6 +14,7 @@ const GROUPS: { no: AttentionItem['no']; title: string }[] = [
   { no: 3, title: '特別な料金' },
   { no: 4, title: '入金' },
   { no: 5, title: '返金' },
+  { no: 7, title: '毎朝の見回り' },
   { no: 8, title: 'メール' },
 ];
 

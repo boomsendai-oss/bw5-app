@@ -1,5 +1,6 @@
-// BW6 発表会（段階1）の朝8時の定期の入口（/api/cron/recital-morning）の試験。Task 24。
-// 朝の「ア」＝夜に待たせた振込の確認メールを出す（flushWaitingMails）と、1/4 の休み明けの声かけ。
+// BW6 発表会の朝8時の定期の入口（/api/cron/recital-morning）の試験。段階1 Task 24・段階2 Task 5。
+// 朝は発表会ごとに毎朝の見回り（runPatrol。①・ア・イ・②）と、1/4 の休み明けの声かけ。
+// ?retry=1（8:05・8:10・8:15〜21:00 の15分おき）は待ちのメールを出し（flushWaitingMails）、今日の見回りが終わっていなければもう一度（夜8時まで）。
 // DB・設定・事実・知らせ・メールは全部にせ物（本物のメールは出さない）。
 // getAll のにせ物は SQL の WHERE を読まずに、events([...]) で渡した行をそのまま返す。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -11,16 +12,21 @@ vi.mock('@/lib/db', () => ({ getAll: vi.fn(async () => []) }));
 vi.mock('@/lib/recitalDb', () => ({ getRecitalSettings: vi.fn() }));
 vi.mock('@/lib/recitalBankDb', () => ({ getBankAskFacts: vi.fn() }));
 vi.mock('@/lib/recitalMail', () => ({ flushWaitingMails: vi.fn() }));
+vi.mock('@/lib/recitalPatrolDb', () => ({ runPatrol: vi.fn(), readTodayPatrol: vi.fn() }));
 
 import { notifyTaro } from '@/lib/notify';
 import { getAll } from '@/lib/db';
 import { getRecitalSettings } from '@/lib/recitalDb';
 import { getBankAskFacts } from '@/lib/recitalBankDb';
 import { flushWaitingMails } from '@/lib/recitalMail';
+import { readTodayPatrol, runPatrol } from '@/lib/recitalPatrolDb';
 import { GET, POST } from '../route';
 
 const notify = vi.mocked(notifyTaro);
 const flush = vi.mocked(flushWaitingMails);
+const patrol = vi.mocked(runPatrol);
+const today = vi.mocked(readTodayPatrol);
+const patrolResult = (date: string) => ({ date, recheck: 'ok' as const, flushed: { sent: 2, failed: 1 }, unconfirmed: 0, reminded: 0, skippedByRow7: 0, stoppedBy: 'none' as const });
 const SECRET = 'test-cron-secret';
 const auth = { 'x-cron-secret': SECRET };
 const req = (path: string, headers: Record<string, string>) => new NextRequest(`http://localhost${path}`, { method: 'POST', headers });
@@ -41,6 +47,8 @@ beforeEach(() => {
   vi.mocked(getRecitalSettings).mockResolvedValue(settings);
   vi.mocked(getBankAskFacts).mockResolvedValue({ startDate: '2026-12-29', lastShotOn: '2026-12-29', reviewCount: 1, okBatchToday: false });
   flush.mockResolvedValue({ sent: 2, failed: 1 });
+  patrol.mockImplementation(async (_ek, now) => patrolResult(now.toISOString().slice(0, 10)));
+  today.mockResolvedValue({ id: 1, checkResult: 'ok' });
   events([{ event_key: 'bw6', is_test: 0 }, { event_key: 'bw6-test', is_test: 1 }]);
 });
 afterEach(() => {
@@ -49,23 +57,26 @@ afterEach(() => {
 });
 
 describe('/api/cron/recital-morning', () => {
-  it('鍵が無ければ 401（メールも出さない）', async () => {
+  it('鍵が無ければ 401（見回りもメールもしない）', async () => {
     expect((await POST(req('/api/cron/recital-morning', {}))).status).toBe(401);
     expect(flush).not.toHaveBeenCalled();
+    expect(patrol).not.toHaveBeenCalled();
   });
-  it('発表会ごとに flushWaitingMails を呼ぶ（試しの発表会も）・ふだんの朝は声かけしない', async () => {
+  it('朝は発表会ごとに runPatrol を呼ぶ（試しの発表会も）・待ちのメールは見回りの中で出す・ふだんの朝は声かけしない', async () => {
     const now = new Date('2026-12-20T23:00:00Z');   // JST 12/21 8:00
     vi.setSystemTime(now);
     const res = await POST(req('/api/cron/recital-morning', auth));
-    expect(flush).toHaveBeenCalledTimes(2);
-    expect(flush).toHaveBeenCalledWith('bw6', now);
-    expect(flush).toHaveBeenCalledWith('bw6-test', now);
+    expect(patrol).toHaveBeenCalledTimes(2);
+    expect(patrol).toHaveBeenCalledWith('bw6', now, { from: 'morning' });
+    expect(patrol).toHaveBeenCalledWith('bw6-test', now, { from: 'morning' });
+    expect(flush).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0 });
+    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0, patrolled: 2 });
   });
   it('JST 1/4 8:00 の時だけ、休み明けの文で1回（試しの発表会には出さない）', async () => {
     vi.setSystemTime(new Date('2027-01-03T23:00:00Z'));
     const res = await POST(req('/api/cron/recital-morning', auth));
+    expect(patrol).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0][0]).toEqual({
       subject: '入金のスクショをお願いします（休み明け）',
@@ -74,23 +85,64 @@ describe('/api/cron/recital-morning', () => {
     });
     expect(getBankAskFacts).toHaveBeenCalledWith('bw6', expect.any(Date));
     expect(getBankAskFacts).not.toHaveBeenCalledWith('bw6-test', expect.anything());
-    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 1 });
+    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 1, patrolled: 2 });
   });
-  it('追い打ち（?retry=1）は flush だけで、1/4 でも声かけしない', async () => {
+  it('追い打ち（?retry=1）は flush を呼び、1/4 でも声かけしない・今日の行が ok なら runPatrol を呼ばない', async () => {
     vi.setSystemTime(new Date('2027-01-03T23:05:00Z'));
     const res = await GET(req('/api/cron/recital-morning?retry=1', auth));
     expect(flush).toHaveBeenCalledTimes(2);
+    expect(patrol).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
     expect(getBankAskFacts).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0 });
+    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0, patrolled: 0 });
   });
-  it('1つの発表会の flush が throw しても、ほかは続ける（ログに中身を出さない）', async () => {
+  it.each(['ok', 'ok:recheck_late', 'ok:stale', 'ok:night'])('?retry=1：今日の行が %s なら runPatrol を呼ばない', async (checkResult) => {
+    vi.setSystemTime(new Date('2026-12-21T00:15:00Z'));   // JST 12/21 9:15
+    today.mockResolvedValue({ id: 1, checkResult });
+    await GET(req('/api/cron/recital-morning?retry=1', auth));
+    expect(patrol).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['ng:recheck', { id: 1, checkResult: 'ng:recheck' }],
+    ['running', { id: 1, checkResult: 'running' }],
+    ['行が無い', null],
+  ] as const)('?retry=1：今日の行が %s なら runPatrol を from:retry で呼ぶ（flush のあと）', async (_name, row) => {
+    const now = new Date('2026-12-21T00:15:00Z');   // JST 12/21 9:15
+    vi.setSystemTime(now);
+    today.mockResolvedValue(row);
+    const res = await GET(req('/api/cron/recital-morning?retry=1', auth));
+    expect(today).toHaveBeenCalledWith('bw6', now);
+    expect(patrol).toHaveBeenCalledWith('bw6', now, { from: 'retry' });
+    expect(patrol).toHaveBeenCalledWith('bw6-test', now, { from: 'retry' });
+    expect(flush.mock.invocationCallOrder[0]).toBeLessThan(patrol.mock.invocationCallOrder[0]);
+    expect(await res.json()).toEqual({ ok: true, sent: 8, failed: 4, asked: 0, patrolled: 2 });
+  });
+  it('?retry=1：夜8時より後は、行が ng:recheck でも runPatrol を呼ばない（flush だけ）', async () => {
+    vi.setSystemTime(new Date('2026-12-21T11:15:00Z'));   // JST 12/21 20:15
+    today.mockResolvedValue({ id: 1, checkResult: 'ng:recheck' });
+    await GET(req('/api/cron/recital-morning?retry=1', auth));
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(patrol).not.toHaveBeenCalled();
+  });
+  it('1つの発表会の runPatrol が throw しても、ほかは続ける（ログに中身を出さない）', async () => {
     vi.setSystemTime(new Date('2026-12-20T23:00:00Z'));
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    flush.mockRejectedValueOnce(new Error('smtp: 550 someone@example.com unknown'));
+    patrol.mockRejectedValueOnce(new Error('smtp: 550 someone@example.com unknown'));
     const res = await POST(req('/api/cron/recital-morning', auth));
+    expect(patrol).toHaveBeenCalledTimes(2);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, sent: 2, failed: 1, asked: 0, patrolled: 1 });
+    expect(err).toHaveBeenCalled();
+    expect(err.mock.calls.flat().join(' ')).not.toMatch(/example\.com/);
+    err.mockRestore();
+  });
+  it('?retry=1：1つの発表会の flush が throw しても、ほかは続ける（ログに中身を出さない）', async () => {
+    vi.setSystemTime(new Date('2026-12-20T23:05:00Z'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    flush.mockRejectedValueOnce(new Error('smtp: 550 someone@example.com unknown'));
+    const res = await GET(req('/api/cron/recital-morning?retry=1', auth));
     expect(flush).toHaveBeenCalledTimes(2);
-    expect(await res.json()).toEqual({ ok: true, sent: 2, failed: 1, asked: 0 });
+    expect(await res.json()).toEqual({ ok: true, sent: 2, failed: 1, asked: 0, patrolled: 0 });
     expect(err).toHaveBeenCalled();
     expect(err.mock.calls.flat().join(' ')).not.toMatch(/example\.com/);
     err.mockRestore();
@@ -104,7 +156,7 @@ describe('/api/cron/recital-morning', () => {
     expect(res.status).toBe(200);
     expect(getBankAskFacts).toHaveBeenCalledWith('bw6-other', expect.any(Date));
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 1 });
+    expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 1, patrolled: 2 });
     expect(err).toHaveBeenCalled();
     const logged = err.mock.calls.flat().join(' ');
     expect(logged).not.toMatch(/example\.com|ヤマダ/);
@@ -117,7 +169,7 @@ describe('/api/cron/recital-morning', () => {
     notify.mockRejectedValueOnce(new Error('recital_notify:failed'));
     const res = await POST(req('/api/cron/recital-morning', auth));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, sent: 2, failed: 1, asked: 0 });
+    expect(await res.json()).toEqual({ ok: true, sent: 2, failed: 1, asked: 0, patrolled: 1 });
     expect(err.mock.calls.flat().join(' ')).toContain('recital_notify:failed');
     err.mockRestore();
   });

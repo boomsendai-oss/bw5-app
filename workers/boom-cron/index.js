@@ -81,6 +81,9 @@ const JOBS = [
   { at: '08:10', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry2' },
   { at: '19:00', path: '/api/cron/recital-bank-ask?slot=19:00', label: 'recital-bank-ask-1900' },
   { at: '20:30', path: '/api/cron/recital-bank-ask?slot=20:30', label: 'recital-bank-ask-2030' },
+  // ── BW6 待ちのメールを15分おきに出す（催促は待ちに積んでから出すため）。
+  // 同じ入口が、今日の見回りが終わっていなければ（途中で切れた・①が失敗した朝）もう一度見回る（夜8時まで。アプリが決める）。
+  { from: '08:15', to: '21:00', every: 15, path: '/api/cron/recital-morning?retry=1', label: 'recital-flush' },
   // ── BW6 週1回のまとめ（月曜だけアプリが送る）。
   { at: '08:20', path: '/api/cron/recital-weekly', label: 'recital-weekly' },
 ];

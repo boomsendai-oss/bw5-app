@@ -29,6 +29,8 @@ import { normalizeKana } from '@/lib/csvUtil';
 import { feeCheck, type FeeRule } from '@/lib/recitalFee';
 import { matchFeePreset, memberWarn, normalizeBirthday, type MemberLite } from '@/lib/recitalMatch';
 import { recitalResetStatements } from '@/lib/recitalReset';
+import { nowJstOf } from '@/lib/recitalAsk';
+import { patrolAttention, PATROL_STALE_LABEL } from '@/lib/recitalPatrol';
 
 // ---------- 型（各表の列そのまま） ----------
 
@@ -710,7 +712,7 @@ export async function countRecitalPeople(eventKey: string, now?: Date): Promise<
   return countPeople(list, now ?? new Date());
 }
 
-export type AttentionItem = { no: 1 | 2 | 3 | 4 | 5 | 8; label: string; href: string; householdId?: number; personId?: number };
+export type AttentionItem = { no: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; label: string; href: string; householdId?: number; personId?: number };
 
 const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
 const entryHref = (householdId: number) => `/staff/bw6/entries/${householdId}`;
@@ -720,7 +722,8 @@ const kanaKeyOf = (v: unknown) => normalizeKana(str(v).normalize('NFKC'));
 const dismissKey = (no: number, householdId: number | null, personId: number | null) => `${no}:${householdId ?? 'null'}:${personId ?? 'null'}`;
 
 /**
- * 見てほしいこと（1・2・3・4・5・8 の順）。何も無ければ []。
+ * 見てほしいこと（1・2・3・4・5・7・8 の順。6番は後の計画）。何も無ければ []。
+ * 7番（段階2 Task 5）は今日の見回りの行（recitalPatrol の patrolAttention）。試しの発表会でも出す。
  * 1番と3番は、recital_changes の attention_dismissed（after_json の {no, householdId, personId} が同じ）があれば出さない。
  */
 export async function listAttention(eventKey: string, now?: Date): Promise<AttentionItem[]> {
@@ -856,6 +859,15 @@ export async function listAttention(eventKey: string, now?: Date): Promise<Atten
     if ((money.get(hid) ?? ZERO_MONEY).remaining > 0) {
       out.push({ no: 5, label: `返す分を、足した作品に当てるか、決めてください：${h.ref_code}`, href: entryHref(hid), householdId: hid });
     }
+  }
+
+  // 7番：今朝の見回りが失敗した・入金の取り込みが止まっている（今日の kind='patrol' の行）。
+  // recitalPatrolDb は recitalPayDb・recitalMail（このファイルを読む）を読むので、関数の中で読む
+  {
+    const { readTodayPatrol } = await import('./recitalPatrolDb');
+    const nowDate = new Date(nowMs);
+    const p = patrolAttention(await readTodayPatrol(eventKey, nowDate), nowJstOf(nowDate));
+    if (p) out.push({ no: 7, label: p.label, href: p.label === PATROL_STALE_LABEL ? '/staff/bw6/bank/import' : '/staff/bw6' });
   }
 
   // 8番：その世帯のいちばん新しい送った／送れなかったメールが failed

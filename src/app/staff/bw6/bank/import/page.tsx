@@ -72,7 +72,9 @@ export default async function StaffBw6BankImportPage({ searchParams }: { searchP
   const ev = pickStaffEventKey(first(sp.ev));
   const isLive = ev === RECITAL_EVENT.live;
 
-  const [event, imports, mails] = await Promise.all([getRecitalEvent(ev), listImports(ev), countRecitalMailsToday()]);
+  const [event, allImports, mails] = await Promise.all([getRecitalEvent(ev), listImports(ev), countRecitalMailsToday()]);
+  // 束の一覧は明細の束（kind='statement'）だけ。毎朝の見回りの行（kind='patrol'）は出さない
+  const imports = allImports.filter((x) => x.kind === 'statement');
   const last = latestOk(imports);
   const canFlush = canFlushNow();
 

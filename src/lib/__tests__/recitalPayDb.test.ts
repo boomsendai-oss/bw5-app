@@ -837,3 +837,103 @@ describe('Task 23 お振込みのご案内と「振り込みました」', () =>
     expect((await told(h)).bank_told_at).toBeNull();
   });
 });
+
+// =====================================================================
+describe('段階2 Task 5 ①拾い直し（recheckCardCheckouts）', () => {
+  const { recheckCardCheckouts } = pay;
+  const HOUR = 3600_000;
+  let rc = 0;
+  /** この試験だけの発表会（ほかの試験の開いている行を聞かないため） */
+  async function newEvent(): Promise<string> {
+    const ek = `t-pay-rc${++rc}`;
+    await seedPayEvent(ek, 'test');
+    return ek;
+  }
+  /** 状態と作った時刻を決めて行を入れる */
+  async function seedCheckoutRow(hid: number, x: { sessionId: string | null; status: string; createdAt: Date }): Promise<number> {
+    const h = await core.getOne('SELECT event_key FROM recital_households WHERE id = ?', [hid]);
+    const r = await execute(
+      'INSERT INTO recital_checkouts (event_key, household_id, stripe_session_id, amount, status, created_at) VALUES (?, ?, ?, 26500, ?, ?)',
+      [String(h.event_key), hid, x.sessionId, x.status, x.createdAt.toISOString()],
+    );
+    return Number(r.lastInsertRowid);
+  }
+  const asked = (id: string) => stripe.auth.has(`GET ${id}`);
+  const paidState = (pi: string) => ({ status: 'complete', payment_status: 'paid', amount_total: 26500, payment_intent: pi });
+
+  beforeEach(() => {
+    resetStripe();
+  });
+
+  it('recheck：open の行が払い済みなら stripe_recheck で1回だけ記録・完了のメール', async () => {
+    const ek = await newEvent();
+    const { hid } = await newHousehold(ek);
+    const { sendPaidMail } = await import('../recitalMail');
+    vi.mocked(sendPaidMail).mockClear();
+    await seedCheckoutRow(hid, { sessionId: 'cs_test_rc_open', status: 'open', createdAt: new Date() });
+    stripeState('cs_test_rc_open', paidState('pi_rc_open'));
+    const now = new Date();
+    expect(await recheckCardCheckouts(ek, now)).toEqual({ asked: 1, recorded: 1 });
+    expect(await recheckCardCheckouts(ek, now)).toEqual({ asked: 0, recorded: 0 });   // paid になった行は聞かない
+    expect(await payments(hid)).toEqual([{ method: 'card', amount: 26500, source: 'stripe_recheck', stripe_session_id: 'cs_test_rc_open', stripe_pi_id: 'pi_rc_open' }]);
+    expect((await checkout('cs_test_rc_open')).status).toBe('paid');
+    expect(vi.mocked(sendPaidMail)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendPaidMail).mock.calls[0]).toEqual([hid, expect.any(Number), 'card']);
+  });
+
+  it('recheck：closed で48時間以内の行が払い済みなら記録・49時間前の closed と stripe_session_id が空の closed は聞かない', async () => {
+    const ek = await newEvent();
+    const now = new Date();
+    const { hid: a } = await newHousehold(ek);
+    const { hid: b } = await newHousehold(ek);
+    const { hid: c } = await newHousehold(ek);
+    const { hid: d } = await newHousehold(ek);
+    await seedCheckoutRow(a, { sessionId: 'cs_test_rc_c47', status: 'closed', createdAt: new Date(now.getTime() - 47 * HOUR) });
+    await seedCheckoutRow(b, { sessionId: 'cs_test_rc_c49', status: 'closed', createdAt: new Date(now.getTime() - 49 * HOUR) });
+    await seedCheckoutRow(c, { sessionId: null, status: 'closed', createdAt: new Date(now.getTime() - 1 * HOUR) });
+    await seedCheckoutRow(d, { sessionId: 'cs_test_rc_exp', status: 'expired', createdAt: new Date(now.getTime() - 1 * HOUR) });
+    stripeState('cs_test_rc_c47', paidState('pi_rc_c47'));
+    stripeState('cs_test_rc_c49', paidState('pi_rc_c49'));
+    stripeState('cs_test_rc_exp', paidState('pi_rc_exp'));
+    expect(await recheckCardCheckouts(ek, now)).toEqual({ asked: 1, recorded: 1 });
+    expect(asked('cs_test_rc_c47')).toBe(true);
+    expect(asked('cs_test_rc_c49')).toBe(false);
+    expect(asked('cs_test_rc_exp')).toBe(false);
+    expect(await payments(a)).toEqual([{ method: 'card', amount: 26500, source: 'stripe_recheck', stripe_session_id: 'cs_test_rc_c47', stripe_pi_id: 'pi_rc_c47' }]);
+    expect((await checkout('cs_test_rc_c47')).status).toBe('paid');
+    expect(await payments(b)).toEqual([]);
+    expect(await payments(c)).toEqual([]);
+    expect(await payments(d)).toEqual([]);
+  });
+
+  it('recheck：まだ払っていない closed の行は closed のまま・切れた open の行は expired', async () => {
+    const ek = await newEvent();
+    const { hid: a } = await newHousehold(ek);
+    const { hid: b } = await newHousehold(ek);
+    await seedCheckoutRow(a, { sessionId: 'cs_test_rc_unpaid', status: 'closed', createdAt: new Date() });
+    await seedCheckoutRow(b, { sessionId: 'cs_test_rc_gone', status: 'open', createdAt: new Date() });
+    stripeState('cs_test_rc_gone', { status: 'expired', url: null });
+    expect(await recheckCardCheckouts(ek, new Date())).toEqual({ asked: 2, recorded: 0 });
+    expect((await checkout('cs_test_rc_unpaid')).status).toBe('closed');
+    expect((await checkout('cs_test_rc_gone')).status).toBe('expired');
+  });
+
+  it('recheck：聞けなかった行があれば throw（ほかの行は先に記録ずみ）', async () => {
+    const ek = await newEvent();
+    const { hid: a } = await newHousehold(ek);
+    const { hid: b } = await newHousehold(ek);
+    await seedCheckoutRow(a, { sessionId: 'cs_test_rc_fail', status: 'open', createdAt: new Date() });
+    await seedCheckoutRow(b, { sessionId: 'cs_test_rc_ok', status: 'open', createdAt: new Date() });
+    stripeState('cs_test_rc_fail', 'fail');
+    stripeState('cs_test_rc_ok', paidState('pi_rc_ok'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(recheckCardCheckouts(ek, new Date())).rejects.toThrow('recital_pay:recheck_failed');
+    } finally {
+      err.mockRestore();
+    }
+    expect(await payments(b)).toEqual([{ method: 'card', amount: 26500, source: 'stripe_recheck', stripe_session_id: 'cs_test_rc_ok', stripe_pi_id: 'pi_rc_ok' }]);
+    expect((await checkout('cs_test_rc_fail')).status).toBe('open');
+    expect(await payments(a)).toEqual([]);
+  });
+});

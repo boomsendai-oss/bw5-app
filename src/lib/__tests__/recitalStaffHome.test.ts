@@ -168,6 +168,35 @@ describe('listAttention', () => {
     await core.execute(`INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, sent_at, created_at) VALUES (?, ?, 'received', 'sent', ?, ?)`, [ev, h.householdId, now, now]);
     expect((await db.listAttention(ev)).filter((i) => i.no === 8)).toHaveLength(0);
   });
+  it('7番（段階2 Task 5）：8:29 は出ない・8:30 を過ぎて今日の見回りの行が無い／running → 失敗・ng:recheck → 失敗・ok:stale → 取り込み・ok は出ない。試しの発表会でも出る。8番の前', async () => {
+    const ev = 't-home-a7'; await seedEvent(ev, { isTest: true });
+    const at = (hhmm: string) => new Date(`2026-12-22T${hhmm}:00+09:00`);
+    const seven = async (d: Date) => (await db.listAttention(ev, d)).filter((i) => i.no === 7).map((i) => ({ label: i.label, href: i.href }));
+    expect(await seven(at('08:29'))).toEqual([]);
+    expect(await seven(at('08:31'))).toEqual([{ label: '今朝の見回りが失敗しました', href: '/staff/bw6' }]);
+    const r = await core.execute(
+      `INSERT INTO recital_imports (event_key, created_at, kind, imported_at, shot_on, source, check_result) VALUES (?, ?, 'patrol', ?, '2026-12-22', 'cron', 'running')`,
+      [ev, at('08:00').toISOString(), at('08:00').toISOString()],
+    );
+    const id = Number(r.lastInsertRowid);
+    expect(await seven(at('08:29'))).toEqual([]);
+    expect(await seven(at('08:31'))).toEqual([{ label: '今朝の見回りが失敗しました', href: '/staff/bw6' }]);
+    await core.execute(`UPDATE recital_imports SET check_result = 'ng:recheck' WHERE id = ?`, [id]);
+    expect(await seven(at('08:05'))).toEqual([{ label: '今朝の見回りが失敗しました', href: '/staff/bw6' }]);
+    await core.execute(`UPDATE recital_imports SET check_result = 'ok:stale' WHERE id = ?`, [id]);
+    expect(await seven(at('09:00'))).toEqual([{ label: '入金の取り込みが止まっています', href: '/staff/bw6/bank/import' }]);
+    await core.execute(`UPDATE recital_imports SET check_result = 'ok' WHERE id = ?`, [id]);
+    expect(await seven(at('09:00'))).toEqual([]);
+    await core.execute(`UPDATE recital_imports SET check_result = 'ok:recheck_late' WHERE id = ?`, [id]);
+    expect(await seven(at('09:00'))).toEqual([]);
+    expect(await seven(new Date('2026-12-23T09:00:00+09:00'))).toEqual([{ label: '今朝の見回りが失敗しました', href: '/staff/bw6' }]);   // きのうの行は見ない
+    // 8番の前に並ぶ
+    const w = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    await core.execute(`INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, created_at) VALUES (?, ?, 'received', 'failed', ?)`, [ev, h.householdId, at('07:00').toISOString()]);
+    await core.execute(`UPDATE recital_imports SET check_result = 'ng:recheck' WHERE id = ?`, [id]);
+    expect((await db.listAttention(ev, at('09:00'))).map((i) => i.no).filter((no) => no >= 7)).toEqual([7, 8]);
+  });
   it('名前を選んでいない「問題なし」は拒む', async () => {
     await expect(db.dismissAttention('t-home-a1', { no: 1, householdId: 1 }, '')).rejects.toThrow('staff_name');
   });
