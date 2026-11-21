@@ -21,6 +21,7 @@ import {
 import { getRecitalEvent, getRecitalSettings, loadHouseholdDetail, type HouseholdDetail } from '@/lib/recitalDb';
 import { readHouseholdMoney } from '@/lib/recitalMoneyDb';
 import { isMailConfigured, sendEmail, sendEmailNoBcc } from '@/lib/email';
+import { notifyTaro } from '@/lib/notify';
 import { RECITAL_MAIL_DAILY_WARN, buildRecitalMail, type MailKind, type MailVia, type RecitalMailData } from '@/lib/recitalEmail';
 
 export type { MailKind, MailVia } from '@/lib/recitalEmail';
@@ -71,9 +72,12 @@ async function findByDedupe(dedupeKey: string): Promise<number | null> {
   return r ? Number(r.id) : null;
 }
 
-/** 先に status=waiting・sent_at NULL で1行入れる。同じ鍵がもうあれば duplicate */
+/**
+ * 先に status=waiting・sent_at NULL で1行入れる。同じ鍵がもうあれば duplicate。
+ * claimed=true なら sent_at に取った印を入れたまま入れる（スタッフ宛：待ちを出す側に拾わせない）。
+ */
 async function insertLog(
-  eventKey: string, householdId: number, kind: MailKind, dedupeKey: string | null, now: Date,
+  eventKey: string, householdId: number | null, kind: MailKind, dedupeKey: string | null, now: Date, claimed = false,
 ): Promise<{ logId: number; duplicate: boolean }> {
   if (dedupeKey) {
     const id = await findByDedupe(dedupeKey);
@@ -81,8 +85,8 @@ async function insertLog(
   }
   try {
     const r = await execute(
-      `INSERT INTO recital_mail_log (event_key, household_id, mail_kind, dedupe_key, status, created_at) VALUES (?, ?, ?, ?, 'waiting', ?)`,
-      [eventKey, householdId, kind, dedupeKey, nowUtcIso(now)],
+      `INSERT INTO recital_mail_log (event_key, household_id, mail_kind, dedupe_key, status, sent_at, created_at) VALUES (?, ?, ?, ?, 'waiting', ?, ?)`,
+      [eventKey, householdId, kind, dedupeKey, claimed ? nowUtcIso(now) : null, nowUtcIso(now)],
     );
     return { logId: Number(r.lastInsertRowid), duplicate: false };
   } catch (e) {
@@ -473,6 +477,56 @@ export async function maybeResendBankGuide(householdId: number): Promise<void> {
   const latest = rows.find((r) => r.status !== 'cancelled');
   if (latest && Number(String(latest.dedupe_key ?? '').split(':')[2]) === amount) return;
   await sendRecitalMail({ kind: 'bank_guide', householdId, dedupeKey: `bank_guide:${householdId}:${amount}:${rows.length + 1}` });
+}
+
+// ---------- 段階2 Task 4：スタッフ宛のメール（週のまとめ・見回りの失敗） ----------
+
+/**
+ * スタッフ宛の1通を、設定 staff_mail_to の全部に1通ずつ送る（写しは付けない）。記録は相手の列3つとも空の1行（同じ鍵の2回目は duplicate）。
+ * 1人でも送れなければ行は failed（送れた人の分は送ったまま。送り直しはしない）。staff_mail_to が空なら行を cancelled にして、
+ * notifyTaro に同じ件名と本文を出し no_address を返す。試しの発表会かどうかは見ない（呼ぶ側が外す）。
+ * この行は household_id が空なので、flushWaitingMails（取った印を入れて入れる）・listMailTrouble・resendFailedMails の相手にならない。
+ * 記録の error とログには宛先を書かない（code だけ。R-18）。DB の失敗だけ投げる。
+ */
+export async function sendStaffMail(
+  x: { eventKey: string; kind: 'weekly_summary' | 'patrol_failed'; dedupeKey: string; subject: string; text: string },
+  now: Date = new Date(),
+): Promise<{ status: 'sent' | 'failed' | 'duplicate' | 'no_address' }> {
+  const { logId, duplicate } = await insertLog(x.eventKey, null, x.kind, x.dedupeKey, now, true);
+  if (duplicate) return { status: 'duplicate' };
+  const s = await getRecitalSettings(x.eventKey);
+  const to = s.staff_mail_to.map((a) => a.trim()).filter((a) => a !== '');
+  if (to.length === 0) {
+    await execute("UPDATE recital_mail_log SET status = 'cancelled', error = ?, sent_at = NULL WHERE id = ? AND status = 'waiting'", ['staff_mail_to が空', logId]);
+    try {
+      await notifyTaro({ subject: x.subject, body: x.text });
+    } catch (e) {
+      console.error(`[recital] スタッフ宛の知らせを出せませんでした log=${logId} kind=${x.kind}`, sendErrorText(e));
+    }
+    return { status: 'no_address' };
+  }
+  if (!isMailConfigured()) {
+    await markFailed(logId, 'メールの鍵が無い');
+    return { status: 'failed' };
+  }
+  let firstError: string | null = null;
+  let failedCount = 0;
+  for (const addr of to) {
+    try {
+      await sendEmailNoBcc({ to: addr, subject: x.subject, text: x.text });
+    } catch (e) {
+      failedCount++;
+      firstError ??= sendErrorText(e);
+    }
+  }
+  if (failedCount > 0) {
+    const err = `${firstError}（${to.length}人のうち${failedCount}人）`;
+    console.error(`[recital] スタッフ宛のメールを送れませんでした log=${logId} kind=${x.kind}`, err);
+    await markFailed(logId, err);
+    return { status: 'failed' };
+  }
+  await execute("UPDATE recital_mail_log SET status = 'sent', sent_at = ?, error = NULL WHERE id = ? AND status = 'waiting'", [nowUtcIso(now), logId]);
+  return { status: 'sent' };
 }
 
 // ---------- 段階2 Task 3：届かなかった・止まったメールの送り直し ----------

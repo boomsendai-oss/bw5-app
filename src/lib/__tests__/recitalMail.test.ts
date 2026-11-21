@@ -22,6 +22,10 @@ vi.mock('@/lib/email.ts', () => ({
   sendEmail: (o: SendArg) => sendEmail(o),
 }));
 
+// スタッフ宛（sendStaffMail）の宛先が空の時の知らせ。本物の知らせは出さない
+const notifyTaro = vi.fn(async (_o: { subject: string; body: string; subjectPrefix?: string }) => {}); // eslint-disable-line @typescript-eslint/no-unused-vars
+vi.mock('@/lib/notify', () => ({ notifyTaro: (o: { subject: string; body: string; subjectPrefix?: string }) => notifyTaro(o) }));
+
 await setupRecitalTestDb('mail');
 await seedRecitalTestEvent('t-mail');
 const core = await import('../db');
@@ -457,5 +461,78 @@ describe('resendFailedMails', () => {
     configured = true;
     expect((await statusOf(r0.logId!)).status).toBe('failed');
     await expect(mail.resendFailedMails([r0.logId!], 'だれか', at('2026-12-20 11:00'))).rejects.toThrow();
+  });
+});
+
+describe('sendStaffMail（スタッフ宛・週のまとめ／見回りの失敗）', () => {
+  const STAFF = { staff_mail_to: 'staff1@example.com,staff2@example.com' };
+  const logsOf = (ev: string) => core.getAll('SELECT * FROM recital_mail_log WHERE event_key = ?', [ev]);
+  const x = (ev: string, key: string) => ({ eventKey: ev, kind: 'weekly_summary' as const, dedupeKey: key, subject: '【BOOM】BW6 今週のまとめ（12月21日）', text: '出る人 3人（目標150）' });
+
+  it('staff_mail_to の2人に1通ずつ・記録は1行（相手の列は空）・同じ鍵の2回目は duplicate', async () => {
+    await seedRecitalTestEvent('t-mail-staff', { settings: STAFF });
+    sendEmailNoBcc.mockClear();
+    sendEmail.mockClear();
+    const r = await mail.sendStaffMail(x('t-mail-staff', 'weekly_summary:t-mail-staff:2026-12-21'), at('2026-12-21 08:20'));
+    expect(r).toEqual({ status: 'sent' });
+    expect(sendEmailNoBcc.mock.calls.map((c) => c[0].to)).toEqual(['staff1@example.com', 'staff2@example.com']);
+    expect(sendEmailNoBcc.mock.calls[0][0]).toMatchObject({ subject: '【BOOM】BW6 今週のまとめ（12月21日）', text: '出る人 3人（目標150）' });
+    expect(sendEmail).not.toHaveBeenCalled(); // 写しは付けない
+    const rows = await logsOf('t-mail-staff');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ household_id: null, instructor_link_id: null, ticket_order_id: null, mail_kind: 'weekly_summary', status: 'sent', dedupe_key: 'weekly_summary:t-mail-staff:2026-12-21' });
+    expect(rows[0].sent_at).not.toBeNull();
+    const again = await mail.sendStaffMail(x('t-mail-staff', 'weekly_summary:t-mail-staff:2026-12-21'), at('2026-12-21 08:25'));
+    expect(again).toEqual({ status: 'duplicate' });
+    expect(sendEmailNoBcc).toHaveBeenCalledTimes(2);
+    expect(await logsOf('t-mail-staff')).toHaveLength(1);
+  });
+
+  it('staff_mail_to が空なら no_address と notifyTaro に1回（同じ件名と本文）・メールは出さない', async () => {
+    await seedRecitalTestEvent('t-mail-staff0');
+    sendEmailNoBcc.mockClear();
+    notifyTaro.mockClear();
+    const r = await mail.sendStaffMail(x('t-mail-staff0', 'weekly_summary:t-mail-staff0:2026-12-21'), at('2026-12-21 08:20'));
+    expect(r).toEqual({ status: 'no_address' });
+    expect(notifyTaro).toHaveBeenCalledTimes(1);
+    expect(notifyTaro.mock.calls[0][0]).toMatchObject({ subject: '【BOOM】BW6 今週のまとめ（12月21日）', body: '出る人 3人（目標150）' });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    // 同じ鍵の2回目は知らせも出さない
+    expect(await mail.sendStaffMail(x('t-mail-staff0', 'weekly_summary:t-mail-staff0:2026-12-21'), at('2026-12-21 08:25'))).toEqual({ status: 'duplicate' });
+    expect(notifyTaro).toHaveBeenCalledTimes(1);
+    const rows = await logsOf('t-mail-staff0');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ household_id: null, status: 'cancelled', error: 'staff_mail_to が空' });
+  });
+
+  it('2人のうち1人だけ送れない → failed（送れた1人には届いている・送り直さない）・記録に宛先を書かない', async () => {
+    await seedRecitalTestEvent('t-mail-staff1', { settings: STAFF });
+    sendEmailNoBcc.mockClear();
+    sendEmailNoBcc.mockImplementationOnce(async () => {}).mockImplementationOnce(async () => {
+      throw Object.assign(new Error('550 staff2@example.com rejected'), { code: 'EENVELOPE' });
+    });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const r = await mail.sendStaffMail(x('t-mail-staff1', 'weekly_summary:t-mail-staff1:2026-12-21'), at('2026-12-21 08:20'));
+    expect(r).toEqual({ status: 'failed' });
+    expect(sendEmailNoBcc).toHaveBeenCalledTimes(2);
+    const rows = await logsOf('t-mail-staff1');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe('failed');
+    expect(String(rows[0].error)).toContain('EENVELOPE');
+    expect(String(rows[0].error)).not.toContain('@');
+    expect(err.mock.calls.flat().join(' ')).not.toContain('@');
+    err.mockRestore();
+    // この行は送り直しの相手にならない（household_id が空）
+    expect(await mail.resendFailedMails([Number(rows[0].id)], 'TARO', at('2026-12-21 09:00'))).toEqual({ sent: 0, failed: 0, skipped: 1 });
+  });
+
+  it('メールの鍵が無ければ failed（だれにも送らない）', async () => {
+    await seedRecitalTestEvent('t-mail-staff2', { settings: STAFF });
+    sendEmailNoBcc.mockClear();
+    configured = false;
+    const r = await mail.sendStaffMail(x('t-mail-staff2', 'weekly_summary:t-mail-staff2:2026-12-21'), at('2026-12-21 08:20'));
+    configured = true;
+    expect(r).toEqual({ status: 'failed' });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
   });
 });

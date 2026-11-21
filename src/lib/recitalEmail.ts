@@ -367,9 +367,12 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
     case 'pay_request':
     case 'pay_remind':
     case 'bank_unconfirmed':
-    case 'weekly_summary':
     case 'patrol_failed':
       throw new Error('recital_mail:not_built');
+    case 'weekly_summary':
+      // 週のまとめはスタッフ宛で世帯の data を持たない。文は recitalSummary.ts の buildWeeklySummary の返す物をそのまま使い、
+      // recitalMail.ts の sendStaffMail で送る（この関数を通さない）
+      throw new Error('recital_mail:use_buildWeeklySummary');
   }
   return { subject, text: lines.join('\n') + '\n' };
 }

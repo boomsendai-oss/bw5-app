@@ -81,6 +81,8 @@ const JOBS = [
   { at: '08:10', path: '/api/cron/recital-morning?retry=1', label: 'recital-morning-retry2' },
   { at: '19:00', path: '/api/cron/recital-bank-ask?slot=19:00', label: 'recital-bank-ask-1900' },
   { at: '20:30', path: '/api/cron/recital-bank-ask?slot=20:30', label: 'recital-bank-ask-2030' },
+  // ── BW6 週1回のまとめ（月曜だけアプリが送る）。
+  { at: '08:20', path: '/api/cron/recital-weekly', label: 'recital-weekly' },
 ];
 
 /**
