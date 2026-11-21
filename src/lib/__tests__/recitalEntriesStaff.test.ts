@@ -71,6 +71,82 @@ describe('listEntryRows', () => {
   });
 });
 
+describe('listPersonRows（段階2 Task 11）', () => {
+  it('listPersonRows：学年は本番の日で（2015-04-01 生まれ → 本番 2027-04-11 で 中1）', async () => {
+    const ev = 't-ent-p1'; await seedEvent(ev); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01', { sortOrder: 2 }); const w2 = await seedWork(ev, 'W02', { sortOrder: 1 });
+    const w3 = await seedWork(ev, 'W03', { status: 'dropped' });
+    const a = await seedHousehold(ev, {
+      recompute: true,
+      people: [
+        { birthday: '2015-04-01', casts: [[w1, 'in'], [w2, 'in'], [w3, 'in']], feeClass: 'tshirt_only', matchStatus: 'pending', snsOk: false, tshirtSize: '140' },
+        { birthday: null, casts: [[w1, 'maybe'], [w2, 'out']] },
+      ],
+    });
+    const m = await seedHousehold(ev, { people: [{ casts: [[w1, 'in']] }] });
+    await core.execute(`UPDATE recital_households SET status='merged', merged_into=? WHERE id=?`, [a.householdId, m.householdId]);
+    const gone = await seedHousehold(ev, { people: [{ casts: [[w1, 'in']] }] });
+    await core.execute(`UPDATE recital_people SET status='merged' WHERE id=?`, [gone.personIds[0]]);
+    const rows = await db.listPersonRows(ev);
+    expect(rows.map((r) => r.personId)).toEqual(a.personIds);
+    const seq0 = Number((await core.getOne('SELECT seq FROM recital_people WHERE id = ?', [a.personIds[0]]))?.seq);
+    expect(rows[0]).toMatchObject({
+      householdId: a.householdId, personCode: `P${String(seq0).padStart(3, '0')}`, name: '試験 人1', kana: 'シケン ヒトア', grade: '中1',
+      category: 'student', feeClass: 'tshirt_only', inWorks: ['W02', 'W01'], maybeWorks: [], tshirtSize: '140', snsOk: false, photoOk: true,
+      matchStatus: 'pending', householdView: 'tentative',
+    });
+    expect(rows[0].refCode).toBe((await db.listEntryRows(ev)).find((r) => r.id === a.householdId)?.refCode);
+    expect(rows[1]).toMatchObject({ grade: '', inWorks: [], maybeWorks: ['W01'], feeClass: null, snsOk: true, tshirtSize: null });
+    expect(rows[0]).not.toHaveProperty('email');
+    expect(rows[0]).not.toHaveProperty('birthday');
+  });
+});
+
+describe('listCastRows（段階2 Task 11）', () => {
+  it('listCastRows：dropped の作品・out・passed・まとめた世帯の人は出ない・並び', async () => {
+    const ev = 't-ent-c1'; await seedEvent(ev); await seedRules(ev);
+    const wB = await seedWork(ev, 'W02', { sortOrder: 2 }); const wA = await seedWork(ev, 'W01', { sortOrder: 1 });
+    const wD = await seedWork(ev, 'W03', { status: 'dropped', sortOrder: 0 });
+    // 並び：作品の sort_order → 出演の sort_order（空は後ろ）→ 学年（小さい方から・不明は後ろ）→ カナ
+    const h1 = await seedHousehold(ev, {
+      recompute: true, payments: [100000],
+      people: [
+        { lastKana: 'イ', birthday: '2016-05-01', casts: [[wA, 'in'], [wB, 'maybe'], [wD, 'in']] },  // 小5
+        { lastKana: 'ア', birthday: '2016-06-01', casts: [[wA, 'in'], [wB, 'out']] },                // 小5
+        { lastKana: 'ウ', birthday: '2019-05-01', casts: [[wA, 'maybe', 1]], snsOk: false },          // 小2・出演の順 1
+      ],
+    });
+    const h2 = await seedHousehold(ev, {
+      recompute: true,
+      people: [
+        { lastKana: 'エ', birthday: '2014-05-01', casts: [[wA, 'in'], [wB, 'passed']] },             // 中1
+        { lastKana: 'オ', birthday: null, casts: [[wA, 'in']] },                                       // 学年なし
+      ],
+    });
+    const m = await seedHousehold(ev, { people: [{ casts: [[wA, 'in']] }] });
+    await core.execute(`UPDATE recital_households SET status='merged', merged_into=? WHERE id=?`, [h1.householdId, m.householdId]);
+    const gone = await seedHousehold(ev, { people: [{ casts: [[wA, 'in']] }] });
+    await core.execute(`UPDATE recital_people SET status='merged' WHERE id=?`, [gone.personIds[0]]);
+
+    const rows = await db.listCastRows(ev);
+    expect(rows.map((r) => [r.workCode, r.personId, r.status])).toEqual([
+      ['W01', h1.personIds[2], 'maybe'],
+      ['W01', h1.personIds[1], 'in'],
+      ['W01', h1.personIds[0], 'in'],
+      ['W01', h2.personIds[0], 'in'],
+      ['W01', h2.personIds[1], 'in'],
+      ['W02', h1.personIds[0], 'maybe'],
+    ]);
+    expect(rows[0]).toMatchObject({ workId: wA, title: 'W01の作品', grade: '小2', paid: true, snsOk: false, name: '試験 人3' });
+    expect(rows[3]).toMatchObject({ grade: '中1', paid: false, snsOk: true });
+    expect(rows[4].grade).toBe('');
+    expect(rows[0].personCode).toMatch(/^P\d{3}$/);
+    // 作品を1つえらぶ
+    expect((await db.listCastRows(ev, wB)).map((r) => r.personId)).toEqual([h1.personIds[0]]);
+    expect(await db.listCastRows(ev, wD)).toEqual([]);
+  });
+});
+
 describe('送ったメールの状態の言葉（Task 10 の申し送り）', () => {
   it('waiting で sent_at がある行は「送れたか不明」、ほかは表のとおり', () => {
     expect(mailStatusLabel({ status: 'waiting', sent_at: '2026-12-15T03:00:00.000Z' })).toBe('送れたか不明');

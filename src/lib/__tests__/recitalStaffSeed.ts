@@ -51,19 +51,20 @@ export async function seedRules(ev: string): Promise<void> {
 }
 
 /** 作品1つ。初めの値は status='open'・fee_type='counted'。返り値は id */
-export async function seedWork(ev: string, code: string, o?: { feeType?: string; status?: string; title?: string }): Promise<number> {
+export async function seedWork(ev: string, code: string, o?: { feeType?: string; status?: string; title?: string; sortOrder?: number }): Promise<number> {
   const core = await import('../db');
   const r = await core.execute(
     `INSERT INTO recital_works (event_key, work_code, kind, title, entry_mode, fee_type, status, sort_order, created_at)
-     VALUES (?, ?, 'class', ?, 'form', ?, ?, 0, ?)`,
-    [ev, code, o?.title ?? `${code}の作品`, o?.feeType ?? 'counted', o?.status ?? 'open', new Date().toISOString()],
+     VALUES (?, ?, 'class', ?, 'form', ?, ?, ?, ?)`,
+    [ev, code, o?.title ?? `${code}の作品`, o?.feeType ?? 'counted', o?.status ?? 'open', o?.sortOrder ?? 0, new Date().toISOString()],
   );
   return Number(r.lastInsertRowid);
 }
 
 export type SeedPerson = {
   lastKana?: string; firstKana?: string; birthday?: string | null; category?: string; feeClass?: string | null;
-  matchStatus?: string; memberId?: number | null; casts: [workId: number, status: 'in' | 'maybe' | 'out'][];
+  matchStatus?: string; memberId?: number | null; snsOk?: boolean; photoOk?: boolean; tshirtSize?: string | null;
+  casts: [workId: number, status: 'in' | 'maybe' | 'out' | 'passed', sortOrder?: number][];
 };
 
 const KANA_TAIL = 'アイウエオカキクケコ';
@@ -100,19 +101,20 @@ export async function seedHousehold(
     const ps = await core.getOne('SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM recital_people WHERE event_key = ?', [ev]);
     const r = await core.execute(
       `INSERT INTO recital_people (event_key, seq, household_id, category, member_id, match_status, last_name, first_name, last_kana, first_kana,
-         birthday, fee_class_override, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, '試験', ?, ?, ?, ?, ?, 'active', ?)`,
+         birthday, fee_class_override, sns_ok, photo_ok, tshirt_size, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, '試験', ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
       [
         ev, Number(ps.n), householdId, p.category ?? 'student', p.memberId ?? null, p.matchStatus ?? 'none', `人${i + 1}`,
-        p.lastKana ?? 'シケン', p.firstKana ?? `ヒト${KANA_TAIL[i % 10]}`, p.birthday ?? null, p.feeClass ?? null, now,
+        p.lastKana ?? 'シケン', p.firstKana ?? `ヒト${KANA_TAIL[i % 10]}`, p.birthday ?? null, p.feeClass ?? null,
+        p.snsOk === false ? 0 : 1, p.photoOk === false ? 0 : 1, p.tshirtSize ?? null, now,
       ],
     );
     const personId = Number(r.lastInsertRowid);
     personIds.push(personId);
-    for (const [workId, status] of p.casts) {
+    for (const [workId, status, sortOrder] of p.casts) {
       await core.execute(
-        `INSERT INTO recital_casts (event_key, person_id, work_id, status, source, applied_at, created_at) VALUES (?, ?, ?, ?, 'form', ?, ?)`,
-        [ev, personId, workId, status, now, now],
+        `INSERT INTO recital_casts (event_key, person_id, work_id, status, source, applied_at, sort_order, created_at) VALUES (?, ?, ?, ?, 'form', ?, ?, ?)`,
+        [ev, personId, workId, status, now, sortOrder ?? null, now],
       );
     }
   }

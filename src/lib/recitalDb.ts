@@ -17,6 +17,7 @@ import {
   normalizePhone,
   parseRecitalSettings,
   payGate,
+  schoolGrade,
   type CastStatus,
   type CountPerson,
   type FeeClass,
@@ -1020,6 +1021,140 @@ export async function listEntryRows(eventKey: string): Promise<EntryListRow[]> {
       payMethod: h.pay_method == null ? null : String(h.pay_method),
     };
   });
+}
+
+// ---------- 申込の一覧の人ごと・作品ごと（段階2 Task 11） ----------
+
+/** 人の番号（'P' + seq を3けた） */
+const personCodeOf = (seq: unknown) => `P${String(Number(seq)).padStart(3, '0')}`;
+const fullName = (a: unknown, b: unknown) => `${str(a)} ${str(b)}`.trim();
+
+/** 学年の並び（小さい方から）。学年が分からない（生年月日が無い）人は後ろ */
+const GRADE_ORDER = ['未就学', '年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人'];
+const gradeRank = (g: string) => {
+  const i = GRADE_ORDER.indexOf(g);
+  return i < 0 ? GRADE_ORDER.length : i;
+};
+
+/** 人ごとの一覧の1行。メール・電話・生年月日・インスタは持たない（学年だけ） */
+export type PersonListRow = {
+  personId: number; householdId: number; refCode: string; personCode: string; name: string; kana: string; grade: string;
+  category: string; feeClass: string | null; inWorks: string[]; maybeWorks: string[]; tshirtSize: string | null;
+  snsOk: boolean; photoOk: boolean; matchStatus: string | null; householdView: HouseholdView;
+};
+
+/**
+ * 人ごとの一覧。active の世帯の active の人・P番号の順。学年は本番の日（show_date）で schoolGrade。
+ * inWorks／maybeWorks は作品が dropped でない出演の W番号（作品の sort_order の順）。世帯の見え方は listEntryRows と同じ。
+ */
+export async function listPersonRows(eventKey: string): Promise<PersonListRow[]> {
+  const ev = await getRecitalEvent(eventKey);
+  const showDate = ev?.show_date ?? '';
+  const households = new Map((await listEntryRows(eventKey)).map((h) => [h.id, h]));
+  const people = await getAll(
+    `SELECT p.id, p.household_id, p.seq, p.last_name, p.first_name, p.last_kana, p.first_kana, p.birthday, p.category,
+       p.fee_class_override, p.tshirt_size, p.sns_ok, p.photo_ok, p.match_status
+     FROM recital_people p JOIN recital_households h ON h.id = p.household_id
+     WHERE p.event_key = ? AND p.status = 'active' AND h.status = 'active'
+     ORDER BY p.seq, p.id`,
+    [eventKey],
+  );
+  const works = new Map<number, { in: string[]; maybe: string[] }>();
+  for (const c of await getAll(
+    `SELECT c.person_id, c.status, w.work_code FROM recital_casts c JOIN recital_works w ON w.id = c.work_id
+     WHERE c.event_key = ? AND c.status IN ('in', 'maybe') AND w.status <> 'dropped'
+     ORDER BY w.sort_order, w.work_code, w.id`,
+    [eventKey],
+  )) {
+    const pid = Number(c.person_id);
+    const e = works.get(pid) ?? { in: [], maybe: [] };
+    (c.status === 'in' ? e.in : e.maybe).push(str(c.work_code));
+    works.set(pid, e);
+  }
+  const out: PersonListRow[] = [];
+  for (const p of people) {
+    const hid = Number(p.household_id);
+    const h = households.get(hid);
+    if (!h) continue;
+    const w = works.get(Number(p.id)) ?? { in: [], maybe: [] };
+    out.push({
+      personId: Number(p.id),
+      householdId: hid,
+      refCode: h.refCode,
+      personCode: personCodeOf(p.seq),
+      name: fullName(p.last_name, p.first_name),
+      kana: fullName(p.last_kana, p.first_kana),
+      grade: p.birthday ? schoolGrade(str(p.birthday), showDate) : '',
+      category: str(p.category),
+      feeClass: p.fee_class_override == null ? null : str(p.fee_class_override),
+      inWorks: w.in,
+      maybeWorks: w.maybe,
+      tshirtSize: p.tshirt_size == null || p.tshirt_size === '' ? null : str(p.tshirt_size),
+      snsOk: Number(p.sns_ok) === 1,
+      photoOk: Number(p.photo_ok) === 1,
+      matchStatus: p.match_status == null ? null : str(p.match_status),
+      householdView: h.view,
+    });
+  }
+  return out;
+}
+
+/** 作品ごとの一覧の1行。paid は世帯が申込完了（残り 0 で出る作品がある）か */
+export type CastListRow = {
+  workId: number; workCode: string; title: string; personId: number; personCode: string; name: string; grade: string;
+  status: 'in' | 'maybe'; paid: boolean; snsOk: boolean;
+};
+
+/**
+ * 作品ごとの一覧。作品が dropped でない・出演が in／maybe・人と世帯が active。workId を渡すとその作品だけ。
+ * 並びは作品の sort_order → 出演の sort_order（空は後ろ）→ 学年（小さい方から・不明は後ろ）→ カナ。
+ * paid は世帯の見え方が「申込完了」（listWorkCounts の in の「お支払いずみ」と同じ＝残り 0）。
+ */
+export async function listCastRows(eventKey: string, workId?: number): Promise<CastListRow[]> {
+  const ev = await getRecitalEvent(eventKey);
+  const showDate = ev?.show_date ?? '';
+  const views = new Map((await listEntryRows(eventKey)).map((h) => [h.id, h.view]));
+  const rows = await getAll(
+    `SELECT w.id AS work_id, w.work_code, w.title, w.sort_order AS work_sort, c.sort_order AS cast_sort, c.status,
+       p.id AS person_id, p.seq, p.last_name, p.first_name, p.last_kana, p.first_kana, p.birthday, p.sns_ok, p.household_id
+     FROM recital_casts c
+     JOIN recital_works w ON w.id = c.work_id
+     JOIN recital_people p ON p.id = c.person_id
+     JOIN recital_households h ON h.id = p.household_id
+     WHERE c.event_key = ? AND c.status IN ('in', 'maybe') AND w.status <> 'dropped' AND p.status = 'active' AND h.status = 'active'
+       ${workId === undefined ? '' : 'AND w.id = ?'}`,
+    workId === undefined ? [eventKey] : [eventKey, workId],
+  );
+  const items = rows.map((r) => {
+    const grade = r.birthday ? schoolGrade(str(r.birthday), showDate) : '';
+    return {
+      row: {
+        workId: Number(r.work_id),
+        workCode: str(r.work_code),
+        title: str(r.title),
+        personId: Number(r.person_id),
+        personCode: personCodeOf(r.seq),
+        name: fullName(r.last_name, r.first_name),
+        grade,
+        status: (r.status === 'in' ? 'in' : 'maybe') as 'in' | 'maybe',
+        paid: views.get(Number(r.household_id)) === 'complete',
+        snsOk: Number(r.sns_ok) === 1,
+      },
+      workSort: Number(r.work_sort),
+      castSort: r.cast_sort == null ? Number.POSITIVE_INFINITY : Number(r.cast_sort),
+      gradeRank: gradeRank(grade),
+      kana: kanaKeyOf(fullName(r.last_kana, r.first_kana)),
+    };
+  });
+  items.sort((a, b) =>
+    a.workSort - b.workSort
+    || a.row.workCode.localeCompare(b.row.workCode)
+    || a.row.workId - b.row.workId
+    || (a.castSort === b.castSort ? 0 : a.castSort < b.castSort ? -1 : 1)
+    || a.gradeRank - b.gradeRank
+    || (a.kana < b.kana ? -1 : a.kana > b.kana ? 1 : 0)
+    || a.row.personId - b.row.personId);
+  return items.map((x) => x.row);
 }
 
 // ---------- テストデータを消す ----------

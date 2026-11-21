@@ -125,6 +125,12 @@ export const FEE_CLASS_LABEL: Record<string, string> = {
   free: '参加費なし',
 };
 
+/** 人の区分（recital_people.category。設計書の列の説明の言葉） */
+export const CATEGORY_LABEL: Record<string, string> = {
+  student: '生徒',
+  non_member: '会員以外の出演者',
+};
+
 /** 出演の状態（recital_casts.status） */
 export const CAST_STATUS_LABEL: Record<string, string> = {
   in: '出る',
