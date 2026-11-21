@@ -1,7 +1,8 @@
 // BW6 発表会（段階2 Task 5）の毎朝の見回りの本体（runPatrol）と、今日の見回りの行を読む所（readTodayPatrol）。
 // 決まりの正本は設計書 5-6「毎朝の見回り」（2817〜2832行）・7-5「見回りが失敗した知らせ」・3-9（記録の置き場）。
-// 順番：（2/1 から）見送り → ①拾い直し → イ「振り込みました」の見直し → ② 催促 → ア 待っていたメール（積んだ物ごと、古い順に20通まで出す）。
-// ①が失敗した朝は②を止める（アとイは止めない）。見送りは patrolSteps の空の関数（Task 19 が中身を入れる）。
+// 順番：（2/1 から）見送り → ①拾い直し → イ「振り込みました」の見直し → ② 催促 → 迷っている作品の知らせ → ア 待っていたメール（積んだ物ごと、古い順に20通まで出す）。
+// ①が失敗した朝は②を止める（アとイは止めない）。見送り（passed）と迷っている作品の知らせ（maybe）は Task 19（recitalRemindDb の applyPassedAuto・queueMaybeNotices）。
+// 迷っている作品の知らせは①の失敗でも取り込みが古い朝でも止めない（設計書 2839行）。止めるのは催促を止める・夜8時より後だけ。
 // イと②は Task 17：積むのは recitalRemindDb の queueRemindMails。止める決まりの順は remind_paused → 夜8時より後 → ①の失敗 → 取り込みが古い朝。
 // 取り込みが古い朝に止めた回は、束の入口（bank-rows の commit）が runPatrol(…, { from: 'commit' }) でその日のうちに出す（K211）。
 // 見回りの記録は recital_imports の kind='patrol' の行（列は足さない）。1日に1行だけ（一意の決まりは置かないので、書き込みの中で「無ければ入れる」）。
@@ -20,7 +21,7 @@ import {
   PATROL_NG_RECHECK, PATROL_OK, PATROL_OK_NIGHT, PATROL_OK_RECHECK_LATE, PATROL_OK_STALE, PATROL_RUNNING, isPatrolFinished, patrolFailedMail,
 } from '@/lib/recitalPatrol';
 import { isStaleMorning, remindToday, type RemindKind } from '@/lib/recitalRemind';
-import { countUnconfirmedTargets, loadRemindFacts, queueRemindMails } from '@/lib/recitalRemindDb';
+import { applyPassedAuto, countUnconfirmedTargets, loadRemindFacts, queueMaybeNotices, queueRemindMails } from '@/lib/recitalRemindDb';
 
 export type PatrolResult = {
   date: string;
@@ -34,24 +35,33 @@ export type PatrolResult = {
 
 type RemindStepResult = { considered: number; reminded: number; existing: number; skippedByRow7: number };
 type UnconfirmedStepResult = { queued: number; existing: number };
+type MaybeStepResult = { queued: number; existing: number };
 
 type PatrolSteps = {
   /** 2/1 からの見送り（Task 19） */
   passed: (eventKey: string, now: Date) => Promise<void>;
+  /** 迷っている作品の知らせ（1/24・1/28・1/31。今日が知らせの日でなければ何もしない）。積んだ数ともう積んであった数（Task 19） */
+  maybe: (eventKey: string, now: Date) => Promise<MaybeStepResult>;
   /** イ「振り込みました」の見直し。積んだ数ともう積んであった数（Task 17） */
   unconfirmed: (eventKey: string, now: Date) => Promise<UnconfirmedStepResult>;
   /** ② 催促（今日の pay_guide・pay_request・pay_remind。今日が②の日でなければ何もしない）。見た世帯・積んだ数・もう積んであった数・7番で止めた世帯（Task 17） */
   remind: (eventKey: string, now: Date) => Promise<RemindStepResult>;
 };
 
-/** ②で出すメール（maybe_notice は Task 18。取り込みが古い朝にも止めない） */
+/** ②で出すメール（maybe_notice は ②とは別の段 patrolSteps.maybe。取り込みが古い朝にも止めない） */
 const PATROL_REMIND_KINDS: RemindKind[] = ['pay_guide', 'pay_request', 'pay_remind'];
 /** 夜8時の線（K211・決まりの紙 2-21。これより後なら②とイを積まない＝その回はとばす） */
 const NIGHT_LINE = '20:00';
 
-/** 見回りの中の段（試験で差しかえられるよう、オブジェクトの関数として呼ぶ。passed は Task 19 が中身を入れる） */
+/** 見回りの中の段（試験で差しかえられるよう、オブジェクトの関数として呼ぶ） */
 export const patrolSteps: PatrolSteps = {
-  async passed() {},
+  async passed(eventKey, now) {
+    await applyPassedAuto(eventKey, now);
+  },
+  async maybe(eventKey, now) {
+    const r = await queueMaybeNotices(eventKey, now);
+    return { queued: r.queued, existing: r.duplicate };
+  },
   async unconfirmed(eventKey, now) {
     const r = await queueRemindMails(eventKey, now, { kinds: [], unconfirmed: true });
     return { queued: r.unconfirmedQueued, existing: r.duplicate };
@@ -180,6 +190,16 @@ async function runRemind(eventKey: string, now: Date): Promise<RemindStepResult 
   }
 }
 
+/** 迷っている作品の知らせを積む。投げたら null（runUnconfirmed と同じ扱い） */
+async function runMaybe(eventKey: string, now: Date): Promise<MaybeStepResult | null> {
+  try {
+    return await patrolSteps.maybe(eventKey, now);
+  } catch (e) {
+    console.error(`[recital-patrol] 迷っている作品の知らせを積めませんでした event=${eventKey}`, errText(e));
+    return null;
+  }
+}
+
 /** 取り込みが古いか（lastOkImportedAtUtc は合った束 chat|file だけ。Task 16 の申し送り1）。読めなければ古い扱い（止める側に倒す） */
 async function staleNow(eventKey: string, now: Date, s: RecitalSettings): Promise<ReturnType<typeof isStaleMorning>> {
   let last: string | null = null;
@@ -263,10 +283,13 @@ export async function runPatrol(
   }
   const lateRecheck = row.checkResult === PATROL_NG_RECHECK;
 
+  // 見送り（①の前）。投げても①と失敗の知らせは止めない。①が通った朝に投げたら行を running のまま残す（追い打ちがやり直す・Task 17 の決まり）
+  let passedFailed = false;
   if (!lateRecheck) {
     try {
       await patrolSteps.passed(eventKey, now);
     } catch (e) {
+      passedFailed = true;
       console.error(`[recital-patrol] 見送りができませんでした event=${eventKey}`, errText(e));
     }
   }
@@ -283,6 +306,8 @@ export async function runPatrol(
   if (!recheckOk) out.stoppedBy = 'recheck_failed';
 
   if (lateRecheck) {
+    // 迷っている作品の知らせ（①の失敗で止めない。朝に積めていれば鍵で重ならない）
+    if (!s.remind_paused && !afterNightLine(now)) await runMaybe(eventKey, now);
     // ア 待っていたメール
     out.flushed = await flushSafely(eventKey, now, flushLimit);
     if (recheckOk) {
@@ -296,7 +321,7 @@ export async function runPatrol(
   // イと②（止める決まりの順に見る）
   let result = recheckOk ? PATROL_OK : PATROL_NG_RECHECK;
   let notifyStale = false;
-  let stepFailed = false;   // イか②が投げた（行を running のまま残す）
+  let stepFailed = passedFailed;   // 見送り・イ・②・迷っている作品の知らせのどれかが投げた（行を running のまま残す）
   const counts = { read: 0, inserted: 0, existing: 0, rejected: 0 };
   if (s.remind_paused) {
     out.stoppedBy = 'paused';
@@ -339,10 +364,20 @@ export async function runPatrol(
     }
   }
 
+  // 迷っている作品の知らせ（①の失敗・取り込みが古い朝でも止めない。設計書 2839行）
+  if (!s.remind_paused && !afterNightLine(now)) {
+    const mb = await runMaybe(eventKey, now);
+    if (mb === null) stepFailed = true;
+    else {
+      counts.inserted += mb.queued;
+      counts.existing += mb.existing;
+    }
+  }
+
   // ア 待っていたメール（今積んだ物も、古い順に）
   out.flushed = await flushSafely(eventKey, now, flushLimit);
 
-  // イか②が投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない。
+  // 見送り・イ・②・迷っている作品の知らせが投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない。
   // ただし①が失敗した朝は、投げても ng:recheck を書く（「今朝の催促は、止まりました」を送るので、あとで①が通っても②は出さない＝ok:recheck_late）
   const upd = stepFailed && recheckOk
     ? { rowsAffected: 0 }

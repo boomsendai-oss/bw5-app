@@ -358,6 +358,13 @@ async function buildMailData(
     ...(remind ? { remind } : {}),
     ...(told ? { told } : {}),
     ...(passedWorks ? { passedWorks } : {}),
+    // 段階2 Task 19：迷っている作品の知らせ（延長の世帯には積まないので、締めは発表会の change_close_at）
+    ...(kind === 'maybe_notice'
+      ? {
+          maybeList: people.filter((p) => p.maybeWorks.length > 0).map((p) => `${p.name}：${p.maybeWorks.join('、')}`),
+          passedOnLabel: dateLabel(shiftDays(changeClose.slice(0, 10), 1), { weekday: true }),
+        }
+      : {}),
     // MOCCHIN の1行は Task 22 の印ができてから（それまで出さない）
     ...(kind === 'pay_request' || kind === 'pay_remind' ? { mocchinLine: false } : {}),
   };

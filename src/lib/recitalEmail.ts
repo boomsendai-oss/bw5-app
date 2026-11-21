@@ -2,7 +2,7 @@
 // 件名と本文の正本：受付の控え・変更の控え・URL の送り直し＝設計書 04 4-2「自動メール」、
 // お振込みのご案内・申込完了・追加分・あと◯円＝設計書 07 7-8 と決まりの紙 2-24、頭と終わりの形＝07 7-6。
 // 金額と日付は data（請求の行と設定から作った物）を差し込むだけ。文の中に直書きしない。
-// 振込先（bank_text）を書くのは bank_guide だけ。段階2 Task 17 で催促の4つ（pay_guide・pay_request・pay_remind・bank_unconfirmed）を足した（設計書 7-8）。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
+// 振込先（bank_text）を書くのは bank_guide だけ。段階2 Task 17 で催促の4つ（pay_guide・pay_request・pay_remind・bank_unconfirmed）を、Task 19 で迷っている作品の知らせ（maybe_notice）を足した（設計書 7-8）。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
 import type { MoneySummary } from '@/lib/recital';
 
 export type MailKind = 'receipt' | 'change' | 'complete' | 'extra_complete' | 'remaining' | 'resend_url' | 'bank_guide'
@@ -39,6 +39,9 @@ export type RecitalMailData = {
   remind?: { round: 1 | 2 | 3 | null; extraOnly: boolean; dueToday: boolean }; // extraOnly＝追加分だけが残っている／dueToday＝今日が期限の日
   told?: { dateLabel: string; amount: number; receivedLabel: string }; // 「振り込みました」の印：振込の日・金額・印を付けた日
   passedWorks?: string[]; // 迷ったまま外れた（見送り）作品（pay_request）
+  // 段階2 Task 19（迷っている作品の知らせ）
+  maybeList?: string[]; // 「（出る人の名前）：（作品の名前）」の行（1人1行・作品は「、」でつなぐ）
+  passedOnLabel?: string; // 決めないと出ない扱いになる日（締切の日の次の日）'2月1日（月）'
   mocchinLine?: boolean; // MOCCHIN にも出る世帯（Task 22 の印ができるまで false）
 };
 
@@ -413,6 +416,25 @@ function bankUnconfirmedText(d: RecitalMailData): string[] {
   ];
 }
 
+/** 迷っている作品の知らせ（設計書 4336〜4358行）。日は締切の日（changeCloseLabel）とその次の日（passedOnLabel）から作る */
+function maybeNoticeText(d: RecitalMailData): string[] {
+  return [
+    ...head(d),
+    'BW6 のお申し込みに、「まだ迷っている」作品があります。',
+    `出るかどうか、${dateOnly(d.changeCloseLabel)}までに、マイページで決めてください。`,
+    'お支払いは、決まってからで大丈夫です。',
+    '',
+    `■ 整理番号　${d.refCode}`,
+    '■ 迷っている作品',
+    ...(d.maybeList ?? []).map((l) => `　${l}`),
+    '■ マイページ',
+    `　${d.myUrl}`,
+    '',
+    `決めないまま ${d.passedOnLabel ?? ''}になると、その作品には出ない扱いになります。`,
+    ...foot(),
+  ];
+}
+
 /** URL の送り直し：見本どおり頭を付けず、URL の1行と最後の1行だけ（04 4-2） */
 function resendUrlText(d: RecitalMailData): string[] {
   return [`マイページはこちらです。${d.myUrl}`, LAST_LINE];
@@ -472,6 +494,9 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       lines = bankUnconfirmedText(d);
       break;
     case 'maybe_notice':
+      subject = `${SUBJECT_HEAD} 迷っている作品があります（${no}）`;
+      lines = maybeNoticeText(d);
+      break;
     case 'patrol_failed':
       throw new Error('recital_mail:not_built');
     case 'weekly_summary':

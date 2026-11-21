@@ -224,3 +224,140 @@ describe('しくみの待つ（DB 経由。直しの2回目）', () => {
     expect(await remindSkipNow(dispute, 'pay_guide', JAN15)).toBe('wait');
   });
 });
+
+// ---------- 段階2 Task 19：迷っている作品の知らせと、2/1 の見送り ----------
+describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知らせ（queueMaybeNotices）', () => {
+  /** 世帯の1人目に、W02 の出演を足す（status を選ぶ）。返り値は出演の id */
+  async function addCast(hid: number, code: string, status: 'in' | 'maybe'): Promise<number> {
+    const p = await core.getOne('SELECT id, event_key FROM recital_people WHERE household_id = ? ORDER BY id LIMIT 1', [hid]);
+    const w = await core.getOne('SELECT id FROM recital_works WHERE event_key = ? AND work_code = ?', [p.event_key, code]);
+    const r = await core.execute(
+      `INSERT INTO recital_casts (event_key, person_id, work_id, status, source, applied_at, created_at) VALUES (?, ?, ?, ?, 'form', ?, ?)`,
+      [p.event_key, Number(p.id), Number(w.id), status, new Date().toISOString(), new Date().toISOString()],
+    );
+    return Number(r.lastInsertRowid);
+  }
+  async function castsOf(hid: number) {
+    return (await core.getAll(
+      'SELECT c.id, c.status, c.decided_at FROM recital_casts c JOIN recital_people p ON p.id = c.person_id WHERE p.household_id = ? ORDER BY c.id',
+      [hid],
+    )).map((r) => ({ id: Number(r.id), status: String(r.status), decided: r.decided_at != null }));
+  }
+  async function passedLogs(ek: string) {
+    return (await core.getAll("SELECT household_id, after_json, actor, reason FROM recital_changes WHERE event_key = ? AND action = 'passed_auto' ORDER BY id", [ek]))
+      .map((r) => ({ household_id: Number(r.household_id), after: JSON.parse(String(r.after_json)), actor: r.actor, reason: r.reason }));
+  }
+  const FEB1 = at('2027-02-01 08:00');
+
+  it('2/1 8:00：maybe → passed・記録 passed_auto・メールは出ない・1/31 23:59 の朝（2/1 より前）は何もしない', async () => {
+    const { applyPassedAuto } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    const maybeId = await addCast(h, 'W02', 'maybe');
+    const only = await seedHousehold(ek, { total: 0, cast: 'maybe' });
+
+    expect(await applyPassedAuto(ek, at('2027-01-31 23:59'))).toEqual({ households: 0, casts: 0 });
+    expect((await castsOf(h)).find((c) => c.id === maybeId)?.status).toBe('maybe');
+
+    expect(await applyPassedAuto(ek, FEB1)).toEqual({ households: 2, casts: 2 });
+    expect((await castsOf(h)).find((c) => c.id === maybeId)).toEqual({ id: maybeId, status: 'passed', decided: true });
+    expect((await castsOf(h)).find((c) => c.id !== maybeId)?.status).toBe('in');   // 「出る」はそのまま
+    expect((await castsOf(only))[0].status).toBe('passed');
+    const ls = await passedLogs(ek);
+    expect(ls).toEqual([
+      { household_id: h, after: { castIds: [maybeId] }, actor: 'system', reason: '見送り（2/1（月）の朝の見回り）' },
+      { household_id: only, after: { castIds: [(await castsOf(only))[0].id] }, actor: 'system', reason: '見送り（2/1（月）の朝の見回り）' },
+    ]);
+    expect(await logs(ek)).toEqual([]);           // メールは足さない（K219）
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+  });
+
+  it('延長が 2/3 23:59 の世帯は 2/4 の朝に passed', async () => {
+    const { applyPassedAuto } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const ext = await seedHousehold(ek, { total: 0, cast: 'maybe' });
+    await core.execute("UPDATE recital_households SET extend_until = '2027-02-03 23:59' WHERE id = ?", [ext]);
+    expect(await applyPassedAuto(ek, FEB1)).toEqual({ households: 0, casts: 0 });
+    expect(await applyPassedAuto(ek, at('2027-02-03 08:00'))).toEqual({ households: 0, casts: 0 });
+    expect((await castsOf(ext))[0].status).toBe('maybe');
+    expect(await applyPassedAuto(ek, at('2027-02-04 08:00'))).toEqual({ households: 1, casts: 1 });
+    expect((await castsOf(ext))[0].status).toBe('passed');
+  });
+
+  it('同じ朝に2回動いても記録は1つ', async () => {
+    const { applyPassedAuto } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    await seedHousehold(ek, { total: 0, cast: 'maybe' });
+    expect(await applyPassedAuto(ek, FEB1)).toEqual({ households: 1, casts: 1 });
+    expect(await applyPassedAuto(ek, at('2027-02-01 08:05'))).toEqual({ households: 0, casts: 0 });
+    expect(await passedLogs(ek)).toHaveLength(1);
+  });
+
+  it('1/24：maybe のある世帯に1通・出演なし・まとめた世帯には積まない（取り込みが古い朝でも積む＝見回りの試験）', async () => {
+    const { queueMaybeNotices } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const mixed = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    await addCast(mixed, 'W02', 'maybe');
+    const only = await seedHousehold(ek, { total: 0, cast: 'maybe' });
+    await seedHousehold(ek, { total: 26500, cast: 'in' });       // 迷っていない
+    await seedHousehold(ek, { total: 0, cast: 'out' });          // 出演なし
+    const merged = await seedHousehold(ek, { total: 0, cast: 'maybe' });
+    await core.execute("UPDATE recital_households SET status = 'merged' WHERE id = ?", [merged]);
+    const jan24 = at('2027-01-24 08:00');
+
+    expect(await queueMaybeNotices(ek, at('2027-01-23 08:00'))).toEqual({ queued: 0, duplicate: 0 });   // 知らせの日でない
+    expect(await queueMaybeNotices(ek, jan24)).toEqual({ queued: 2, duplicate: 0 });
+    expect((await logs(ek)).map((l) => [Number(l.household_id), l.mail_kind, l.dedupe_key, l.status])).toEqual([
+      [mixed, 'maybe_notice', `maybe_notice:2027-01-24:${mixed}`, 'waiting'],
+      [only, 'maybe_notice', `maybe_notice:2027-01-24:${only}`, 'waiting'],
+    ]);
+    expect(await queueMaybeNotices(ek, at('2027-01-24 08:05'))).toEqual({ queued: 0, duplicate: 2 });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();   // 積むだけ
+    expect(await flushWaitingMails(ek, jan24, 20)).toEqual({ sent: 2, failed: 0 });
+    const ref = String((await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [mixed])).ref_code);
+    const first = sendEmailNoBcc.mock.calls[0][0];
+    expect(first.subject).toBe(`【BOOM】BW6 迷っている作品があります（整理番号 ${ref}）`);
+    expect(first.text).toContain('■ 迷っている作品\n　テスト ハナ：作品B（W02）\n');
+    expect(first.text).not.toContain('作品A（W01）');
+  });
+
+  it('延長の世帯（extend_until が 2/3 23:59）には maybe_notice を積まない', async () => {
+    const { queueMaybeNotices } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const ext = await seedHousehold(ek, { total: 0, cast: 'maybe' });
+    await core.execute("UPDATE recital_households SET extend_until = '2027-02-03 23:59' WHERE id = ?", [ext]);
+    const early = await seedHousehold(ek, { total: 0, cast: 'maybe' });   // 締切より前の延長は延長でない（ふつうに送る）
+    await core.execute("UPDATE recital_households SET extend_until = '2027-01-20 23:59' WHERE id = ?", [early]);
+    expect(await queueMaybeNotices(ek, at('2027-01-28 08:00'))).toEqual({ queued: 1, duplicate: 0 });
+    expect((await logs(ek)).map((l) => Number(l.household_id))).toEqual([early]);
+    // 積んだあとに延長が付いた → 送る直前に取りやめ
+    await core.execute("UPDATE recital_households SET extend_until = '2027-02-03 23:59' WHERE id = ?", [early]);
+    expect(await remindSkipNow(early, 'maybe_notice', at('2027-01-28 08:00'))).toBe('not_due');
+  });
+
+  it('積んだあとに家庭が「出る」に決めた → deliver で取りやめ', async () => {
+    const { queueMaybeNotices } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const h = await seedHousehold(ek, { total: 0, cast: 'maybe' });
+    const t = at('2027-01-31 08:00');
+    expect(await queueMaybeNotices(ek, t)).toEqual({ queued: 1, duplicate: 0 });
+    await core.execute("UPDATE recital_casts SET status = 'in' WHERE event_key = ?", [ek]);
+    expect(await remindSkipNow(h, 'maybe_notice', t)).toBe('not_due');
+    expect(await flushWaitingMails(ek, t, 20)).toEqual({ sent: 0, failed: 0 });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    expect((await logs(ek))[0]).toMatchObject({ mail_kind: 'maybe_notice', status: 'cancelled', error: 'not_due' });
+  });
+
+  it('2/1 の pay_request に「（作品）は、決まらなかったので、入っていません。」の行', async () => {
+    const { applyPassedAuto } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    await addCast(h, 'W02', 'maybe');
+    expect(await applyPassedAuto(ek, FEB1)).toEqual({ households: 1, casts: 1 });
+    expect((await queueRemindMails(ek, FEB1, ALL)).queued).toBe(1);
+    expect(await flushWaitingMails(ek, FEB1, 20)).toEqual({ sent: 1, failed: 0 });
+    const m = sendEmailNoBcc.mock.calls[0][0];
+    expect(m.subject).toBe('【BOOM】BW6 お支払いのお願い（2月10日（水）まで）');
+    expect(m.text).toContain('\n　作品B（W02）は、決まらなかったので、入っていません。\n');
+  });
+});

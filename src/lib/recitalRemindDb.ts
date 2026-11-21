@@ -4,20 +4,25 @@
 // 積むのは sendRecitalMail({ forceWait: true })（待ちの行を作るだけ）。出すのは flushWaitingMails（見回りと15分おき）。
 // 送る直前（recitalMail.ts の deliver）は remindSkipNow でもう一度見る。recitalMail.ts はこのファイルを関数の中で import する（循環を作らない）。
 // ログ・返す物に、名前・金額・宛先を入れない（返すのは数だけ）。
-import { getAll } from '@/lib/db';
+import { getAll, withWriteTx } from '@/lib/db';
 import { nowUtcIso, todayJst } from '@/lib/dateJst';
 import { householdView, jstToMs, moneySummary, payGate, type RecitalSettings } from '@/lib/recital';
 import { listReviewRows } from '@/lib/recitalBankDb';
-import { getRecitalSettings } from '@/lib/recitalDb';
+import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
+import { recomputeChargesTx } from '@/lib/recitalEntryDb';
 // 送る直前に見直す種類（REMIND_RECHECK_KINDS）の正本は recitalMail.ts（deliver が使う）
 import { REMIND_RECHECK_KINDS, sendRecitalMail, type MailKind } from '@/lib/recitalMail';
-import { MEMO_MOVED, systemWait } from '@/lib/recitalMoneyDb';
+import { MEMO_MOVED, afterMoneyChanged, systemWait } from '@/lib/recitalMoneyDb';
 import {
-  remindDedupeKey, remindSkipReason, remindToday, reviewHitsHousehold, unconfirmedDue,
+  maybeNoticeSkip, passedDue, remindDedupeKey, remindSkipReason, remindToday, reviewHitsHousehold, unconfirmedDue,
   type HouseholdRemindFacts, type RemindKind, type SkipReason,
 } from '@/lib/recitalRemind';
 
-export type HouseholdRemindRow = HouseholdRemindFacts & { bankToldAmount: number | null; paymentsAfterTold: number; reviewSameAmount: boolean };
+export type HouseholdRemindRow = HouseholdRemindFacts & {
+  bankToldAmount: number | null; paymentsAfterTold: number; reviewSameAmount: boolean;
+  /** 迷っている出演がある（active の人・dropped でない作品）／延長の日時（Task 19） */
+  hasMaybe: boolean; extendUntil: string | null;
+};
 export type RemindFacts = { s: RecitalSettings; households: HouseholdRemindRow[]; lastOkImportedAtUtc: string | null };
 
 
@@ -45,7 +50,7 @@ async function loadFactsCore(eventKey: string, now: Date, householdId?: number):
   const one = householdId !== undefined;
   const hArgs = one ? [eventKey, householdId] : [eventKey];
   const hs = await getAll(
-    `SELECT id, status, pay_due_override, bank_told_at, bank_told_amount FROM recital_households WHERE event_key = ?${one ? ' AND id = ?' : ''} ORDER BY seq, id`,
+    `SELECT id, status, pay_due_override, bank_told_at, bank_told_amount, extend_until FROM recital_households WHERE event_key = ?${one ? ' AND id = ?' : ''} ORDER BY seq, id`,
     hArgs,
   );
   const byH = <T>() => new Map<number, T[]>();
@@ -105,6 +110,8 @@ async function loadFactsCore(eventKey: string, now: Date, householdId?: number):
       bankToldAmount,
       paymentsAfterTold: bankToldAt === null ? 0 : ps.filter((p) => p.amount > 0 && !isMoved(p) && p.createdAt > bankToldAt).length,
       reviewSameAmount: openRows.some((r) => (r.isLeftover ? r.leftover : r.amount) === sameAs),
+      hasMaybe: cs.includes('maybe'),
+      extendUntil: h.extend_until == null ? null : String(h.extend_until),
     };
   });
   return { s, households, lastOkImportedAtUtc: last[0]?.t ? String(last[0].t) : null };
@@ -198,6 +205,7 @@ export async function queueRemindMails(
  * 送る直前の見直し（deliver が呼ぶ）。送らないなら理由の言葉、送ってよいなら null。
  * - pay_guide・pay_request・pay_remind・maybe_notice：その時の材料で remindSkipReason（積んだあとに入金が当たった・待つが付いた など）。
  * - bank_unconfirmed：まとめた・出演なしは merged・none、印が消えた・印のあとに入金が入った・残り0 は not_due。
+ * - maybe_notice：merged・none のほかに、迷っている出演がもう無い・延長の世帯になった → not_due（Task 19。maybeNoticeSkip）。
  * - どの種類も、設定の「催促を止める」（remind_paused）が入っていれば paused（積んだあとに止めた朝の待ちを出さない。直しの1回目の裁定）。
  * ほかの種類は null（見直さない。スタッフ宛・控えなどは止めない）。世帯が無ければ null（deliver がふつうに失敗にする）。
  */
@@ -215,7 +223,87 @@ export async function remindSkipNow(householdId: number, kind: MailKind, now: Da
     if (h.bankToldAt === null || h.paymentsAfterTold > 0 || h.remaining <= 0) return 'not_due';
     return null;
   }
-  return remindSkipReason(h, { kind: kind as RemindKind, now, s: f.s });
+  const why = remindSkipReason(h, { kind: kind as RemindKind, now, s: f.s });
+  if (why === null && kind === 'maybe_notice') return maybeNoticeSkip(h, f.s);
+  return why;
+}
+
+/**
+ * 迷っている作品の知らせを待ちに積む（Task 19。積むだけ。出すのは flushWaitingMails）。
+ * 今日が知らせの日（remindToday の maybe_notice＝1/24・1/28・1/31）だけ。迷っている出演がある active の世帯に1通（鍵 maybe_notice:<日付>:<世帯>）。
+ * 延長の世帯には送らない（事前点検の裁定）。お金の知らせではないので「払う」の開閉は見ない。①の失敗・取り込みが古い朝でも止めない（設計書 2839行。呼ぶ側の見回りが止めない）。
+ * 設定の「催促を止める」が入っていれば積まない（積んでも送る直前に paused で取りやめになるため）。
+ */
+export async function queueMaybeNotices(eventKey: string, now: Date): Promise<{ queued: number; duplicate: number }> {
+  const out = { queued: 0, duplicate: 0 };
+  const f = await loadFactsCore(eventKey, now);
+  const today = todayJst(now);
+  if (f.s.remind_paused || !remindToday(f.s, today).some((p) => p.kind === 'maybe_notice')) return out;
+  for (const h of f.households) {
+    if (remindSkipReason(h, { kind: 'maybe_notice', now, s: f.s }) !== null || maybeNoticeSkip(h, f.s) !== null) continue;
+    try {
+      const r = await sendRecitalMail({ kind: 'maybe_notice', householdId: h.householdId, dedupeKey: remindDedupeKey('maybe_notice', h.householdId, { dateJst: today }), forceWait: true }, now);
+      if (r.status === 'duplicate') out.duplicate++;
+      else out.queued++;
+    } catch (e) {
+      console.error(`[recital-remind] 待ちに積めませんでした event=${eventKey} household=${h.householdId} kind=maybe_notice`, errText(e));
+    }
+  }
+  return out;
+}
+
+/** 見送りの記録の reason（設計書 757行の言葉） */
+const PASSED_AUTO_REASON = '見送り（2/1（月）の朝の見回り）';
+
+/**
+ * 2/1 の見送り（Task 19・K219。見回りのいちばん初め＝①の前に、2/1 の朝から毎朝）：
+ * 締め（延長の世帯は延長の日時）の次の朝を過ぎた世帯の、迷っている出演（active の世帯・active の人・dropped でない作品）を passed にし decided_at を入れる。
+ * 世帯ごとに1つの書き込み：出演を passed（status='maybe' の時だけ。2回動いても重ならない）→ 記録 passed_auto（after に { castIds }。Task 14 の countPassedPeople が読む）→
+ * 念のため請求の作り直し（迷っている出演は請求に入らないので、ふつうは変わらない）。合計が変わった世帯だけ afterMoneyChanged(id, 'total')。メールは足さない（K219）。
+ * 1世帯が落ちても、ほかの世帯は続け、最後に投げる（見回りの行を running のまま残し、追い打ちがやり直す）。返すのは数だけ。
+ */
+export async function applyPassedAuto(eventKey: string, now: Date): Promise<{ households: number; casts: number }> {
+  const out = { households: 0, casts: 0 };
+  const s = await getRecitalSettings(eventKey);
+  const rows = await getAll(
+    `SELECT c.id, p.household_id, h.extend_until FROM recital_casts c
+     JOIN recital_people p ON p.id = c.person_id JOIN recital_households h ON h.id = p.household_id JOIN recital_works w ON w.id = c.work_id
+     WHERE c.event_key = ? AND c.status = 'maybe' AND p.status = 'active' AND h.status = 'active' AND w.status <> 'dropped'
+     ORDER BY h.seq, h.id, c.id`,
+    [eventKey],
+  );
+  const byH = new Map<number, number[]>();
+  for (const r of rows) {
+    if (!passedDue(r.extend_until == null ? null : String(r.extend_until), s, now)) continue;
+    const hid = Number(r.household_id);
+    byH.set(hid, [...(byH.get(hid) ?? []), Number(r.id)]);
+  }
+  let failed = 0;
+  for (const [hid, ids] of byH) {
+    try {
+      const r = await withWriteTx(async (tx) => {
+        const at = nowUtcIso(now);
+        const done: number[] = [];
+        for (const id of ids) {
+          const u = await tx.execute({ sql: "UPDATE recital_casts SET status = 'passed', decided_at = ? WHERE id = ? AND status = 'maybe'", args: [at, id] });
+          if (u.rowsAffected === 1) done.push(id);
+        }
+        if (done.length === 0) return null;
+        await logChangeTx(tx, { eventKey, householdId: hid, action: 'passed_auto', after: { castIds: done }, actor: 'system', reason: PASSED_AUTO_REASON });
+        const m = await recomputeChargesTx(tx, hid, 'system');
+        return { casts: done.length, totalChanged: m.totalBefore !== m.totalAfter };
+      });
+      if (r === null) continue;
+      out.households++;
+      out.casts += r.casts;
+      if (r.totalChanged) await afterMoneyChanged(hid, 'total');
+    } catch (e) {
+      failed++;
+      console.error(`[recital-remind] 見送りにできませんでした event=${eventKey} household=${hid}`, errText(e));
+    }
+  }
+  if (failed > 0) throw new Error('recital_passed:failed');
+  return out;
 }
 
 export type RemindLogRow = { date: string; kind: string; sent: number; cancelled: number; failed: number };

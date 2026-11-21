@@ -5,7 +5,7 @@
 // 送らない世帯の決まり（設計書 2844〜2851行・K154・K220・K153）、取り込みが古い朝（K155・K156）、「イ」（設計書 2809〜2814行）。
 // 全部の世帯にかかる2つ（①の失敗・取り込みが古い朝）は呼ぶ側（Task 17）が見る。
 import { isIsoDate, shiftDays, todayJst } from './dateJst';
-import { bankToldWaitDue, jstToMs, payOpenDay, type HouseholdView, type RecitalSettings } from './recital';
+import { bankToldWaitDue, deadlineMs, jstToMs, payOpenDay, type HouseholdView, type RecitalSettings } from './recital';
 import type { ReviewRowView } from './recitalBankDb';
 
 export type RemindKind = 'pay_guide' | 'pay_request' | 'pay_remind' | 'maybe_notice';
@@ -116,6 +116,34 @@ export function remindSkipReason(h: HouseholdRemindFacts, x: { kind: RemindKind;
   if (h.bankToldAt !== null && !bankToldWaitDue(h.bankToldAt, x.now.getTime(), x.s.bank_rest_from, x.s.bank_rest_to)) return 'told';
   if (h.reviewHit) return 'review';
   if (h.unconfirmedToday) return 'unconfirmed_today';
+  return null;
+}
+
+/**
+ * 延長の世帯か（Task 19）：extend_until が入っていて、その締めが change_close_at の締めより後。
+ * 迷っている作品の知らせを送らない（文の「1月31日（日）までに」が合わないため。事前点検の裁定）・見送りを延長の日時の次の朝にする。
+ */
+export function isExtendedHousehold(extendUntil: string | null, s: Pick<RecitalSettings, 'change_close_at'>): boolean {
+  if (extendUntil === null || extendUntil.trim() === '') return false;
+  return deadlineMs(extendUntil.trim()) > deadlineMs(s.change_close_at);
+}
+
+/**
+ * 迷っている出演を見送りにする朝か（Task 19・K219）：締め（延長の世帯は延長の日時）の日の次の日から（JST の日でくらべる）。
+ * 初めの値で、延長の無い世帯は 2/1 の朝から。延長が 2/3 23:59 の世帯は 2/4 の朝から。締めの日が読めなければ見送りにしない。
+ */
+export function passedDue(extendUntil: string | null, s: Pick<RecitalSettings, 'change_close_at'>, now: Date): boolean {
+  const close = isExtendedHousehold(extendUntil, s) ? (extendUntil as string).trim() : s.change_close_at;
+  const day = close.slice(0, 10);
+  return isIsoDate(day) && todayJst(now) > day;
+}
+
+/**
+ * 迷っている作品の知らせを、その世帯に出さない理由（merged・none は remindSkipReason が先に見る）。
+ * 迷っている出演がもう無い・延長の世帯 → not_due。積む時と送る直前（remindSkipNow）の両方が使う。
+ */
+export function maybeNoticeSkip(h: { hasMaybe: boolean; extendUntil: string | null }, s: Pick<RecitalSettings, 'change_close_at'>): 'not_due' | null {
+  if (!h.hasMaybe || isExtendedHousehold(h.extendUntil, s)) return 'not_due';
   return null;
 }
 

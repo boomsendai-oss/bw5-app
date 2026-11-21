@@ -249,3 +249,41 @@ describe('sendEmailNoBcc', () => {
     await expect(sendEmailNoBcc({ to: 'a@example.com', subject: 's', text: 't' })).rejects.toThrow('mail_not_configured');
   });
 });
+
+// ---------- 段階2 Task 19：迷っている作品の知らせ（設計書 4336〜4358行） ----------
+describe('maybe_notice', () => {
+  it('maybe_notice の文：件名に整理番号・迷っている作品の行（設計書 4336〜4358行の全文）', () => {
+    const r = buildRecitalMail('maybe_notice', {
+      ...D,
+      contactName: 'ヤマダ ハナコ',
+      people: [{ name: 'ヤマダ タロウ', inWorks: ['作品A（W01）'], maybeWorks: ['作品B（W02）'] }],
+      hasMaybe: true,
+      maybeList: ['ヤマダ タロウ：作品B（W02）', 'ヤマダ ジロウ：作品C（W03）、作品D（W04）'],
+      passedOnLabel: '2月1日（月）',
+    });
+    expect(r.subject).toBe('【BOOM】BW6 迷っている作品があります（整理番号 4827）');
+    expect(r.text).toBe([
+      'ヤマダ ハナコ様',
+      '',
+      'こんにちは、BOOMダンススクールです。',
+      'BW6 のお申し込みに、「まだ迷っている」作品があります。',
+      '出るかどうか、1月31日（日）までに、マイページで決めてください。',
+      'お支払いは、決まってからで大丈夫です。',
+      '',
+      '■ 整理番号　4827',
+      '■ 迷っている作品',
+      '　ヤマダ タロウ：作品B（W02）',
+      '　ヤマダ ジロウ：作品C（W03）、作品D（W04）',
+      '■ マイページ',
+      `　${D.myUrl}`,
+      '',
+      '決めないまま 2月1日（月）になると、その作品には出ない扱いになります。',
+      '',
+      'こまったときは、公式LINEでお知らせください。',
+      'BOOMダンススクール',
+      '',
+      'このメールに心当たりがないときは、そのままにしてください。',
+      '',
+    ].join('\n'));
+  });
+});
