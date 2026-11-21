@@ -115,11 +115,16 @@
 
 ## 出す手順（本番の DB とコードを出す順）
 
-1. Task 1 のコミットのあと、表を読むコードを push する前に：`node --env-file=.env.production.local scripts/migrate.mjs --dry-run` → 出るのが `20261216_recital_stage2.sql` の1本だけと見る（ほかが出たら止まって知らせる）→ `--dry-run` を外して流す → 表ができたことを読むだけで確かめる。流すのは 12/16（水）の朝。
-2. Task 13 の種 `20261217_recital_stage2_seed_test.sql`（試しの発表会 `bw6-test` の頼みごと13個）と、本番の頼みごと `20261218_recital_asks_bw6.sql`（`bw6` の13個）は、同じ形（`--dry-run` → 外す）で流す。本番の頼みごとの期限は、TARO の T11 の返事（「作る前に止まって聞く物」3）の後。返事が無ければ設計書の案の日で流す。
-3. コードは main に push → Vercel が自動で出す。出たあと、本番で `/bw6`・`/bw6/my`（試しの世帯）・`/staff/bw6` が開くことを見る。
-4. `JOBS` を変えたタスク（4・5・18）は、アプリが出たあとに `cd workers/boom-cron && wrangler deploy --dry-run` → `wrangler deploy`。動作確認の画面（GET /）に足した行が出ることを見る。wrangler のログインが切れていたら止まって知らせる。
-5. おかしい時：コードは Vercel の画面で前の版へ戻す → 表にはさわらない → 入った申込と入金は消さない。催促がおかしい時は、設定の画面の「催促を止める」（Task 17 の `remind_paused`）を押す。
+段階2の台帳SQLは4本（`20261216_recital_stage2.sql`・`20261217_recital_stage2_seed_test.sql`・`20261218_recital_asks_bw6.sql`・`20261220_recital_outputs_seed.sql`）。`migrate.mjs` は未適用を全部、名前の順に流すので、4本は同じ回にまとめて入る（1本ずつは流せない）。最後の見直し I-6 で、今の形に書き直した。
+
+1. 流す前に `20261218_recital_asks_bw6.sql`（本番 `bw6` の頼みごと13個）の期限を決める。TARO の T11 の返事（「作る前に止まって聞く物」3）が来ていれば、流す前にこのファイルの日を返事のとおりに直してコミットする。返事が無ければ、設計書の案の日のまま流す。流したあとに日が変わった時は、頼みごとの期限を直す画面が無いので、止まって知らせる（直し方は controller が決める）。`20261220_recital_outputs_seed.sql`（作る物と期限の一覧の種。`bw6`・`bw6-test` に57件ずつ。段階1で出し済みの物は confirmed）はそのまま流す。
+2. 12/16（水）の朝、コードを push する前に：`node --env-file=.env.production.local scripts/migrate.mjs --dry-run` → 未適用に出るのが上の4本だけと見る（ほかが出たら止まって知らせる）→ `--dry-run` を外して流す → 読むだけで確かめる：段階2の表ができた・`recital_asks` が `bw6` と `bw6-test` に13行ずつ・`recital_outputs` が57行ずつ。
+3. コードは main に push → Vercel が自動で出す。出たあと、本番で `/bw6`・`/bw6/my`（試しの世帯）・`/staff/bw6`・`/staff/bw6/outputs` が開くことを見る。
+4. アプリが出たら、すぐに `cd workers/boom-cron && wrangler deploy --dry-run` → `wrangler deploy`（`JOBS` を変えたタスク 4・5・18 の分をまとめて）。動作確認の画面（GET /）に足した行（`recital-morning-retry1`・`recital-flush`・`recital-weekly` など）が出ることを見る。wrangler のログインが切れていたら止まって知らせる。8:30 を過ぎてから出した日は、今日の見回りの行が無いのでスタッフのホームに7番「今朝の見回りが失敗しました」が出る。次の15分おきの追い打ち（`?retry=1`。夜8時まで）が見回りを回すので、そのあと7番が消えたことを見る（最後の見直し M-1）。
+5. 設定の画面で `staff_mail_to`（週のまとめ・見回りが失敗した知らせの宛先。カンマで分ける）を入れる。空のあいだ、スタッフ宛のメールは TARO への知らせ（notifyTaro）だけに出る。アドレスは計画・コード・台帳SQLに書かない。
+6. Stripe の受け口（本番と試し）が `charge.dispute.*` と `charge.refunded` を受ける設定かを確かめ、無ければ足す。Stripe の設定を変えるので、TARO の OK を取ってから（12/8 の確認でまとめて聞く）。
+7. イントラに URL を渡す前に、スタッフの画面で頼みごと1（期限 12/7）の「すんだ」を付けておく（もう済んだ頼みごとが、イントラの画面と月曜のメールに「まだ」で出ないように）。
+8. おかしい時：コードは Vercel の画面で前の版へ戻す → 表にはさわらない → 入った申込と入金は消さない。催促がおかしい時は、設定の画面の「催促を止める」（Task 17 の `remind_paused`）を押す。
 
 ---
 
@@ -1467,7 +1472,7 @@ it('種の行の数（bw6-test）が57・種の台帳SQLの INSERT が全部 rea
 ```
 
 - [ ] **Step 2: 落ちることを確かめる → 純と DB を作る → 通ることを確かめる**
-- [ ] **Step 3: 種の台帳SQLを書く**（設計書 6-2 を1行ずつ写す。`created_at` は固定の文字。全部の行に `ready_rule` を書く）。本番に流すのは出す手順1と同じ形で。
+- [ ] **Step 3: 種の台帳SQLを書く**（設計書 6-2 を1行ずつ写す。`created_at` は固定の文字。全部の行に `ready_rule` を書く）。本番に流すのは出す手順2（4本まとめて）で。
 - [ ] **Step 4: 画面を作り、画面で見る（M5）→ コミット**（`feat(bw6): 作る物と期限の一覧（資料34）`）
 
 ---
