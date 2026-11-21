@@ -171,3 +171,30 @@ describe('listRemindLog（お金の画面の「催促の記録」）', () => {
     expect(await listRemindLog(ek)).toEqual([{ date: '2027-01-15', kind: 'pay_guide', sent: 1, cancelled: 1, failed: 1 }]);
   });
 });
+
+describe('催促を止める（remind_paused）は送る直前にも効く（直しの1回目）', () => {
+  const setPaused = (ek: string, v: '0' | '1') =>
+    core.execute("INSERT INTO recital_settings (event_key, key, value, created_at) VALUES (?, 'remind_paused', ?, 'x') ON CONFLICT(event_key, key) DO UPDATE SET value = excluded.value", [ek, v]);
+
+  it('積んだあとに止める → その朝の待ちは出ず cancelled（paused）・催促系でない待ちは出る・再開後の次の回からは出る', async () => {
+    const ek = await newEvent();
+    const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    expect((await queueRemindMails(ek, JAN15, ALL)).queued).toBe(1);
+    const { sendRecitalMail } = await import('../recitalMail');
+    await sendRecitalMail({ kind: 'resend_url', householdId: h, forceWait: true }, JAN15);   // 催促系でない待ち
+    await setPaused(ek, '1');
+    expect(await remindSkipNow(h, 'bank_unconfirmed', JAN15)).toBe('paused');
+    expect(await remindSkipNow(h, 'maybe_notice', JAN15)).toBe('paused');
+    expect(await remindSkipNow(h, 'receipt', JAN15)).toBeNull();
+    expect(await flushWaitingMails(ek, JAN15, 20)).toEqual({ sent: 1, failed: 0 });
+    expect(sendEmailNoBcc.mock.calls.map((c) => c[0].subject)).toEqual(['【BOOM】BW6 マイページのご案内']);
+    expect((await logs(ek)).find((l) => l.mail_kind === 'pay_guide')).toMatchObject({ status: 'cancelled', error: 'paused' });
+
+    await setPaused(ek, '0');
+    sendEmailNoBcc.mockClear();
+    const feb5 = at('2027-02-05 08:00');   // 次の回（催促の回1）
+    expect((await queueRemindMails(ek, feb5, ALL)).queued).toBe(1);
+    expect(await flushWaitingMails(ek, feb5, 20)).toEqual({ sent: 1, failed: 0 });
+    expect(sendEmailNoBcc.mock.calls[0][0].subject).toBe('【BOOM】BW6 出演料のお支払いについて（整理番号 ' + (await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [h])).ref_code + '）');
+  });
+});

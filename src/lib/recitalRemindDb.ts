@@ -199,15 +199,17 @@ export async function queueRemindMails(
  * 送る直前の見直し（deliver が呼ぶ）。送らないなら理由の言葉、送ってよいなら null。
  * - pay_guide・pay_request・pay_remind・maybe_notice：その時の材料で remindSkipReason（積んだあとに入金が当たった・待つが付いた など）。
  * - bank_unconfirmed：まとめた・出演なしは merged・none、印が消えた・印のあとに入金が入った・残り0 は not_due。
- * ほかの種類は null（見直さない）。世帯が無ければ null（deliver がふつうに失敗にする）。
+ * - どの種類も、設定の「催促を止める」（remind_paused）が入っていれば paused（積んだあとに止めた朝の待ちを出さない。直しの1回目の裁定）。
+ * ほかの種類は null（見直さない。スタッフ宛・控えなどは止めない）。世帯が無ければ null（deliver がふつうに失敗にする）。
  */
-export async function remindSkipNow(householdId: number, kind: MailKind, now: Date): Promise<SkipReason | 'not_due' | null> {
+export async function remindSkipNow(householdId: number, kind: MailKind, now: Date): Promise<SkipReason | 'not_due' | 'paused' | null> {
   if (!REMIND_RECHECK_KINDS.includes(kind)) return null;
   const ev = await getAll('SELECT event_key FROM recital_households WHERE id = ?', [householdId]);
   if (ev.length === 0) return null;
   const f = await loadFactsCore(String(ev[0].event_key), now, householdId);
   const h = f.households[0];
   if (!h) return null;
+  if (f.s.remind_paused) return 'paused';
   if (kind === 'bank_unconfirmed') {
     if (h.status !== 'active') return 'merged';
     if (h.view === 'none') return 'none';
