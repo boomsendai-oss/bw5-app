@@ -268,14 +268,25 @@ export async function createRefundTx(
   return refundId;
 }
 
-/** 返す前の返す分を取り消す（K187）。理由必須・todo の行だけ。書き込みのあと afterMoneyChanged(id, 'payment')。 */
-export async function cancelRefund(refundId: number, reason: string, staffName: string): Promise<void> {
+/**
+ * 返す前の返す分を取り消す（K187）。理由必須・todo の行だけ。書き込みのあと afterMoneyChanged(id, 'payment')。
+ * guardTx を渡すと、同じ書き込みの中で行を読んだあと・取り消す前に呼ぶ（投げれば何も変えずに巻き戻す。段階2 Task 21 の
+ * 「入れ替えにする」が、まだ返事待ちかを同じ書き込みで確かめるため）。
+ */
+export async function cancelRefund(
+  refundId: number,
+  reason: string,
+  staffName: string,
+  opts?: { guardTx?: (tx: Transaction, row: { householdId: number; waitingReply: number }) => Promise<void> },
+): Promise<void> {
   if (!Number.isInteger(refundId) || isBlank(reason) || isBlank(staffName)) fail('bad_input');
   const householdId = await withWriteTx(async (tx) => {
-    const cur = await tx.execute({ sql: 'SELECT event_key, household_id, amount, reason_no, status FROM recital_refunds WHERE id = ?', args: [refundId] });
+    const cur = await tx.execute({ sql: 'SELECT event_key, household_id, amount, reason_no, status, waiting_reply FROM recital_refunds WHERE id = ?', args: [refundId] });
     const row = cur.rows[0];
-    if (!row || String(row.status) !== 'todo') fail('bad_input');
+    if (!row) fail('bad_input');
     const hid = Number(row.household_id);
+    if (opts?.guardTx) await opts.guardTx(tx, { householdId: hid, waitingReply: Number(row.waiting_reply ?? 0) });
+    if (String(row.status) !== 'todo') fail('bad_input');
     await tx.execute({ sql: "UPDATE recital_refunds SET status = 'cancelled' WHERE id = ? AND status = 'todo'", args: [refundId] });
     await logChangeTx(tx, {
       eventKey: String(row.event_key), householdId: hid, action: 'refund_cancelled', actor: staffName, reason,

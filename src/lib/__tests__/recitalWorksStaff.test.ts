@@ -251,6 +251,22 @@ describe('resolveWaitingRefund（返事待ちの返す分）', () => {
     await expect(ops.resolveWaitingRefund(a.refundId, 'refund', RECITAL_STAFF_NAMES[0])).rejects.toThrow('recital_ops:not_waiting');
     await expect(ops.resolveWaitingRefund(a.refundId, 'swap', RECITAL_STAFF_NAMES[0])).rejects.toThrow('recital_ops:not_waiting');
   });
+  it('返金にしたあとに入れ替えを押しても取り消されない（書き込みの中で返事待ちを読み直す）', async () => {
+    const a = await waitingRefund('t-works-r4');
+    await ops.resolveWaitingRefund(a.refundId, 'refund', RECITAL_STAFF_NAMES[0]);
+    await expect(ops.resolveWaitingRefund(a.refundId, 'swap', RECITAL_STAFF_NAMES[0])).rejects.toThrow('recital_ops:not_waiting');
+    expect(await core.getOne('SELECT status, waiting_reply FROM recital_refunds WHERE id = ?', [a.refundId])).toMatchObject({ status: 'todo', waiting_reply: 0 });
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'refund_cancelled'", [a.householdId])).toHaveLength(0);
+  });
+  it('「返金にする」の記録 refund_chosen（after は { refundId } だけ・押した人が actor）', async () => {
+    const a = await waitingRefund('t-works-r5');
+    await ops.resolveWaitingRefund(a.refundId, 'refund', RECITAL_STAFF_NAMES[0]);
+    const logs = await core.getAll("SELECT * FROM recital_changes WHERE household_id = ? AND action = 'refund_chosen'", [a.householdId]);
+    expect(logs).toHaveLength(1);
+    expect(JSON.parse(String(logs[0].after_json))).toEqual({ refundId: a.refundId });
+    expect(logs[0].before_json).toBeNull();
+    expect(logs[0].actor).toBe(RECITAL_STAFF_NAMES[0]);
+  });
 });
 
 /** 前の listWorkCounts（世帯ごとに readMoneyViewTx で残りを読む）と同じ決め方で作った、比べるための値 */

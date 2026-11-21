@@ -262,27 +262,30 @@ export const REASON_SWAP_CHOSEN = '入れ替えを選んだ';
  * 家庭の返事を待っている返す分（スクールの都合の4番・R-107）に、家庭の返事を入れる（段階2 Task 21）。
  * swap（入れ替え）＝返す分を取り消す（段階1の cancelRefund・理由「入れ替えを選んだ」。取り消した分は「お支払いずみの分」として残り、
  * 家庭が選んだ作品はスタッフが「代わりに直す」で足す）。refund（返金）＝waiting_reply を 0 にするだけ（返したら「返金を記録」）。
- * todo で waiting_reply=1 の返す分だけ（ちがえば not_waiting）。まとめた世帯は not_active。メールは送らない。
+ * todo で waiting_reply=1 の返す分だけ（ちがえば not_waiting。確かめは書き込みの中）。まとめた世帯は not_active。メールは送らない。
+ * 返金を選んだ記録は refund_chosen（after は { refundId } だけ）。
  */
 export async function resolveWaitingRefund(refundId: number, choice: 'swap' | 'refund', staffName: string): Promise<void> {
   if (!isId(refundId) || (choice !== 'swap' && choice !== 'refund') || !isStaff(staffName)) fail('bad_input');
-  const check = async (tx: Transaction) => {
-    const [rf] = await rowsOf(tx, 'SELECT household_id, status, waiting_reply FROM recital_refunds WHERE id = ?', [refundId]);
-    if (!rf) fail('bad_input');
-    await activeHouseholdTx(tx, Number(rf.household_id));
-    if (String(rf.status) !== 'todo' || Number(rf.waiting_reply) !== 1) fail('not_waiting');
-  };
   if (choice === 'refund') {
     await withWriteTx(async (tx) => {
-      await check(tx);
+      const [rf] = await rowsOf(tx, 'SELECT household_id, status, waiting_reply FROM recital_refunds WHERE id = ?', [refundId]);
+      if (!rf) fail('bad_input');
+      const h = await activeHouseholdTx(tx, Number(rf.household_id));
+      if (String(rf.status) !== 'todo' || Number(rf.waiting_reply) !== 1) fail('not_waiting');
       const up = await tx.execute({ sql: "UPDATE recital_refunds SET waiting_reply = 0 WHERE id = ? AND status = 'todo' AND waiting_reply = 1", args: [refundId] });
       if (up.rowsAffected !== 1) fail('not_waiting');
+      await logChangeTx(tx, { eventKey: h.eventKey, householdId: Number(rf.household_id), action: 'refund_chosen', actor: staffName, after: { refundId } });
     });
     return;
   }
-  // 入れ替え：確かめてから段階1の取り消し（cancelRefund は自分の書き込みで todo を確かめ、記録 refund_cancelled と afterMoneyChanged をする）
-  await withWriteTx(check);
-  await cancelRefund(refundId, REASON_SWAP_CHOSEN, staffName);
+  // 入れ替え：段階1の取り消し（記録 refund_cancelled・afterMoneyChanged は中）。同じ書き込みの中で、まだ返事待ちかを読み直してから取り消す
+  await cancelRefund(refundId, REASON_SWAP_CHOSEN, staffName, {
+    guardTx: async (tx, row) => {
+      await activeHouseholdTx(tx, row.householdId);
+      if (row.waitingReply !== 1) fail('not_waiting');
+    },
+  });
 }
 
 /** 返す分を作る（しくみの6番・K217）。お支払いずみの分まで（こえると recital_money:over_overpaid）。メールは送らない */
