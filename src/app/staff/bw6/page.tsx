@@ -88,6 +88,12 @@ export default async function StaffBw6Page({ searchParams }: { searchParams: Pro
             この発表会（{ev}）は、まだ作られていません。
           </p>
         )}
+        {banners.remindPaused && (
+          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">
+            催促を止めています。
+            <Link href={settingsHref} className="ml-1 underline">設定の画面へ</Link>
+          </p>
+        )}
         {isLive && banners.suspended && (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
             まだ止めたままです（受付は開いていません）。

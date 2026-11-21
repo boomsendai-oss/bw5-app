@@ -17,6 +17,7 @@ import {
   saveRecitalSetting,
   searchMembers,
   setPayOk,
+  setRemindPaused,
   setSuspended,
 } from '@/lib/recitalDb';
 import type { FeeRule } from '@/lib/recitalFee';
@@ -80,6 +81,20 @@ export async function suspendEntryAction(ev: string, staffName: string): Promise
   await requireRecitalStaff();
   if (!isStaffName(staffName)) return { ok: false, error: NAME_ERROR };
   await setSuspended(pickStaffEventKey(ev), true, staffName);
+  done();
+  return { ok: true };
+}
+
+/** 催促を止める／止めるのをやめる（remind_paused。段階2 Task 17）。2段階ボタン＋名前（RemindPauseBox.tsx） */
+export async function setRemindPausedAction(ev: string, on: boolean, staffName: string): Promise<Result> {
+  await requireRecitalStaff();
+  if (!isStaffName(staffName)) return { ok: false, error: NAME_ERROR };
+  if (typeof on !== 'boolean') return { ok: false, error: '入力を確かめてください' };
+  try {
+    await setRemindPaused(pickStaffEventKey(ev), on, staffName);
+  } catch {
+    return { ok: false, error: '保存できませんでした' };
+  }
   done();
   return { ok: true };
 }

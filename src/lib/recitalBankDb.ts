@@ -9,7 +9,7 @@
 import type { Transaction } from '@libsql/client';
 import { batch, getAll, getOne, withWriteTx } from '@/lib/db';
 import { nowUtcIso, shiftDays, todayJst } from '@/lib/dateJst';
-import { FIRST5_LIMIT, bankToldWaitDue, householdView, jstToMs, moneySummary, type MoneySummary, type RecitalSettings } from '@/lib/recital';
+import { FIRST5_LIMIT, bankToldWaitDue, householdView, jstToMs, moneySummary, payOpenDay, type MoneySummary, type RecitalSettings } from '@/lib/recital';
 import { checkBatch, flagRows, normalizeBatch, type BankBatchIn, type LedgerRowLite, type NormRow } from '@/lib/recitalBankBatch';
 import { candidatesFor, decideRow, surnameMatches, type Candidate, type MatchHousehold, type MatchRow, type ReviewKind } from '@/lib/recitalBankMatch';
 import { getRecitalEvent, getRecitalSettings, logChangeTx, readMoneyByHousehold, type HouseholdRow } from '@/lib/recitalDb';
@@ -32,8 +32,9 @@ export type IngestResult = {
   join_mismatch?: { date: string; amount: number }[];
 };
 
-/** 1つの束で、その場で送るメールの数（Gmail は1通1〜3秒・関数は60秒まで。残りは「待ち」で朝8時か「待ちのメールを、今出す」） */
-const MAIL_NOW_MAX = 10;
+/** 1つの束で、その場で送るメールの数（Gmail は1通1〜3秒・関数は60秒まで。残りは「待ち」で朝8時か「待ちのメールを、今出す」）。
+ *  束の入口が止めた回を出す時も、この数から、その束でその場で送った数を引いた分だけ出す（段階2 Task 17） */
+export const MAIL_NOW_MAX = 10;
 const MEMO_REPLACED = '入れかえ';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- DB の行は動的キー */
@@ -80,9 +81,8 @@ export async function bankStartDate(eventKey: string, s: RecitalSettings): Promi
     [eventKey],
   );
   if (r?.d) return String(r.d);
-  const open = s.pay_open_at.slice(0, 10);
-  const ok = s.pay_ok_at ? s.pay_ok_at.slice(0, 10) : '';
-  return shiftDays(ok > open ? ok : open, -1);
+  // 「払う」を開けた日の数え方は recital.ts の payOpenDay（正本。isStaleMorning の窓と同じ）
+  return shiftDays(payOpenDay(s) ?? s.pay_open_at.slice(0, 10), -1);
 }
 
 /** はじめの5件の数：bank_auto のプラスの入金の台帳の行の数（取り消しても減らさない。④C-12） */

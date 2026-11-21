@@ -11,6 +11,7 @@ import { feeCheck } from '@/lib/recitalFee';
 import FeePresetsPanel from './FeePresetsPanel';
 import FeeRulesTable from './FeeRulesTable';
 import GateButtons from './GateButtons';
+import RemindPauseBox from './RemindPauseBox';
 import SettingsForm from './SettingsForm';
 import TestToolsPanel, { PreviewUrlCopy } from './TestToolsPanel';
 
@@ -113,6 +114,7 @@ export default async function StaffBw6SettingsPage({ searchParams }: { searchPar
 
         {/* 2. 受付と支払いの鍵 */}
         <GateButtons ev={ev} suspended={settings.suspended} payOkAt={settings.pay_ok_at} bankEmpty={settings.bank_text.trim() === ''} />
+        <RemindPauseBox key={settings.remind_paused ? 'paused' : 'on'} ev={ev} paused={settings.remind_paused} />
 
         {/* 3. 料金の規則と検算 */}
         <FeeRulesTable

@@ -8,6 +8,7 @@ import StaffPageHeader from '@/components/StaffPageHeader';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, householdViewLabel, pickStaffEventKey } from '@/lib/recital';
 import { listMailTrouble, listManualMoneyRows, listMoneyRows, readMoneyBand, type ManualMoneyKind } from '@/lib/recitalMoneyView';
+import { listRemindLog } from '@/lib/recitalRemindDb';
 import MailTroublePanel from './MailTroublePanel';
 
 export const dynamic = 'force-dynamic';
@@ -58,11 +59,12 @@ export default async function StaffBw6MoneyPage({ searchParams }: { searchParams
   const now = new Date();
   const since = allManual ? null : new Date(now.getTime() - MANUAL_DAYS * 86_400_000).toISOString();
 
-  const [band, rows, manual, trouble] = await Promise.all([
+  const [band, rows, manual, trouble, remindLog] = await Promise.all([
     readMoneyBand(ev, now),
     listMoneyRows(ev),
     listManualMoneyRows(ev, since),
     listMailTrouble(ev, now),
+    listRemindLog(ev),
   ]);
   const withEv = (href: string) => `${href}${href.includes('?') ? '&' : '?'}ev=${encodeURIComponent(ev)}`;
   const paidTotal = band.paidCard + band.paidBank + band.paidManual;
@@ -176,7 +178,22 @@ export default async function StaffBw6MoneyPage({ searchParams }: { searchParams
 
         <section className="rounded-xl border border-sand-200 bg-white p-4 text-navy-700">
           <h2 className="text-base font-bold text-navy-800">催促の記録</h2>
-          <p className="mt-2 text-sm text-sand-700">催促のメールが始まると、ここに日ごとの送った数が出ます。</p>
+          {remindLog.length === 0 ? (
+            <p className="mt-2 text-sm text-sand-700">催促のメールが始まると、ここに日ごとの送った数が出ます。</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-sand-100 text-sm">
+              {remindLog.map((r) => (
+                <li key={`${r.date}-${r.kind}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+                  <span className="font-bold">{Number(r.date.slice(5, 7))}/{Number(r.date.slice(8, 10))}</span>
+                  <span>{MAIL_KIND_LABEL[r.kind] ?? r.kind}</span>
+                  <span>送った {r.sent}</span>
+                  <span className="text-sand-800">取りやめ {r.cancelled}</span>
+                  <span className={r.failed > 0 ? 'font-bold text-red-700' : 'text-sand-800'}>失敗 {r.failed}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-sand-700">取りやめ＝送る直前に、入金が当たった・待つが付いた などで送らなかった分。失敗は下の欄から送り直せます。</p>
         </section>
 
         <section className="rounded-xl border border-sand-200 bg-white p-4 text-navy-700">

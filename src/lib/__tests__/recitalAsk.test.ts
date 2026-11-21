@@ -2,7 +2,7 @@
 // 振込先は作り物。文に金額と名前を書かないことも確かめる。
 import { describe, it, expect } from 'vitest';
 import { jstToMs, parseRecitalSettings, payGate, type RecitalSettings } from '../recital';
-import { buildAskMessage, nowJstOf, shouldAskTaro } from '../recitalAsk';
+import { buildAskMessage, buildStaleNotice, nowJstOf, shouldAskTaro } from '../recitalAsk';
 
 const s = parseRecitalSettings([
   { key: 'pay_open_at', value: '2026-12-15 12:00' }, { key: 'pay_ok_at', value: '2026-12-14 10:00' },
@@ -61,5 +61,26 @@ describe('nowJstOf', () => {
   it('UTC の時刻を JST の YYYY-MM-DD HH:MM に（日をまたぐ）', () => {
     expect(nowJstOf(new Date('2026-12-20T10:00:00Z'))).toBe('2026-12-20 19:00');
     expect(nowJstOf(new Date('2027-01-03T23:00:00Z'))).toBe('2027-01-04 08:00');
+  });
+});
+
+describe('buildStaleNotice（段階2 Task 17・設計書 3973〜3985行）', () => {
+  const URL = 'https://app.example.invalid/staff/bw6';
+  it('催促の日の朝：全文（「送ると、催促が出ます。」と夜8時の行が入る）', () => {
+    expect(buildStaleNotice({ remindDay: true, startDate: '2027-01-14', lastShotOn: '2027-01-13', url: URL })).toEqual({
+      subject: 'きのうの分のスクショが、まだです',
+      body: [
+        'きのうの分のスクショが、まだです。送ると、催促が出ます。',
+        '開始日は 1月14日。前に撮ったのは 1月13日。',
+        '今日の夜8時までに入れば、今日のうちに出ます。',
+        URL,
+      ].join('\n'),
+    });
+  });
+  it('催促の無い朝：はじめの1行だけ・夜8時の行なし・前に撮った日が無ければ書かない・金額と名前は無い', () => {
+    expect(buildStaleNotice({ remindDay: false, startDate: '2027-01-14', url: URL })).toEqual({
+      subject: 'きのうの分のスクショが、まだです',
+      body: ['きのうの分のスクショが、まだです。', '開始日は 1月14日。', URL].join('\n'),
+    });
   });
 });

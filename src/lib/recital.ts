@@ -434,6 +434,20 @@ export function canFamilyEdit(s: RecitalSettings, nowMs: number, extendUntil?: s
   return !!extendUntil && nowMs <= deadlineMs(extendUntil);
 }
 
+/**
+ * 「払う」を開けた日（JST の 'YYYY-MM-DD'）の数え方の正本：時刻の鍵 pay_open_at の日とボタン pay_ok_at の日の遅い方
+ * （payGate と同じく両方そろって開く）。pay_ok_at が空ならその日は数えず pay_open_at の日。日の形がちがえば null。
+ * 声かけの開始日（recitalBankDb の bankStartDate）と取り込みが古い朝の窓（recitalRemind の isStaleMorning）が呼ぶ。
+ */
+export function payOpenDay(s: Pick<RecitalSettings, 'pay_open_at' | 'pay_ok_at'>): string | null {
+  const open = s.pay_open_at.slice(0, 10);
+  if (!isIsoDate(open)) return null;
+  if (s.pay_ok_at === null) return open;
+  const ok = s.pay_ok_at.slice(0, 10);
+  if (!isIsoDate(ok)) return null;
+  return ok > open ? ok : open;
+}
+
 /** 支払いの鍵2つ（K224）：時刻の鍵 pay_open_at と、スタッフのボタンの鍵 pay_ok_at。 */
 export function payGate(s: RecitalSettings, nowMs: number): PayGate {
   const open = jstToMs(s.pay_open_at);

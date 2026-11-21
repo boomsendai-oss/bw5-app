@@ -5,6 +5,7 @@
 import { batch, execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import type { Transaction } from '@libsql/client';
 import { nowUtcIso, todayJst } from '@/lib/dateJst';
+import { remindToday } from '@/lib/recitalRemind';
 import {
   RECITAL_SETTING_DEFAULTS,
   RECITAL_SETTING_KEYS_LOCKED,
@@ -203,6 +204,20 @@ export async function setSuspended(
     await logChangeTx(tx, { eventKey, action: on ? 'entry_suspended' : 'entry_opened', actor: staffName, after: { suspended: value } });
   });
   return { ok: true };
+}
+
+/**
+ * 催促を止める／止めるのをやめる（remind_paused。段階2 Task 17。設計書に無いスタッフの緊急の止め＝計画の「迷って仮に決めた所」8）。
+ * 止めている間、毎朝の見回りはイと②を積まない。切りかえはこの関数だけ（設定の欄からは直せない＝checkSettingValue が拒む）。
+ * 記録は remind_paused／remind_resumed（受付を止める entry_suspended と同じ形）。
+ */
+export async function setRemindPaused(eventKey: string, on: boolean, staffName: string): Promise<void> {
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_setting:staff_name');
+  const value = on ? '1' : '0';
+  await withWriteTx(async (tx) => {
+    await tx.execute({ sql: UPSERT_SETTING_SQL, args: upsertSettingArgs(eventKey, 'remind_paused', value, staffName) });
+    await logChangeTx(tx, { eventKey, action: on ? 'remind_paused' : 'remind_resumed', actor: staffName, after: { remind_paused: value } });
+  });
 }
 
 /** 料金の規則（sort_order, id の順）。規則を読むのは全部ここ。 */
@@ -884,6 +899,14 @@ export async function listAttention(eventKey: string, now?: Date): Promise<Atten
     // 設定とお金は、この関数でもう読んだ物を渡す（同じ表を2回読まない）
     for (const h of await listToldWaiting(eventKey, new Date(nowMs), { settings, money })) {
       out.push({ no: 4, label: `『振り込みました』のまま3日：${h.ref_code}`, href: BANK_HREF, householdId: Number(h.id) });
+    }
+    // 催促の朝に、7番（見てほしい入金に残っている）で止めた世帯の数（設計書 2853行・K211。今日が②の日で、見回りの行の rejected > 0 のときだけ）。
+    // recitalPatrolDb はこのファイルを読むので、関数の中で読む
+    const nowDate = new Date(nowMs);
+    if (remindToday(settings, todayJst(nowDate)).some((p) => p.kind === 'pay_guide' || p.kind === 'pay_request' || p.kind === 'pay_remind')) {
+      const { readTodayPatrol } = await import('./recitalPatrolDb');
+      const p = await readTodayPatrol(eventKey, nowDate);
+      if (p && p.rejected > 0) out.push({ no: 4, label: `入金が残っているため、催促を止めた世帯：${p.rejected}`, href: BANK_HREF });
     }
   }
 

@@ -58,6 +58,7 @@ describe('isStaleMorning', () => {
     expect(st(utc('2027-01-14 17:01'), '2027-01-15 08:00')).toEqual({ stale: false, inWindow: true, notify: false });
     expect(st(utc('2027-01-14 16:59'), '2027-01-15 08:00')).toEqual({ stale: true, inWindow: true, notify: true });
     expect(st(null, '2027-01-15 08:00')).toEqual({ stale: true, inWindow: true, notify: true });
+    expect(st(utc('2027-01-14 17:00'), '2027-01-15 08:00').stale).toBe(true);   // 前の日ちょうど 17:00 の束は「より後」でないので stale
   });
   it('8:00 より前でも後でも、今日の 8:00 の時点で見る（8:00 より後の束も数える）', () => {
     expect(st(utc('2027-01-14 16:59'), '2027-01-15 07:45').stale).toBe(true);
@@ -123,6 +124,9 @@ describe('remindSkipReason', () => {
     expect(skip({ payDueOverride: '2027-02-20' }, 'pay_remind', '2027-02-10 08:00')).toBe('wait');
     expect(skip({ payDueOverride: '2027-02-20' }, 'pay_remind', '2027-02-20 08:00')).toBe('wait');
     expect(skip({ payDueOverride: '2027-02-20' }, 'pay_remind', '2027-02-21 08:00')).toBeNull();
+    // 日の形でない pay_due_override は「待つ」に数えない（文字のままくらべない）
+    expect(skip({ payDueOverride: 'あとで' }, 'pay_remind', '2027-02-10 08:00')).toBeNull();
+    expect(skip({ payDueOverride: '2027-2-20' }, 'pay_remind', '2027-02-10 08:00')).toBeNull();
     expect(skip({ sysWait: 'refund' }, 'pay_remind', '2027-02-10 08:00')).toBe('wait');
     expect(skip({ sysWait: 'dispute' }, 'pay_remind', '2027-02-10 08:00')).toBe('wait');
   });

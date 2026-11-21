@@ -558,3 +558,62 @@ describe('sendStaffMail（スタッフ宛・週のまとめ／見回りの失敗
     expect(sendEmailNoBcc).not.toHaveBeenCalled();
   });
 });
+
+// ---------- 段階2 Task 17：催促と「まだ確認できていません」の、送る直前の見直しと data ----------
+describe('deliver の直前の見直し（催促・まだ確認できていません）', () => {
+  const JAN15 = at('2027-01-15 08:00');
+  const logsOf = async (ev: string) => (await core.getAll('SELECT * FROM recital_mail_log WHERE event_key = ? ORDER BY id', [ev])).map((r) => ({ ...r }));
+
+  it('deliver の直前に残りが0なら取りやめ（積んだあとに入金が当たった）・理由の言葉だけ残す', async () => {
+    await seedRecitalTestEvent('t-mail-remind1');
+    const hid = await seedHousehold('t-mail-remind1', { total: 26500, cast: 'in' });
+    const r = await mail.sendRecitalMail({ kind: 'pay_guide', householdId: hid, dedupeKey: `pay_guide:${hid}`, forceWait: true }, JAN15);
+    expect(r.status).toBe('waiting');
+    await cardPay(hid, 26500);
+    sendEmailNoBcc.mockClear();
+    expect(await mail.flushWaitingMails('t-mail-remind1', JAN15, 20)).toEqual({ sent: 0, failed: 0 });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    const rows = await logsOf('t-mail-remind1');
+    const row = rows.find((x) => x.dedupe_key === `pay_guide:${hid}`)!;
+    expect(row).toMatchObject({ status: 'cancelled', error: 'zero', sent_at: null });
+  });
+
+  it('bank_unconfirmed：印が消えていれば not_due で取りやめ・印があれば印の日と金額を書いて test_mail_to へ', async () => {
+    await seedRecitalTestEvent('t-mail-remind2');
+    const hid = await seedHousehold('t-mail-remind2', { total: 26500, cast: 'in' });
+    const toldAt = at('2027-01-12 10:00').toISOString();
+    await core.execute(
+      "UPDATE recital_households SET bank_told_at = ?, bank_told_date = '2027-01-11', bank_told_amount = 26500, bank_told_by = 'family' WHERE id = ?",
+      [toldAt, hid],
+    );
+    sendEmailNoBcc.mockClear();
+    const r = await mail.sendRecitalMail({ kind: 'bank_unconfirmed', householdId: hid, dedupeKey: `bank_wait:${hid}:2027-01-12` }, JAN15);
+    expect(r.status).toBe('sent');
+    const c = lastCall();
+    expect(c.to).toBe('test@example.com');
+    expect(c.subject).toBe('【BOOM】BW6 お振込みを、まだ確認できていません');
+    expect(c.text).toContain('1月12日に、「振り込みました」とご連絡をいただきました。\n（お振込みの日 1月11日・金額 26,500円）');
+
+    const hid2 = await seedHousehold('t-mail-remind2', { total: 26500, cast: 'in' });
+    sendEmailNoBcc.mockClear();
+    const r2 = await mail.sendRecitalMail({ kind: 'bank_unconfirmed', householdId: hid2, dedupeKey: `bank_wait:${hid2}:2027-01-12` }, JAN15);
+    expect(r2.status).toBe('cancelled');
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    expect((await logsOf('t-mail-remind2')).find((x) => Number(x.household_id) === hid2)).toMatchObject({ status: 'cancelled', error: 'not_due' });
+  });
+
+  it('pay_remind の回3（期限の日）は「今日」・追加分だけの世帯は文を変える・期限は pay_due_override の日', async () => {
+    await seedRecitalTestEvent('t-mail-remind3');
+    const hid = await seedHousehold('t-mail-remind3', { total: 26500, cast: 'in' });
+    await cardPay(hid, 20500);   // 追加分 6,000円だけ残る（complete_extra）
+    sendEmailNoBcc.mockClear();
+    await mail.sendRecitalMail({ kind: 'pay_remind', householdId: hid, dedupeKey: `pay_remind_3:${hid}` }, at('2027-02-10 08:00'));
+    const t = lastCall().text!;
+    expect(t).toContain('BW6 の追加分（6,000円）のお支払いが、まだ確認できていません。今のお申し込みは、そのままです。\n期限は、今日 2月10日（水）です。');
+    // 待つの日を過ぎた世帯の催促は、その日を期限に書く
+    const hid2 = await seedHousehold('t-mail-remind3', { total: 26500, cast: 'in' });
+    await core.execute("UPDATE recital_households SET pay_due_override = '2027-02-08' WHERE id = ?", [hid2]);
+    await mail.sendRecitalMail({ kind: 'pay_remind', householdId: hid2, dedupeKey: `pay_remind_3:${hid2}` }, at('2027-02-10 08:00'));
+    expect(lastCall().text).toContain('BW6 の出演料のお支払いが、まだ確認できていません。\n期限は 2月8日（月）です。');
+  });
+});

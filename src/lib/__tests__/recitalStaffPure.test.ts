@@ -44,4 +44,8 @@ describe('liveBanners（本番の帯。支払いは2つの鍵が両方そろっ�
     expect(liveBanners(s({ suspended: '1' }), NOW).suspended).toBe(true);
     expect(liveBanners(s({}), NOW).suspended).toBe(false);
   });
+  it('催促を止めている間（remind_paused=1）は帯「催促を止めています」を出す（段階2 Task 17）', () => {
+    expect(liveBanners(s({ remind_paused: '1' }), NOW).remindPaused).toBe(true);
+    expect(liveBanners(s({}), NOW).remindPaused).toBe(false);
+  });
 });

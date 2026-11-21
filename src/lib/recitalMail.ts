@@ -26,7 +26,12 @@ import { RECITAL_MAIL_DAILY_WARN, buildRecitalMail, type MailKind, type MailVia,
 
 export type { MailKind, MailVia } from '@/lib/recitalEmail';
 
-type SendStatus = 'sent' | 'failed' | 'waiting' | 'duplicate';
+type SendStatus = 'sent' | 'failed' | 'waiting' | 'duplicate' | 'cancelled';
+
+/** 送る直前に「送らない世帯」の決まりをもう一度見る種類（段階2 Task 17。正本は recitalRemindDb の REMIND_RECHECK_KINDS と同じ並び） */
+const REMIND_RECHECK: readonly string[] = ['pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed', 'maybe_notice'];
+/** 催促の回（pay_remind_<回>:<世帯>） */
+const REMIND_ROUND_RE = /^pay_remind_([123]):/;
 
 /** 控え（前の控えの時刻から後の変えた記録で、変更の控えの中身を作る） */
 const CONTROL_KINDS: readonly string[] = ['receipt', 'change', 'complete', 'extra_complete'];
@@ -271,8 +276,10 @@ async function buildMailData(
     : undefined;
   const paidTotal = detail.payments.filter((p) => p.method !== 'adjust').reduce((a, p) => a + Number(p.amount), 0);
 
-  const payDueIso = h.pay_due_override && h.pay_due_override.trim() !== '' ? h.pay_due_override : s.pay_due;
-  const changeClose = h.extend_until && deadlineMs(h.extend_until) > deadlineMs(s.change_close_at) ? h.extend_until : s.change_close_at;
+  const overrideDay = (h.pay_due_override ?? '').trim().slice(0, 10);
+  const payDueIso = isIsoDate(overrideDay) ? overrideDay : s.pay_due;
+  // お支払いのお願い（2/1）の「受付は、◯で終わりました」は発表会の締切の日（延長の世帯の日ではない）
+  const changeClose = kind !== 'pay_request' && h.extend_until && deadlineMs(h.extend_until) > deadlineMs(s.change_close_at) ? h.extend_until : s.change_close_at;
   const showDate = event ? dateLabel(event.show_date, { year: true, weekday: true }) : '';
   const venue = event?.venue ? `・${event.venue}` : '';
 
@@ -292,6 +299,34 @@ async function buildMailData(
       nameLine: `${h.ref_code} ${kana}`.trim(),
       restLine: restLineOf(s, now),
     };
+  }
+
+  // 段階2 Task 17：催促の data
+  const remindKind = kind === 'pay_guide' || kind === 'pay_request' || kind === 'pay_remind';
+  const roundMatch = kind === 'pay_remind' && dedupeKey ? REMIND_ROUND_RE.exec(dedupeKey) : null;
+  const remind: RecitalMailData['remind'] = remindKind
+    ? {
+        round: roundMatch ? (Number(roundMatch[1]) as 1 | 2 | 3) : null,
+        extraOnly: detail.view === 'complete_extra',
+        dueToday: todayJst(now) === payDueIso,
+      }
+    : undefined;
+  const told: RecitalMailData['told'] = kind === 'bank_unconfirmed' && h.bank_told_at
+    ? {
+        dateLabel: dateLabel(String(h.bank_told_date ?? '')),
+        amount: h.bank_told_amount == null ? m.remaining : Number(h.bank_told_amount),
+        receivedLabel: dateLabel(todayJst(new Date(String(h.bank_told_at)))),
+      }
+    : undefined;
+  let passedWorks: string[] | undefined;
+  if (kind === 'pay_request') {
+    const activePeople = new Set(detail.people.filter((p) => p.status === 'active').map((p) => Number(p.id)));
+    const ws = detail.casts
+      .filter((c) => c.status === 'passed' && activePeople.has(Number(c.person_id)))
+      .map((c) => works.get(Number(c.work_id)))
+      .filter((w): w is WorkLite => !!w && w.status !== 'dropped')
+      .sort((a, b) => a.sort - b.sort || a.id - b.id);
+    passedWorks = [...new Set(ws.map(workLabel))];
   }
 
   return {
@@ -317,6 +352,11 @@ async function buildMailData(
     ...(kind === 'extra_complete' ? { addedWorks: buildAddedWorks(detail, works, logId) } : {}),
     ...(kind === 'change' ? { change: buildChange(detail, works, s, logId, now, mergedInto) } : {}),
     ...(guide ? { guide } : {}),
+    ...(remind ? { remind } : {}),
+    ...(told ? { told } : {}),
+    ...(passedWorks ? { passedWorks } : {}),
+    // MOCCHIN の1行は Task 22 の印ができてから（それまで出さない）
+    ...(kind === 'pay_request' || kind === 'pay_remind' ? { mocchinLine: false } : {}),
   };
 }
 
@@ -326,12 +366,22 @@ async function deliver(
   row: { logId: number; kind: MailKind; householdId: number; dedupeKey: string | null },
   via: MailVia | undefined,
   now: Date,
-): Promise<'sent' | 'failed'> {
+): Promise<'sent' | 'failed' | 'cancelled'> {
   let to: string;
   let subject: string;
   let text: string;
   let bcc: boolean;
   try {
+    // 催促・ご案内・お願い・まだ確認できていません・迷っている作品の知らせは、送る直前に「送らない世帯」の決まりをもう一度見る（段階2 Task 17）。
+    // 当たれば取りやめ（error には理由の言葉だけ。名前は入れない）。recitalRemindDb はこのファイルを読むので、関数の中で読む（循環を作らない）
+    if (REMIND_RECHECK.includes(row.kind)) {
+      const { remindSkipNow } = await import('@/lib/recitalRemindDb');
+      const why = await remindSkipNow(row.householdId, row.kind, now);
+      if (why !== null) {
+        await execute("UPDATE recital_mail_log SET status = 'cancelled', error = ?, sent_at = NULL WHERE id = ? AND status = 'waiting'", [why, row.logId]);
+        return 'cancelled';
+      }
+    }
     const h = await getOne('SELECT event_key, email FROM recital_households WHERE id = ?', [row.householdId]);
     if (!h) { await markFailed(row.logId, '世帯が無い'); return 'failed'; }
     const event = await getRecitalEvent(String(h.event_key));
@@ -442,7 +492,7 @@ export async function flushWaitingMails(eventKey: string, now: Date = new Date()
       now,
     );
     if (res === 'sent') out.sent++;
-    else out.failed++;
+    else if (res === 'failed') out.failed++;
   }
   return out;
 }
@@ -592,7 +642,8 @@ export async function resendFailedMails(
       now,
     );
     if (res === 'sent') out.sent++;
-    else out.failed++;
+    else if (res === 'failed') out.failed++;
+    else out.skipped++;   // 送る直前の見直しで取りやめ
   }
   return out;
 }

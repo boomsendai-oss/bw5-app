@@ -2,7 +2,7 @@
 // 件名と本文の正本：受付の控え・変更の控え・URL の送り直し＝設計書 04 4-2「自動メール」、
 // お振込みのご案内・申込完了・追加分・あと◯円＝設計書 07 7-8 と決まりの紙 2-24、頭と終わりの形＝07 7-6。
 // 金額と日付は data（請求の行と設定から作った物）を差し込むだけ。文の中に直書きしない。
-// 振込先（bank_text）を書くのは bank_guide だけ。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
+// 振込先（bank_text）を書くのは bank_guide だけ。段階2 Task 17 で催促の4つ（pay_guide・pay_request・pay_remind・bank_unconfirmed）を足した（設計書 7-8）。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
 import type { MoneySummary } from '@/lib/recital';
 
 export type MailKind = 'receipt' | 'change' | 'complete' | 'extra_complete' | 'remaining' | 'resend_url' | 'bank_guide'
@@ -35,6 +35,11 @@ export type RecitalMailData = {
     merged?: { intoRefCode: string };
   };
   guide?: { amount: number; bankText: string; nameLine: string; restLine: string | null };
+  // 段階2 Task 17（催促・まだ確認できていません）
+  remind?: { round: 1 | 2 | 3 | null; extraOnly: boolean; dueToday: boolean }; // extraOnly＝追加分だけが残っている／dueToday＝今日が期限の日
+  told?: { dateLabel: string; amount: number; receivedLabel: string }; // 「振り込みました」の印：振込の日・金額・印を付けた日
+  passedWorks?: string[]; // 迷ったまま外れた（見送り）作品（pay_request）
+  mocchinLine?: boolean; // MOCCHIN にも出る世帯（Task 22 の印ができるまで false）
 };
 
 const SUBJECT_HEAD = '【BOOM】BW6';
@@ -321,6 +326,93 @@ function remainingText(d: RecitalMailData): string[] {
   ];
 }
 
+// ---------- 段階2 Task 17：催促の4つ（設計書 7-8。振込先は書かない。「払う」への道だけ） ----------
+
+const PAID_SKIP = 'もうお済みでしたら、このメールはそのままにしてください。';
+const PAY_HOW = '■ 払い方　マイページの「払う」から、カードか銀行振込でお支払いいただけます。';
+const MOCCHIN_LINE = '　MOCCHIN のレッスン代とは、別のお支払いです。';
+
+/** '1月31日（日）23:59' → '1月31日（日）' */
+const dateOnly = (label: string) => label.replace(/\s*\d{1,2}:\d{2}$/, '');
+
+function payGuideText(d: RecitalMailData): string[] {
+  return [
+    ...head(d),
+    'BW6 の出演料のお支払いのご案内です。',
+    `期限は ${d.payDue}ですが、今からでもお支払いいただけます。`,
+    '',
+    `■ 整理番号　${d.refCode}`,
+    `■ 金額　${yen(d.m.remaining)}`,
+    PAY_HOW,
+    `　${d.myUrl}`,
+    ...(d.hasMaybe ? ['　迷っている作品がある方は、決まってからで大丈夫です。'] : []),
+    '',
+    PAID_SKIP,
+    ...foot(),
+  ];
+}
+
+function payRequestText(d: RecitalMailData): string[] {
+  const passed = d.passedWorks ?? [];
+  return [
+    ...head(d),
+    `BW6 のお申し込みの受付は、${dateOnly(d.changeCloseLabel)}で終わりました。`,
+    `お支払いは、${d.payDue}までにお願いします。`,
+    '',
+    `■ 整理番号　${d.refCode}`,
+    '■ 出る人と作品',
+    ...inLines(d),
+    ...(passed.length > 0 ? [`　${passed.join('、')}は、決まらなかったので、入っていません。`] : []),
+    `■ 金額　${yen(d.m.remaining)}`,
+    ...(d.mocchinLine ? [MOCCHIN_LINE] : []),
+    PAY_HOW,
+    `　${d.myUrl}`,
+    `　${NO_RETURN}`,
+    '',
+    PAID_SKIP,
+    ...foot(),
+  ];
+}
+
+function payRemindText(d: RecitalMailData): string[] {
+  const r = d.remind ?? { round: null, extraOnly: false, dueToday: false };
+  return [
+    ...head(d),
+    r.extraOnly
+      ? `BW6 の追加分（${yen(d.m.remaining)}）のお支払いが、まだ確認できていません。今のお申し込みは、そのままです。`
+      : 'BW6 の出演料のお支払いが、まだ確認できていません。',
+    r.dueToday ? `期限は、今日 ${d.payDue}です。` : `期限は ${d.payDue}です。`,
+    '',
+    `■ 整理番号　${d.refCode}`,
+    `■ 金額　${yen(d.m.remaining)}`,
+    ...(d.mocchinLine ? [MOCCHIN_LINE] : []),
+    PAY_HOW,
+    `　${d.myUrl}`,
+    '',
+    PAID_SKIP,
+    ...foot(),
+  ];
+}
+
+function bankUnconfirmedText(d: RecitalMailData): string[] {
+  const t = d.told ?? { dateLabel: '', amount: d.m.remaining, receivedLabel: '' };
+  return [
+    ...head(d),
+    `${t.receivedLabel}に、「振り込みました」とご連絡をいただきました。`,
+    `（お振込みの日 ${t.dateLabel}・金額 ${yen(t.amount)}）`,
+    'まだ、こちらで確認できていません。お手数をおかけします。',
+    '',
+    `■ 整理番号　${d.refCode}`,
+    '■ 2つ、確かめてください',
+    '　・お振込み先（マイページの「お振込みのご案内」に出ています）',
+    '　・お振込みの日',
+    '■ お手元の控え（振込が済んだ画面や、明細）を、公式LINEで送ってください。こちらで確かめます。',
+    '■ カードで払い直さないでください。二重のお支払いになります。',
+    ...mypageBlock(d, false),
+    ...foot(),
+  ];
+}
+
 /** URL の送り直し：見本どおり頭を付けず、URL の1行と最後の1行だけ（04 4-2） */
 function resendUrlText(d: RecitalMailData): string[] {
   return [`マイページはこちらです。${d.myUrl}`, LAST_LINE];
@@ -363,10 +455,23 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       lines = remainingText(d);
       break;
     case 'pay_guide':
-    case 'maybe_notice':
+      subject = `${SUBJECT_HEAD} お支払いのご案内（${d.payDue}まで）`;
+      lines = payGuideText(d);
+      break;
     case 'pay_request':
+      subject = `${SUBJECT_HEAD} お支払いのお願い（${d.payDue}まで）`;
+      lines = payRequestText(d);
+      break;
     case 'pay_remind':
+      subject = `${SUBJECT_HEAD} 出演料のお支払いについて（${no}）`;
+      lines = payRemindText(d);
+      break;
     case 'bank_unconfirmed':
+      // 件名に整理番号は入れない（D5 2-24。本文の最初に書いてある）
+      subject = `${SUBJECT_HEAD} お振込みを、まだ確認できていません`;
+      lines = bankUnconfirmedText(d);
+      break;
+    case 'maybe_notice':
     case 'patrol_failed':
       throw new Error('recital_mail:not_built');
     case 'weekly_summary':

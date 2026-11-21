@@ -14,13 +14,20 @@ vi.mock('@/lib/eventAuth', () => ({
     async (req: unknown, ctx?: unknown) =>
       (await isAuthorized(req)) ? h(req, ctx) : unauthorized(),
 }));
-vi.mock('@/lib/recitalBankDb', () => ({ ingestBankBatch: vi.fn() }));
+vi.mock('@/lib/recitalBankDb', () => ({ ingestBankBatch: vi.fn(), MAIL_NOW_MAX: 10 }));
+vi.mock('@/lib/recitalPatrolDb', () => ({ readTodayPatrol: vi.fn(async () => null), runPatrol: vi.fn(async () => ({})) }));
+vi.mock('@/lib/db', () => ({ getOne: vi.fn(async () => ({ n: 0 })) }));
 
 import type { NextRequest } from 'next/server';
 import { ingestBankBatch as ingestReal } from '@/lib/recitalBankDb';
+import { readTodayPatrol as readReal, runPatrol as runReal } from '@/lib/recitalPatrolDb';
+import { getOne as getOneReal } from '@/lib/db';
 import { POST } from '../route';
 
 const ingestBankBatch = vi.mocked(ingestReal);
+const readTodayPatrol = vi.mocked(readReal);
+const runPatrol = vi.mocked(runReal);
+const getOne = vi.mocked(getOneReal);
 const req = (body: unknown): NextRequest => ({ json: async () => body }) as unknown as NextRequest;
 
 const goodBatch = {
@@ -81,5 +88,45 @@ describe('POST /api/staff/recital/bank-rows', () => {
     const res = await POST(req({ mode: 'dry', batch: goodBatch }));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'failed' });
+  });
+});
+
+// 段階2 Task 17（K211）：取り込みが古い朝に止めた回を、合った commit のあとに出す
+describe('POST /api/staff/recital/bank-rows（止めた回を出す）', () => {
+  const stale = { id: 1, checkResult: 'ok:stale', rejected: 0 };
+  it('commit が合って、今日の見回りの行が ok:stale なら runPatrol(from:commit)・待ちを出す数は 10 − その束でその場で送った数', async () => {
+    ingestBankBatch.mockResolvedValueOnce(result);
+    readTodayPatrol.mockResolvedValueOnce(stale);
+    getOne.mockResolvedValueOnce({ n: 3 });
+    const res = await POST(req({ mode: 'commit', batch: goodBatch }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(result);   // 返す物は変えない
+    expect(runPatrol).toHaveBeenCalledTimes(1);
+    expect(runPatrol).toHaveBeenCalledWith('t-route', expect.any(Date), { from: 'commit', flushLimit: 7 });
+  });
+  it('dry・合わない束・行が ok:stale でない時は呼ばない', async () => {
+    ingestBankBatch.mockResolvedValueOnce({ ...result, mode: 'dry' });
+    readTodayPatrol.mockResolvedValue(stale);
+    await POST(req({ mode: 'dry', batch: goodBatch }));
+    ingestBankBatch.mockResolvedValueOnce({ ...result, check: { ok: false, near: 'x', lastOkDate: null } });
+    await POST(req({ mode: 'commit', batch: goodBatch }));
+    readTodayPatrol.mockResolvedValue({ id: 1, checkResult: 'ok', rejected: 0 });
+    ingestBankBatch.mockResolvedValueOnce(result);
+    await POST(req({ mode: 'commit', batch: goodBatch }));
+    expect(runPatrol).not.toHaveBeenCalled();
+    readTodayPatrol.mockResolvedValue(null);
+  });
+  it('止めた回が落ちても、束の結果は 200 で返す（中身はログに出さない）', async () => {
+    ingestBankBatch.mockResolvedValueOnce(result);
+    readTodayPatrol.mockResolvedValueOnce(stale);
+    runPatrol.mockRejectedValueOnce(new Error('ヤマダ 1234567'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await POST(req({ mode: 'commit', batch: goodBatch }));
+      expect(res.status).toBe(200);
+      expect(err.mock.calls.flat().join(' ')).not.toContain('ヤマダ');
+    } finally {
+      err.mockRestore();
+    }
   });
 });

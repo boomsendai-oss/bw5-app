@@ -5,7 +5,7 @@
 // 送らない世帯の決まり（設計書 2844〜2851行・K154・K220・K153）、取り込みが古い朝（K155・K156）、「イ」（設計書 2809〜2814行）。
 // 全部の世帯にかかる2つ（①の失敗・取り込みが古い朝）は呼ぶ側（Task 17）が見る。
 import { isIsoDate, shiftDays, todayJst } from './dateJst';
-import { bankToldWaitDue, jstToMs, type HouseholdView, type RecitalSettings } from './recital';
+import { bankToldWaitDue, jstToMs, payOpenDay, type HouseholdView, type RecitalSettings } from './recital';
 import type { ReviewRowView } from './recitalBankDb';
 
 export type RemindKind = 'pay_guide' | 'pay_request' | 'pay_remind' | 'maybe_notice';
@@ -62,13 +62,9 @@ export function noonAskDates(s: Pick<RecitalSettings, 'pay_due'>): string[] {
   return out;
 }
 
-/** 「払う」を開けた日（JST）。時刻の鍵 pay_open_at とボタン pay_ok_at の遅い方（payGate と同じく両方そろって開く）。ボタンが空なら null */
+/** 「払う」を開けた日（JST）。数え方は recital.ts の payOpenDay（正本）。ボタン pay_ok_at が空ならまだ開いていないので null */
 function payOpenedDay(s: RecitalSettings): string | null {
-  if (s.pay_ok_at === null) return null;
-  const a = s.pay_open_at.slice(0, 10);
-  const b = s.pay_ok_at.slice(0, 10);
-  if (!isIsoDate(a) || !isIsoDate(b)) return null;
-  return a > b ? a : b;
+  return s.pay_ok_at === null ? null : payOpenDay(s);
 }
 
 /**
@@ -107,7 +103,8 @@ export function remindSkipReason(h: HouseholdRemindFacts, x: { kind: RemindKind;
   if (!MONEY_KINDS.includes(x.kind)) return null;
   if (h.remaining <= 0) return 'zero';
   const today = todayJst(x.now);
-  if ((h.payDueOverride !== null && h.payDueOverride.trim() !== '' && today <= h.payDueOverride.slice(0, 10)) || h.sysWait !== null) return 'wait';
+  const override = h.payDueOverride === null ? '' : h.payDueOverride.trim().slice(0, 10);
+  if ((isIsoDate(override) && today <= override) || h.sysWait !== null) return 'wait';
   if (h.bankToldAt !== null && !bankToldWaitDue(h.bankToldAt, x.now.getTime(), x.s.bank_rest_from, x.s.bank_rest_to)) return 'told';
   if (h.reviewHit) return 'review';
   if (h.unconfirmedToday) return 'unconfirmed_today';

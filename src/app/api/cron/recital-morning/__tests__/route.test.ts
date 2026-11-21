@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.mocked(getBankAskFacts).mockResolvedValue({ startDate: '2026-12-29', lastShotOn: '2026-12-29', reviewCount: 1, okBatchToday: false });
   flush.mockResolvedValue({ sent: 2, failed: 1 });
   patrol.mockImplementation(async (_ek, now) => patrolResult(now.toISOString().slice(0, 10)));
-  today.mockResolvedValue({ id: 1, checkResult: 'ok' });
+  today.mockResolvedValue({ id: 1, checkResult: 'ok', rejected: 0 });
   events([{ event_key: 'bw6', is_test: 0 }, { event_key: 'bw6-test', is_test: 1 }]);
 });
 afterEach(() => {
@@ -98,13 +98,13 @@ describe('/api/cron/recital-morning', () => {
   });
   it.each(['ok', 'ok:recheck_late', 'ok:stale', 'ok:night'])('?retry=1：今日の行が %s なら runPatrol を呼ばない', async (checkResult) => {
     vi.setSystemTime(new Date('2026-12-21T00:15:00Z'));   // JST 12/21 9:15
-    today.mockResolvedValue({ id: 1, checkResult });
+    today.mockResolvedValue({ id: 1, checkResult, rejected: 0 });
     await GET(req('/api/cron/recital-morning?retry=1', auth));
     expect(patrol).not.toHaveBeenCalled();
   });
   it.each([
-    ['ng:recheck', { id: 1, checkResult: 'ng:recheck' }],
-    ['running', { id: 1, checkResult: 'running' }],
+    ['ng:recheck', { id: 1, checkResult: 'ng:recheck', rejected: 0 }],
+    ['running', { id: 1, checkResult: 'running', rejected: 0 }],
     ['行が無い', null],
   ] as const)('?retry=1：今日の行が %s なら runPatrol を from:retry で呼ぶ（待ちのメールは見回りのアに任せ、入口では flush しない）', async (_name, row) => {
     const now = new Date('2026-12-21T00:15:00Z');   // JST 12/21 9:15
@@ -119,7 +119,7 @@ describe('/api/cron/recital-morning', () => {
   });
   it('?retry=1：夜8時より後は、行が ng:recheck でも runPatrol を呼ばない（flush だけ）', async () => {
     vi.setSystemTime(new Date('2026-12-21T11:15:00Z'));   // JST 12/21 20:15
-    today.mockResolvedValue({ id: 1, checkResult: 'ng:recheck' });
+    today.mockResolvedValue({ id: 1, checkResult: 'ng:recheck', rejected: 0 });
     await GET(req('/api/cron/recital-morning?retry=1', auth));
     expect(flush).toHaveBeenCalledTimes(2);
     expect(patrol).not.toHaveBeenCalled();
@@ -127,7 +127,7 @@ describe('/api/cron/recital-morning', () => {
   });
   it('?retry=1：発表会ごとに分ける（ok の発表会は flush だけ・ng:recheck の発表会は見回りだけ）', async () => {
     vi.setSystemTime(new Date('2026-12-21T00:15:00Z'));
-    today.mockImplementation(async (ek) => ({ id: 1, checkResult: ek === 'bw6' ? 'ng:recheck' : 'ok' }));
+    today.mockImplementation(async (ek) => ({ id: 1, checkResult: ek === 'bw6' ? 'ng:recheck' : 'ok', rejected: 0 }));
     const res = await GET(req('/api/cron/recital-morning?retry=1', auth));
     expect(patrol).toHaveBeenCalledTimes(1);
     expect(patrol).toHaveBeenCalledWith('bw6', expect.any(Date), { from: 'retry' });

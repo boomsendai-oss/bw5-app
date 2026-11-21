@@ -145,6 +145,102 @@ describe('buildRecitalMail', () => {
   });
 });
 
+// ---------- 段階2 Task 17：催促の4つの文（件名と本文は設計書 7-8 の行のまま。頭と終わりは 7-6 の形） ----------
+describe('buildRecitalMail（催促・まだ確認できていません）', () => {
+  const HEAD = ['ヤマダ ハナコ様', '', 'こんにちは、BOOMダンススクールです。'];
+  const FOOT = ['', 'こまったときは、公式LINEでお知らせください。', 'BOOMダンススクール', '', 'このメールに心当たりがないときは、そのままにしてください。'];
+  const PAID_SKIP = 'もうお済みでしたら、このメールはそのままにしてください。';
+  const PAY_HOW = '■ 払い方　マイページの「払う」から、カードか銀行振込でお支払いいただけます。';
+  const body = (lines: string[]) => [...HEAD, ...lines, ...FOOT].join('\n') + '\n';
+  const R = { ...D, m: { total: 32500, paid: 0, remaining: 26500, overpaid: 0 } };
+
+  it('pay_guide：件名・本文が設計書 4313〜4334行のとおり（迷っている作品のある世帯は1行足す）', () => {
+    const g = buildRecitalMail('pay_guide', R);
+    expect(g.subject).toBe('【BOOM】BW6 お支払いのご案内（2月10日（水）まで）');
+    const main = [
+      'BW6 の出演料のお支払いのご案内です。',
+      '期限は 2月10日（水）ですが、今からでもお支払いいただけます。',
+      '',
+      '■ 整理番号　4827',
+      '■ 金額　26,500円',
+      PAY_HOW,
+      `　${D.myUrl}`,
+    ];
+    expect(g.text).toBe(body([...main, '', PAID_SKIP]));
+    const m = buildRecitalMail('pay_guide', { ...R, hasMaybe: true });
+    expect(m.text).toBe(body([...main, '　迷っている作品がある方は、決まってからで大丈夫です。', '', PAID_SKIP]));
+  });
+
+  it('pay_remind：回1・回3（今日）・追加分だけ・期限が pay_due_override の日', () => {
+    const top = (first: string, due: string, amount = '26,500円') => [
+      first, due, '', '■ 整理番号　4827', `■ 金額　${amount}`, PAY_HOW, `　${D.myUrl}`, '', PAID_SKIP,
+    ];
+    const r1 = buildRecitalMail('pay_remind', { ...R, remind: { round: 1, extraOnly: false, dueToday: false } });
+    expect(r1.subject).toBe('【BOOM】BW6 出演料のお支払いについて（整理番号 4827）');
+    expect(r1.text).toBe(body(top('BW6 の出演料のお支払いが、まだ確認できていません。', '期限は 2月10日（水）です。')));
+    const r3 = buildRecitalMail('pay_remind', { ...R, remind: { round: 3, extraOnly: false, dueToday: true } });
+    expect(r3.text).toBe(body(top('BW6 の出演料のお支払いが、まだ確認できていません。', '期限は、今日 2月10日（水）です。')));
+    const ex = buildRecitalMail('pay_remind', { ...R, m: { total: 32500, paid: 26500, remaining: 6000, overpaid: 0 }, remind: { round: 2, extraOnly: true, dueToday: false } });
+    expect(ex.text).toBe(body(top('BW6 の追加分（6,000円）のお支払いが、まだ確認できていません。今のお申し込みは、そのままです。', '期限は 2月10日（水）です。', '6,000円')));
+    // 世帯ごとの期限（pay_due_override）は data の payDue に入ってくる（buildMailData が作る）
+    const ov = buildRecitalMail('pay_remind', { ...R, payDue: '2月20日（土）', remind: { round: 1, extraOnly: false, dueToday: false } });
+    expect(ov.text).toContain('期限は 2月20日（土）です。');
+    // MOCCHIN の1行は「■ 金額」の下
+    const mo = buildRecitalMail('pay_remind', { ...R, mocchinLine: true, remind: { round: 1, extraOnly: false, dueToday: false } }).text;
+    expect(mo).toContain('■ 金額　26,500円\n　MOCCHIN のレッスン代とは、別のお支払いです。\n■ 払い方');
+  });
+
+  it('pay_request：見送りになった作品の1行', () => {
+    const main = (passed: string[]) => [
+      'BW6 のお申し込みの受付は、1月31日（日）で終わりました。',
+      'お支払いは、2月10日（水）までにお願いします。',
+      '',
+      '■ 整理番号　4827',
+      '■ 出る人と作品',
+      '　ヤマダ タロウ：作品A（W01）、作品B（W02）',
+      ...passed,
+      '■ 金額　26,500円',
+      PAY_HOW,
+      `　${D.myUrl}`,
+      '　お支払いのあとは、お返しできません。スクールの都合で作品がなくなったときは、その分をお返しします。',
+      '',
+      PAID_SKIP,
+    ];
+    const p = buildRecitalMail('pay_request', R);
+    expect(p.subject).toBe('【BOOM】BW6 お支払いのお願い（2月10日（水）まで）');
+    expect(p.text).toBe(body(main([])));
+    const q = buildRecitalMail('pay_request', { ...R, passedWorks: ['作品C（W03）'] });
+    expect(q.text).toBe(body(main(['　作品C（W03）は、決まらなかったので、入っていません。'])));
+  });
+
+  it('bank_unconfirmed：件名に整理番号が入らない・印の日と金額', () => {
+    const u = buildRecitalMail('bank_unconfirmed', { ...R, told: { dateLabel: '2月5日', amount: 26500, receivedLabel: '2月5日' } });
+    expect(u.subject).toBe('【BOOM】BW6 お振込みを、まだ確認できていません');
+    expect(u.text).toBe(body([
+      '2月5日に、「振り込みました」とご連絡をいただきました。',
+      '（お振込みの日 2月5日・金額 26,500円）',
+      'まだ、こちらで確認できていません。お手数をおかけします。',
+      '',
+      '■ 整理番号　4827',
+      '■ 2つ、確かめてください',
+      '　・お振込み先（マイページの「お振込みのご案内」に出ています）',
+      '　・お振込みの日',
+      '■ お手元の控え（振込が済んだ画面や、明細）を、公式LINEで送ってください。こちらで確かめます。',
+      '■ カードで払い直さないでください。二重のお支払いになります。',
+      '■ マイページ',
+      `　${D.myUrl}`,
+    ]));
+    expect(u.text).not.toContain(PAID_SKIP);
+  });
+
+  it('どの文にも振込先（bankText）が入らない', () => {
+    const x = { ...R, told: { dateLabel: '2月5日', amount: 26500, receivedLabel: '2月5日' }, remind: { round: 1 as const, extraOnly: false, dueToday: false } };
+    for (const k of ['pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed'] as const) {
+      expect(buildRecitalMail(k, x).text).not.toContain('TEST-BANK-TEXT');
+    }
+  });
+});
+
 describe('sendEmailNoBcc', () => {
   it('sendEmailNoBcc は鍵が無いと投げる', async () => {
     delete process.env.GMAIL_APP_PASSWORD;

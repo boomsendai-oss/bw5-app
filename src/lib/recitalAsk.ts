@@ -63,3 +63,16 @@ export function buildAskMessage(x: { startDate: string; lastShotOn: string | nul
   if (x.reviewCount > 0) lines.push(`見てほしい入金 ${x.reviewCount}件　${x.url}`);
   return { subject: '入金のスクショをお願いします', body: lines.join('\n') };
 }
+
+/**
+ * 催促を止めた知らせ（入金の取り込みが古い朝・朝8時。設計書 3973〜3985行・段階2 Task 17）。subject の頭は notifyTaro の subjectPrefix が付ける。
+ * remindDay＝その朝に出すはずのお支払いのご案内・お願い・催促がある日。その日だけ「送ると、催促が出ます。」と夜8時の行を書く。
+ * lastShotOn（前に撮った日）は、設計書の文の「前に撮ったのは ◯月◯日。」のため（無ければ書かない。buildAskMessage と同じ）。
+ */
+export function buildStaleNotice(x: { remindDay: boolean; startDate: string; lastShotOn?: string | null; url: string }): { subject: string; body: string } {
+  const lines = [x.remindDay ? 'きのうの分のスクショが、まだです。送ると、催促が出ます。' : 'きのうの分のスクショが、まだです。'];
+  lines.push(`開始日は ${md(x.startDate)}。${x.lastShotOn ? `前に撮ったのは ${md(x.lastShotOn)}。` : ''}`);
+  if (x.remindDay) lines.push('今日の夜8時までに入れば、今日のうちに出ます。');
+  lines.push(x.url);
+  return { subject: 'きのうの分のスクショが、まだです', body: lines.join('\n') };
+}
