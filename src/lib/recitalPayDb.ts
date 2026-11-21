@@ -11,7 +11,7 @@ import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { maybeResendBankGuide, sendPaidMail } from '@/lib/recitalMail';
 import { notifyTaro } from '@/lib/notify';
-import { afterMoneyChanged, disputeOpen, insertPaymentTx, MEMO_DISPUTE, MEMO_REINSTATED, readHouseholdMoney, readHouseholdMoneyTx } from '@/lib/recitalMoneyDb';
+import { afterMoneyChanged, insertPaymentTx, MEMO_DISPUTE, MEMO_REINSTATED, readHouseholdMoney, readHouseholdMoneyTx } from '@/lib/recitalMoneyDb';
 import {
   buildRecitalCheckoutParams,
   createRecitalCheckout,
@@ -631,7 +631,7 @@ export async function applyRecitalWebhookEvent(ev: RecitalWebhookEvent): Promise
  * charge.refunded（Stripe の画面で人が返した。行は「返金を記録」で入れる）とほかの charge.dispute.* は受けるだけ。
  * 試し・本番が設定とちがう知らせは受けるだけ（K130）。まとめた世帯の入金なら、まとめ先に当てる（22 の完了の知らせと同じ）。
  * 返す分 todo があってマイナスの行が recital_money:negative で落ちる時は、行を作らずに 'acked'（500 にすると Stripe が送り直し続ける）。
- * 戻りは、異議が開いている（disputeOpen）世帯だけに入れる。行を作れなかった時の記録と知らせは、知らせの番号ごとに1回（settings 表の鍵）。
+ * 戻りは、まだ戻っていない異議の行がある（異議の行の数 ＞ 戻りの行の数。まとめられた世帯の行も数える）時だけ入れる。行を作れなかった時の記録と知らせは、知らせの番号ごとに1回（settings 表の鍵）。
  * まとめ先を active の世帯までたどれない時は、たどれた所に記録して知らせる。
  * 自動では取り下げない。催促は systemWait、世帯の画面の印は disputeOpen が、入金の行から見る。
  */
@@ -680,11 +680,19 @@ export async function applyRecitalDispute(
       const dup = await tx.execute({ sql: 'SELECT id FROM recital_payments WHERE stripe_event_id = ? LIMIT 1', args: [ev.eventId] });
       if (dup.rows.length > 0) return 'duplicate' as const;
       if (sign > 0) {
-        // 戻りは、異議のマイナスの行が開いている世帯だけ（対になる行が無いのにプラスを入れると払った額が水増しされ、偽の返す分もできる）
-        const pays = await tx.execute({ sql: 'SELECT id, amount, method, memo FROM recital_payments WHERE household_id = ?', args: [householdId] });
-        const open = disputeOpen(pays.rows.map((x) => ({
-          id: Number(x.id), amount: Number(x.amount), method: String(x.method), memo: x.memo == null ? null : String(x.memo),
-        })));
+        // 戻りは、まだ戻っていない異議のマイナスの行がある時だけ（異議の行の数 ＞ 戻りの行の数）。対になる行が無いのにプラスを入れると
+        // 払った額が水増しされ、偽の返す分もできる。異議のあと払い直した世帯でも、戻ったお金は本物なので入れる（払いすぎは返す分になる）。
+        // 異議を記録したあと世帯をまとめた時のために、この世帯へまとめられた世帯の行も数える
+        const c = await tx.execute({
+          sql: `SELECT
+                  COALESCE(SUM(CASE WHEN amount < 0 AND memo = ? THEN 1 ELSE 0 END), 0) AS disputes,
+                  COALESCE(SUM(CASE WHEN amount > 0 AND memo = ? THEN 1 ELSE 0 END), 0) AS reinstated
+                FROM recital_payments
+                WHERE household_id = ?
+                   OR household_id IN (SELECT id FROM recital_households WHERE status = 'merged' AND merged_into = ?)`,
+          args: [MEMO_DISPUTE, MEMO_REINSTATED, householdId, householdId],
+        });
+        const open = Number(c.rows[0]?.disputes ?? 0) > Number(c.rows[0]?.reinstated ?? 0);
         if (!open) return (await firstTime(tx, 'unpaired')) ? ('unpaired' as const) : ('again' as const);
       }
       try {
@@ -712,21 +720,22 @@ export async function applyRecitalDispute(
   }
   if (result === 'duplicate') return 'duplicate';
   if (result === 'again') return 'acked';
+  // まとめ先を active の世帯までたどれない時は知らせる（22 の完了の知らせと同じ。行を作れなかった時も、どの世帯で見たかを出す）。
+  // 記録・行を作れなかった知らせの1回目のあとだけなので、送り直しで重ならない
+  if (mergeBroken) {
+    await tellTaro('まとめた世帯のまとめ先をたどれませんでした（カードの異議はたどれた所の世帯に記録）', `${await refLine()}・記録した世帯の番号 ${householdId}`, ev.eventId);
+  }
   if (result === 'negative') {
     console.error(`[recital] カードの異議を記録できませんでした（返す分があり払った額が0未満になる） household=${householdId} event=${ev.eventId}`);
     await tellTaro('カードの異議を記録できませんでした', `${await refLine()}・返す分を見直してください`, ev.eventId);
     return 'acked';
   }
   if (result === 'unpaired') {
-    console.error(`[recital] カードの異議の戻りを記録できませんでした（開いている異議が無い） household=${householdId} event=${ev.eventId}`);
+    console.error(`[recital] カードの異議の戻りを記録できませんでした（まだ戻っていない異議が無い） household=${householdId} event=${ev.eventId}`);
     await tellTaro('カードの異議の戻りを記録できませんでした', await refLine(), ev.eventId);
     return 'acked';
   }
   await afterMoneyChanged(householdId, 'payment');
-  // まとめ先を active の世帯までたどれない時は、たどれた所に記録したうえで知らせる（22 の完了の知らせと同じ。記録のあとなので送り直しで重ならない）
-  if (mergeBroken) {
-    await tellTaro('まとめた世帯のまとめ先をたどれませんでした（カードの異議はたどれた所の世帯に記録）', `${await refLine()}・記録した世帯の番号 ${householdId}`, ev.eventId);
-  }
   await tellTaro('カードの異議の知らせがありました', await refLine(), ev.eventId);
   return 'recorded';
 }

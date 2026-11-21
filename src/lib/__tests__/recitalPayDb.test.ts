@@ -1184,11 +1184,52 @@ describe('段階2 Task 6 カードの異議と返金の知らせ', () => {
     expect(await core.getAll("SELECT id FROM recital_refunds WHERE household_id = ? AND status = 'todo'", [hid])).toEqual([]);   // 偽の返す分ができない
     expect(vi.mocked(notifyTaro)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(notifyTaro)).toHaveBeenCalledWith({ subject: 'カードの異議の戻りを記録できませんでした', body: `整理番号 ${ref}・知らせの番号 evt_dp_unpaired`, subjectPrefix: '【BOOM】BW6' });
-    // 異議のあと振込などで払い直した世帯も、異議は閉じているので戻りの行は作らない
+  });
+
+  // ---- 直しの2回目で足した分 ----
+  it('異議のあと払い直した世帯に戻りが来たら、戻りの行を入れて払いすぎの分が返す分になる・異議1つに戻りは1つまで', async () => {
+    const { hid, pi } = await cardHousehold();
     await handleRecitalWebhook(disputeEvent('charge.dispute.funds_withdrawn', pi));
-    await withWriteTx((tx) => insertPaymentTx(tx, { householdId: hid, method: 'cash', amount: 26500, paidOn: '2026-12-22', source: 'manual', confirmedBy: '試し' }, '試し'));
-    expect(await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_reinstated', pi)))).toEqual({ handled: true, httpStatus: 200, result: 'recital_dispute_acked' });
-    expect((await rowsOf(hid)).map((r) => r.amount)).toEqual([26500, -26500, 26500]);
+    await withWriteTx((tx) => insertPaymentTx(tx, { householdId: hid, method: 'bank', amount: 26500, paidOn: '2026-12-22', source: 'bank_staff', confirmedBy: '試し' }, '試し'));
+    expect(await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_reinstated', pi, { id: 'evt_dp_back' })))).toEqual({ handled: true, httpStatus: 200, result: 'recital_dispute_recorded' });
+    expect((await rowsOf(hid)).map((r) => [r.amount, r.memo])).toEqual([[26500, null], [-26500, MEMO_DISPUTE], [26500, null], [26500, MEMO_REINSTATED]]);
+    const refunds = await core.getAll("SELECT amount, reason_no FROM recital_refunds WHERE household_id = ? AND status = 'todo'", [hid]);
+    expect(refunds.map((r) => [Number(r.amount), Number(r.reason_no)])).toEqual([[26500, 1]]);
+    expect((await money.readHouseholdMoney(hid)).m).toMatchObject({ total: 26500, paid: 26500, remaining: 0 });
+    // 同じ異議にもう1つ戻り（別の知らせ）が来ても、2つ目は入れない
+    vi.mocked(notifyTaro).mockClear();
+    expect(await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_reinstated', pi, { id: 'evt_dp_back2' })))).toEqual({ handled: true, httpStatus: 200, result: 'recital_dispute_acked' });
+    expect(await rowsOf(hid)).toHaveLength(4);
+    expect(vi.mocked(notifyTaro).mock.calls.map((c) => c[0].subject)).toEqual(['カードの異議の戻りを記録できませんでした']);
+  });
+
+  it('異議を記録したあと世帯をまとめても、戻りはまとめ先に入る（まとめられた世帯の異議の行も数える）', async () => {
+    const { hid, pi } = await cardHousehold();
+    const { hid: target } = await newHousehold();
+    await handleRecitalWebhook(disputeEvent('charge.dispute.funds_withdrawn', pi));
+    await execute("UPDATE recital_households SET status = 'merged', merged_into = ? WHERE id = ?", [target, hid]);
+    expect(await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_reinstated', pi)))).toEqual({ handled: true, httpStatus: 200, result: 'recital_dispute_recorded' });
+    expect((await rowsOf(target)).map((r) => [r.amount, r.memo])).toEqual([[26500, MEMO_REINSTATED]]);
+    expect(await rowsOf(hid)).toHaveLength(2);
+  });
+
+  it('negative で異議を記録できなかった世帯の戻りは、行を作らず知らせる', async () => {
+    const { hid, pi } = await cardHousehold('t-pay', 32500);
+    await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_withdrawn', pi, { amount: 32500 })));
+    vi.mocked(notifyTaro).mockClear();
+    expect(await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_reinstated', pi, { amount: 32500 })))).toEqual({ handled: true, httpStatus: 200, result: 'recital_dispute_acked' });
+    expect(await rowsOf(hid)).toHaveLength(1);
+    expect(vi.mocked(notifyTaro).mock.calls.map((c) => c[0].subject)).toEqual(['カードの異議の戻りを記録できませんでした']);
+  });
+
+  it('まとめ先をたどれない世帯で戻りを記録できない時も、まとめ先の知らせを出す', async () => {
+    const { hid, pi, ref } = await cardHousehold();
+    await execute("UPDATE recital_households SET status = 'merged', merged_into = NULL WHERE id = ?", [hid]);
+    expect(await quietly(() => handleRecitalWebhook(disputeEvent('charge.dispute.funds_reinstated', pi, { id: 'evt_dp_mb2' })))).toEqual({ handled: true, httpStatus: 200, result: 'recital_dispute_acked' });
+    expect(vi.mocked(notifyTaro).mock.calls.map((c) => c[0])).toEqual([
+      { subject: 'まとめた世帯のまとめ先をたどれませんでした（カードの異議はたどれた所の世帯に記録）', body: `整理番号 ${ref}・知らせの番号 evt_dp_mb2・記録した世帯の番号 ${hid}`, subjectPrefix: '【BOOM】BW6' },
+      { subject: 'カードの異議の戻りを記録できませんでした', body: `整理番号 ${ref}・知らせの番号 evt_dp_mb2`, subjectPrefix: '【BOOM】BW6' },
+    ]);
   });
 
   it('まとめ先を active の世帯までたどれない時は、たどれた所に記録して TARO に知らせる', async () => {
