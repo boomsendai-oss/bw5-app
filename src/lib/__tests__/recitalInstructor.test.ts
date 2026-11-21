@@ -2,7 +2,7 @@
 // URL・頼みごとの期限・貼る文3（設計書 7-10）・担当の並び・鍵の種類。名前は架空の字だけ。
 import { describe, it, expect } from 'vitest';
 import {
-  askAnswerKey, askDueOn, askListOf, askNowCount, dueLabel, isLinkPreviewAgent, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals, sortInstructorRows,
+  askAnswerKey, askDueOn, askListOf, askNowCount, dueDateLabel, dueLabel, instructorAskLines, instructorDuePlan, isLinkPreviewAgent, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals, sortInstructorRows,
   type InstructorRow, type RosterCastRow,
 } from '../recitalInstructor';
 
@@ -217,4 +217,49 @@ describe('isLinkPreviewAgent', () => {
       '', null,
     ]) expect(isLinkPreviewAgent(ua)).toBe(false);
   });
+});
+
+// ---------- Task 24：イントラへの自動メールと週のまとめの文 ----------
+
+describe('instructorAskLines', () => {
+  it('instructorAskLines：7日以内の頼みごとだけ・名前は出ない・文5の形', () => {
+    const asks = [
+      { title: '仮の音源', dueOn: '2027-02-28' },
+      { title: '正式な作品名', dueOn: '2027-02-21' },
+      { title: '期限の無い物', dueOn: null },
+      { title: '過ぎた物', dueOn: '2027-02-14' },
+      { title: '先の物', dueOn: '2027-03-01' },
+    ];
+    // 2/22（月）：2/28 までの7日（2/22〜2/28）
+    expect(instructorAskLines(asks, '2027-02-22')).toEqual([
+      'おつかれさまです。今週の締切は1つです。①仮の音源（2/28（日）まで）。決まってる分だけでOKです。入れる所は、それぞれのノートのURLからどうぞ',
+    ]);
+    // 2/15（月）：2/21 だけ（2/22 からは来週）
+    expect(instructorAskLines(asks, '2027-02-15')).toEqual([
+      'おつかれさまです。今週の締切は1つです。①正式な作品名（2/21（日）まで）。決まってる分だけでOKです。入れる所は、それぞれのノートのURLからどうぞ',
+    ]);
+    // 2つある週は期限の順に①②（設計書 1767行の例の形。日は今日から6日あとまでに入るよう 2/26 にした）
+    expect(instructorAskLines([{ title: '仮の音源', dueOn: '2027-02-26' }, { title: '正式な作品名', dueOn: '2027-02-21' }], '2027-02-21')).toEqual([
+      'おつかれさまです。今週の締切は2つです。①正式な作品名（2/21（日）まで）②仮の音源（2/26（金）まで）。決まってる分だけでOKです。入れる所は、それぞれのノートのURLからどうぞ',
+    ]);
+    // 無い週は空（まとめのメールに「今週、イントラに貼る文はありません。」が出る）
+    expect(instructorAskLines(asks, '2027-03-08')).toEqual([]);
+    expect(instructorAskLines([], '2027-02-22')).toEqual([]);
+  });
+});
+
+describe('instructorDuePlan・dueDateLabel', () => {
+  const asks = [
+    { askKey: 'a02', title: 'Tシャツのサイズ', dueOn: '2027-01-31', done: false },
+    { askKey: 'a03', title: 'リハに出られる日', dueOn: null, done: false },
+  ];
+  it('期限の3日前と当日だけ trigger・3日以内のすんでいない物の一覧・すんだ物は出ない', () => {
+    expect(instructorDuePlan(asks, '2027-01-28')).toEqual({ triggerKey: 'a02', items: [{ title: 'Tシャツのサイズ', dueOn: '2027-01-31' }] });
+    expect(instructorDuePlan(asks, '2027-01-31')).toEqual({ triggerKey: 'a02', items: [{ title: 'Tシャツのサイズ', dueOn: '2027-01-31' }] });
+    expect(instructorDuePlan(asks, '2027-01-29').triggerKey).toBeNull();
+    expect(instructorDuePlan(asks, '2027-01-27').triggerKey).toBeNull();
+    expect(instructorDuePlan(asks, '2027-02-01')).toEqual({ triggerKey: null, items: [] });
+    expect(instructorDuePlan([{ ...asks[0], done: true }], '2027-01-28')).toEqual({ triggerKey: null, items: [] });
+  });
+  it('dueDateLabel', () => { expect(dueDateLabel('2027-01-31')).toBe('1月31日（日）'); });
 });

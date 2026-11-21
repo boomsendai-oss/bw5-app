@@ -4,6 +4,8 @@
 // 文面は recitalEmail.ts（純）。DB は src/lib/db.ts 経由だけ。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
 // R-18：記録の error とログに、宛先・氏名・電話を書かない（送る口の例外の文は宛先を含むことがあるので、code だけを残す）。
 // 送るのに失敗しても投げない（記録を failed にして返す）。スタッフがあとで送り直す（07 7-7）。
+// 段階2 Task 24：イントラ宛の行（household_id 空・instructor_link_id あり）も待ちを出す・送り直しで送る（deliverInstructor）。
+// イントラ宛の文には鍵入りの URL が入るので、記録の error とログには URL も鍵も書かない（code と決まった言葉だけ）。
 import type { Transaction } from '@libsql/client';
 import { execute, getAll, getOne } from '@/lib/db';
 import { isIsoDate, nowUtcIso, shiftDays, todayJst, weekdayJst } from '@/lib/dateJst';
@@ -23,7 +25,9 @@ import { readHouseholdMoney } from '@/lib/recitalMoneyDb';
 import { hasMocchinCast } from '@/lib/recitalMocchin';
 import { isMailConfigured, sendEmail, sendEmailNoBcc } from '@/lib/email';
 import { notifyTaro } from '@/lib/notify';
-import { RECITAL_MAIL_DAILY_WARN, buildRecitalMail, type MailKind, type MailVia, type RecitalMailData } from '@/lib/recitalEmail';
+import {
+  RECITAL_MAIL_DAILY_WARN, buildInstructorMail, buildRecitalMail, type InstructorMailKind, type MailKind, type MailVia, type RecitalMailData,
+} from '@/lib/recitalEmail';
 
 export type { MailKind, MailVia } from '@/lib/recitalEmail';
 
@@ -87,7 +91,7 @@ async function findByDedupe(dedupeKey: string): Promise<number | null> {
  * claimed=true なら sent_at に取った印を入れたまま入れる（スタッフ宛：待ちを出す側に拾わせない）。
  */
 async function insertLog(
-  eventKey: string, householdId: number | null, kind: MailKind, dedupeKey: string | null, now: Date, claimed = false,
+  eventKey: string, householdId: number | null, kind: MailKind, dedupeKey: string | null, now: Date, claimed = false, instructorLinkId: number | null = null,
 ): Promise<{ logId: number; duplicate: boolean }> {
   if (dedupeKey) {
     const id = await findByDedupe(dedupeKey);
@@ -95,8 +99,8 @@ async function insertLog(
   }
   try {
     const r = await execute(
-      `INSERT INTO recital_mail_log (event_key, household_id, mail_kind, dedupe_key, status, sent_at, created_at) VALUES (?, ?, ?, ?, 'waiting', ?, ?)`,
-      [eventKey, householdId, kind, dedupeKey, claimed ? nowUtcIso(now) : null, nowUtcIso(now)],
+      `INSERT INTO recital_mail_log (event_key, household_id, instructor_link_id, mail_kind, dedupe_key, status, sent_at, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+      [eventKey, householdId, instructorLinkId, kind, dedupeKey, claimed ? nowUtcIso(now) : null, nowUtcIso(now)],
     );
     return { logId: Number(r.lastInsertRowid), duplicate: false };
   } catch (e) {
@@ -375,7 +379,72 @@ async function buildMailData(
 
 // ---------- 送る（宛先の確かめから先。待ちを出す時もここを通る。呼ぶ前に claimLog で行を取っておく） ----------
 
-async function deliver(
+/** 記録の1行の相手：世帯（household_id）かイントラ（instructor_link_id）。どちらも空の行は「世帯が無い」で失敗 */
+type DeliverRow = { logId: number; kind: MailKind; householdId: number | null; instructorLinkId?: number | null; dedupeKey: string | null };
+
+async function cancelLog(logId: number, why: string): Promise<'cancelled'> {
+  await execute("UPDATE recital_mail_log SET status = 'cancelled', error = ?, sent_at = NULL WHERE id = ? AND status = 'waiting'", [why, logId]);
+  return 'cancelled';
+}
+
+async function deliver(row: DeliverRow, via: MailVia | undefined, now: Date): Promise<'sent' | 'failed' | 'cancelled'> {
+  if (row.householdId == null) {
+    if (row.instructorLinkId != null) return deliverInstructor({ logId: row.logId, kind: row.kind, linkId: row.instructorLinkId }, now);
+    await markFailed(row.logId, '世帯が無い');
+    return 'failed';
+  }
+  return deliverHousehold({ ...row, householdId: row.householdId }, via, now);
+}
+
+/**
+ * イントラ宛の1通（段階2 Task 24）。順：締切のメールは積んだ日と送る日がちがえば取りやめ（stale_day）→ 鍵が無い＝失敗 →
+ * 止めた鍵＝取りやめ（revoked）→ 届け先が空＝取りやめ（no_address。Task 20 の世帯と同じ扱い）→ 試しの発表会は test_mail_to へ →
+ * 材料（今の名簿・頼みごと）が無ければ取りやめ（nothing）→ 送る。写しは付けない（家庭宛の写しの設定 mail_bcc_staff は見ない）。
+ * 催促系の送る直前の見直し（REMIND_RECHECK_KINDS）は世帯の決まりなので、ここでは通らない。
+ */
+async function deliverInstructor(row: { logId: number; kind: MailKind; linkId: number }, now: Date): Promise<'sent' | 'failed' | 'cancelled'> {
+  if (row.kind !== 'instructor_weekly' && row.kind !== 'instructor_due') {
+    await markFailed(row.logId, '種類が合わない');
+    return 'failed';
+  }
+  const kind: InstructorMailKind = row.kind;
+  try {
+    if (kind === 'instructor_due') {
+      const queued = await getOne('SELECT created_at FROM recital_mail_log WHERE id = ?', [row.logId]);
+      const sameDay = queued?.created_at != null && todayJst(new Date(String(queued.created_at))) === todayJst(now);
+      if (!sameDay) return cancelLog(row.logId, 'stale_day');
+    }
+    const link = await getOne('SELECT event_key, email, revoked_at FROM recital_instructor_links WHERE id = ?', [row.linkId]);
+    if (!link) { await markFailed(row.logId, 'イントラの鍵が無い'); return 'failed'; }
+    if (link.revoked_at != null) return cancelLog(row.logId, 'revoked');
+    if (link.email == null || String(link.email).trim() === '') return cancelLog(row.logId, 'no_address');
+    const event = await getRecitalEvent(String(link.event_key));
+    if (!event) { await markFailed(row.logId, '発表会が無い'); return 'failed'; }
+    let to: string;
+    if (event.is_test === 1) {
+      to = (await getRecitalSettings(event.event_key)).test_mail_to.trim();
+      if (to === '') { await markFailed(row.logId, 'test_mail_to が空'); return 'failed'; }
+    } else {
+      to = String(link.email).trim();
+    }
+    if (!isMailConfigured()) { await markFailed(row.logId, 'メールの鍵が無い'); return 'failed'; }
+    // recitalInstructorDb はこのファイルを読むので、関数の中で読む（循環を作らない）
+    const { buildInstructorMailData } = await import('@/lib/recitalInstructorDb');
+    const data = await buildInstructorMailData(row.linkId, kind, now);
+    if (!data) return cancelLog(row.logId, 'nothing');
+    const { subject, text } = buildInstructorMail(kind, data);
+    await sendEmailNoBcc({ to, subject, text });
+  } catch (e) {
+    const err = sendErrorText(e);
+    console.error(`[recital] イントラ宛のメールを送れませんでした log=${row.logId} kind=${kind}`, err);
+    await markFailed(row.logId, err);
+    return 'failed';
+  }
+  await execute("UPDATE recital_mail_log SET status = 'sent', sent_at = ?, error = NULL WHERE id = ? AND status = 'waiting'", [nowUtcIso(now), row.logId]);
+  return 'sent';
+}
+
+async function deliverHousehold(
   row: { logId: number; kind: MailKind; householdId: number; dedupeKey: string | null },
   via: MailVia | undefined,
   now: Date,
@@ -491,24 +560,25 @@ export async function sendPaidMail(
   return { kind, ...r };
 }
 
-/** その発表会の待ちを古い順に limit 通まで出す（JST 8:00〜21:00 だけ。関数は60秒まで、残りは次の回） */
+/** その発表会の待ちを古い順に limit 通まで出す（JST 8:00〜21:00 だけ。関数は60秒まで、残りは次の回）。世帯宛もイントラ宛も同じ順で出す */
 export async function flushWaitingMails(eventKey: string, now: Date = new Date(), limit = 20): Promise<{ sent: number; failed: number }> {
   const out = { sent: 0, failed: 0 };
   if (!inSendWindow(now)) return out;
   const rows = await getAll(
-    "SELECT id, household_id, mail_kind, dedupe_key FROM recital_mail_log WHERE event_key = ? AND status = 'waiting' AND sent_at IS NULL ORDER BY id LIMIT ?",
+    "SELECT id, household_id, instructor_link_id, mail_kind, dedupe_key FROM recital_mail_log WHERE event_key = ? AND status = 'waiting' AND sent_at IS NULL ORDER BY id LIMIT ?",
     [eventKey, limit],
   );
   for (const r of rows) {
     const logId = Number(r.id);
     if (!(await claimLog(logId, now))) continue; // ほかの出し手が先に取った・取りやめになった
-    if (r.household_id == null) {
-      await markFailed(logId, '世帯が無い');
-      out.failed++;
-      continue;
-    }
+    // 世帯の行は世帯へ、イントラの行（Task 24）はイントラへ。相手の列が全部空の行は deliver が「世帯が無い」で失敗にする
     const res = await deliver(
-      { logId, kind: String(r.mail_kind) as MailKind, householdId: Number(r.household_id), dedupeKey: r.dedupe_key == null ? null : String(r.dedupe_key) },
+      {
+        logId, kind: String(r.mail_kind) as MailKind,
+        householdId: r.household_id == null ? null : Number(r.household_id),
+        instructorLinkId: r.instructor_link_id == null ? null : Number(r.instructor_link_id),
+        dedupeKey: r.dedupe_key == null ? null : String(r.dedupe_key),
+      },
       undefined,
       now,
     );
@@ -563,7 +633,7 @@ export async function maybeResendBankGuide(householdId: number): Promise<void> {
  * スタッフ宛の1通を、設定 staff_mail_to の全部に1通ずつ送る（写しは付けない）。記録は相手の列3つとも空の1行（同じ鍵の2回目は duplicate）。
  * 1人でも送れなければ行は failed（送れた人の分は送ったまま。送り直しはしない）。staff_mail_to が空なら行を cancelled にして、
  * notifyTaro に同じ件名と本文を出し no_address を返す。試しの発表会かどうかは見ない（呼ぶ側が外す）。
- * この行は household_id が空なので、flushWaitingMails（取った印を入れて入れる）・listMailTrouble・resendFailedMails の相手にならない。
+ * この行は相手の列が全部空なので、flushWaitingMails（取った印を入れて入れる）・listMailTrouble・resendFailedMails の相手にならない。
  * 記録の error とログには宛先を書かない（code だけ。R-18）。DB の失敗だけ投げる。
  */
 export async function sendStaffMail(
@@ -634,7 +704,7 @@ async function stillFitsMoney(kind: string, householdId: number): Promise<boolea
 }
 
 /**
- * 届かなかった（failed）・止まった（stuck）世帯の行を送り直す。世帯の行だけ（household_id が空の行＝スタッフ宛・イントラ宛は skipped）。
+ * 届かなかった（failed）・止まった（stuck）世帯の行とイントラ宛の行（Task 24）を送り直す。相手の列が全部空の行（スタッフ宛）は skipped。
  * 行を waiting・sent_at=NULL・error=NULL に戻してから、取って（claimLog）同じ行を deliver に通す。dedupe_key は変えない。
  * 1回 RESEND_MAX 行まで（それより後ろは skipped）。取りやめ・送った行・ふつうの待ち・JST 8:00〜21:00 の外・
  * 今のお金に合わなくなった完了・残りのメール（stillFitsMoney）は skipped（行は変えない）。
@@ -648,9 +718,9 @@ export async function resendFailedMails(
   const out = { sent: 0, failed: 0, skipped: logIds.length - ids.length };
   for (const [i, logId] of ids.entries()) {
     if (i >= RESEND_MAX || !inSendWindow(now)) { out.skipped++; continue; }
-    const r = await getOne('SELECT household_id, mail_kind, dedupe_key, status, sent_at FROM recital_mail_log WHERE id = ?', [logId]);
-    if (!r || r.household_id == null || !(String(r.status) === 'failed' || isStuckMail(r, now))) { out.skipped++; continue; }
-    if (!(await stillFitsMoney(String(r.mail_kind), Number(r.household_id)))) { out.skipped++; continue; }
+    const r = await getOne('SELECT household_id, instructor_link_id, mail_kind, dedupe_key, status, sent_at FROM recital_mail_log WHERE id = ?', [logId]);
+    if (!r || (r.household_id == null && r.instructor_link_id == null) || !(String(r.status) === 'failed' || isStuckMail(r, now))) { out.skipped++; continue; }
+    if (r.household_id != null && !(await stillFitsMoney(String(r.mail_kind), Number(r.household_id)))) { out.skipped++; continue; }
     // 見たときと同じ状態のときだけ戻す（ほかの出し手が先に動いたら戻さない）
     const reset = await execute(
       "UPDATE recital_mail_log SET status = 'waiting', sent_at = NULL, error = NULL WHERE id = ? AND status = ? AND sent_at IS ?",
@@ -658,7 +728,12 @@ export async function resendFailedMails(
     );
     if (reset.rowsAffected !== 1 || !(await claimLog(logId, now))) { out.skipped++; continue; }
     const res = await deliver(
-      { logId, kind: String(r.mail_kind) as MailKind, householdId: Number(r.household_id), dedupeKey: r.dedupe_key == null ? null : String(r.dedupe_key) },
+      {
+        logId, kind: String(r.mail_kind) as MailKind,
+        householdId: r.household_id == null ? null : Number(r.household_id),
+        instructorLinkId: r.instructor_link_id == null ? null : Number(r.instructor_link_id),
+        dedupeKey: r.dedupe_key == null ? null : String(r.dedupe_key),
+      },
       undefined,
       now,
     );
@@ -667,4 +742,17 @@ export async function resendFailedMails(
     else out.skipped++;   // 送る直前の見直しで取りやめ
   }
   return out;
+}
+
+// ---------- 段階2 Task 24：イントラ宛の待ち ----------
+
+/**
+ * イントラ宛の1通を「待ち」で積む（household_id は空・instructor_link_id に相手）。送るのは flushWaitingMails（見回りのア・15分おき）。
+ * 同じ鍵の2回目は duplicate。文は送る時に今の材料で作る（deliverInstructor）。記録には鍵も URL も入れない。
+ */
+export async function queueInstructorMail(
+  x: { eventKey: string; linkId: number; kind: InstructorMailKind; dedupeKey: string }, now: Date = new Date(),
+): Promise<{ status: 'waiting' | 'duplicate' }> {
+  const { duplicate } = await insertLog(x.eventKey, null, x.kind, x.dedupeKey, now, false, x.linkId);
+  return { status: duplicate ? 'duplicate' : 'waiting' };
 }

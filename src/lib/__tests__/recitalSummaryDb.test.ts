@@ -138,3 +138,23 @@ describe('getSummaryFacts（t-sum-audit）：総点検と名簿を固める日�
     expect({ auditDone: f.auditDone, overdueRefs: f.overdueRefs }).toEqual({ auditDone: true, overdueRefs: ['2002'] });
   });
 });
+
+describe('getSummaryFacts（t-sum-ask）：イントラに貼る文（Task 24）', async () => {
+  const ev = 't-sum-ask';
+  await seedEvent(ev, { settings: OPEN });
+  const add = async (no: number, title: string, due: string | null, stage: number) => core.execute(
+    `INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, due_on, stage, sort_order, created_at) VALUES (?, ?, ?, 'instructor', ?, ?, ?, ?, ?)`,
+    [ev, no, `a${String(no).padStart(2, '0')}`, title, due, stage, no, iso('2026-12-17 09:00')],
+  );
+  await add(2, '自分のTシャツのサイズ', '2027-01-31', 2);
+  await add(3, 'リハに出られる日', null, 2);
+  await add(13, '自分の写真', '2027-02-21', 3);
+
+  it('期限の前の週（1/25）は頼みごと2の文・期限の無い物と段階3の物は入らない（2/15 の週も出ない）・無い週は空', async () => {
+    const f = await sumDb.getSummaryFacts(ev, at('2027-01-25 08:20'));
+    expect(f.askLines.join('\n')).toContain('今週の締切は1つです。①自分のTシャツのサイズ（1/31（日）まで）。');
+    expect(f.askLines.join('\n')).not.toMatch(/リハ|写真/);
+    expect((await sumDb.getSummaryFacts(ev, at('2027-02-15 08:20'))).askLines).toEqual([]);
+    expect((await sumDb.getSummaryFacts(ev, at('2027-01-18 08:20'))).askLines).toEqual([]);
+  });
+});

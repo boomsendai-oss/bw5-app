@@ -708,6 +708,32 @@ describe('runPatrol', () => {
     });
   });
 
+  it('runPatrol：イントラ宛の締切のメールを積む（①が失敗した朝も）・投げたら行は running のまま', async () => {
+    const { ek } = await setup({ isTest: 0 });
+    retrieve.mockRejectedValue(new Error('stripe down'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const due = vi.spyOn(patrolSteps, 'instructorDue').mockResolvedValue(0);
+    try {
+      await runPatrol(ek, NOW);
+      expect(due).toHaveBeenCalledWith(ek, NOW);
+    } finally {
+      due.mockRestore();
+    }
+    const { ek: ek2 } = await setup({ isTest: 1 });
+    retrieve.mockResolvedValue(OPEN);
+    const boom = vi.spyOn(patrolSteps, 'instructorDue').mockRejectedValueOnce(new Error('db: teacher@example.com'));
+    try {
+      await runPatrol(ek2, NOW);
+      expect(boom).toHaveBeenCalledTimes(1);
+      expect((await patrolRows(ek2))[0].check_result).toBe('running');
+      expect(flush).toHaveBeenCalledWith(ek2, NOW);
+      expect(err.mock.calls.flat().join(' ')).not.toMatch(/@/);
+    } finally {
+      boom.mockRestore();
+      err.mockRestore();
+    }
+  });
+
   // 手元のファイル DB（libsql の file:）は、書き込みが同時に来ると SQLITE_BUSY になり、接続が使えないまま残る（recitalEntryDb.test.ts の説明のとおり）。
   // 本物の同時の試験は Turso の試しの DB に向けて回す（RECITAL_TEST_DB_URL）。いちばん最後に置く。
   it.skipIf(LOCAL_FILE_DB)('runPatrol：同時に2回呼んでも見回りの行は1つ（Turso の試しの DB で回す）', async () => {

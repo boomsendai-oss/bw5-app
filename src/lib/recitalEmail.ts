@@ -6,7 +6,10 @@
 import type { MoneySummary } from '@/lib/recital';
 
 export type MailKind = 'receipt' | 'change' | 'complete' | 'extra_complete' | 'remaining' | 'resend_url' | 'bank_guide'
-  | 'pay_guide' | 'maybe_notice' | 'pay_request' | 'pay_remind' | 'bank_unconfirmed' | 'weekly_summary' | 'patrol_failed';
+  | 'pay_guide' | 'maybe_notice' | 'pay_request' | 'pay_remind' | 'bank_unconfirmed' | 'weekly_summary' | 'patrol_failed'
+  | 'instructor_weekly' | 'instructor_due';
+/** イントラ宛の2つ（段階2 Task 24。設計書 7-3「イントラ宛の自動メールは、その段階で作るときに足す」） */
+export type InstructorMailKind = 'instructor_weekly' | 'instructor_due';
 export type MailVia = 'card' | 'bank' | 'cash' | 'adjust';
 
 /**
@@ -499,10 +502,50 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       break;
     case 'patrol_failed':
       throw new Error('recital_mail:not_built');
+    case 'instructor_weekly':
+    case 'instructor_due':
+      // イントラ宛は世帯の data を持たない。buildInstructorMail を使う（recitalMail.ts の deliver のイントラの枝）
+      throw new Error('recital_mail:use_buildInstructorMail');
     case 'weekly_summary':
       // 週のまとめはスタッフ宛で世帯の data を持たない。文は recitalSummary.ts の buildWeeklySummary の返す物をそのまま使い、
       // recitalMail.ts の sendStaffMail で送る（この関数を通さない）
       throw new Error('recital_mail:use_buildWeeklySummary');
   }
   return { subject, text: lines.join('\n') + '\n' };
+}
+
+// ---------- 段階2 Task 24：イントラ宛の2つ（文は計画で書いた仮の文。12/8 に TARO が見る） ----------
+
+/**
+ * イントラ宛のメールの材料（recitalInstructorDb.ts の buildInstructorMailData が作る）。名前はイントラ本人の名前だけ（生徒の名前は入れない）。
+ * works＝自分の作品ごとの人数（label は「作品の名前（W番号）」）。inDelta＝先週からの「出る」の増減。
+ * asks＝期限が近い頼みごと（dueLabel は '1月31日（日）'）。url はイントラのページ（鍵入り。記録・ログには残さない）。
+ */
+export type InstructorMailData = {
+  name: string;
+  url: string;
+  works: { label: string; inCount: number; inDelta: number; maybeCount: number }[];
+  asks: { title: string; dueLabel: string }[];
+};
+
+const deltaLabel = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `-${-n}` : '±0');
+
+export function buildInstructorMail(kind: InstructorMailKind, d: InstructorMailData): { subject: string; text: string } {
+  const askLines = d.asks.map((a) => `${a.title}（${a.dueLabel}まで）`);
+  if (kind === 'instructor_weekly') {
+    return {
+      subject: `${SUBJECT_HEAD} 今週の人数`,
+      text: [
+        `${d.name}さん　おつかれさまです。`,
+        ...d.works.map((w) => `${w.label}　出る ${w.inCount}人（先週から ${deltaLabel(w.inDelta)}）／迷っている ${w.maybeCount}人`),
+        ...askLines,
+        'くわしくは、いつものページで。',
+        d.url,
+      ].join('\n') + '\n',
+    };
+  }
+  return {
+    subject: `${SUBJECT_HEAD} 締切が近いお願い`,
+    text: [`${d.name}さん　おつかれさまです。`, ...askLines, '決まってる分だけでOKです。', d.url].join('\n') + '\n',
+  };
 }

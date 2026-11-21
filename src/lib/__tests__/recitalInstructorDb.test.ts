@@ -20,6 +20,15 @@ vi.mock('@/lib/db', async (importOriginal) => {
   };
 });
 
+// 送る口は mock（本物のメールは1通も出さない）
+type SendArg = { to: string; subject: string; text?: string };
+const sent = vi.hoisted(() => ({ calls: [] as { to: string; subject: string; text?: string }[] }));
+vi.mock('@/lib/email', () => ({
+  isMailConfigured: () => true,
+  sendEmailNoBcc: async (o: SendArg) => { sent.calls.push(o); },
+  sendEmail: async (o: SendArg) => { sent.calls.push(o); },
+}));
+
 let core: typeof import('../db');
 let db: typeof import('../recitalInstructorDb');
 
@@ -413,5 +422,185 @@ describe('loadInstructorPage', () => {
     expect(feb3?.works.flatMap((w) => w.people).map((p) => p.status)).toEqual(['in']);
     expect((await db.loadInstructorPage(link.token, new Date('2027-01-31T03:00:00.000Z')))?.passedCount).toBeNull();
     expect((await db.loadInstructorPage(link.token, new Date('2027-02-08T03:00:00.000Z')))?.passedCount).toBeNull();
+  });
+});
+
+// ---------- Task 24：イントラへの自動メール ----------
+
+describe('イントラへの自動メール（queueInstructorMails・flushWaitingMails）', () => {
+  const at = (jst: string) => new Date(jst.replace(' ', 'T') + ':00+09:00');
+  const MON = at('2027-01-25 08:20');
+  let mail: typeof import('../recitalMail');
+  beforeAll(async () => { mail = await import('../recitalMail'); });
+
+  async function setEmail(linkId: number, email: string | null) {
+    await core.execute('UPDATE recital_instructor_links SET email = ? WHERE id = ?', [email, linkId]);
+  }
+  async function addAsk(ev: string, no: number, target: 'work' | 'instructor', title: string, due: string | null, stage: number): Promise<number> {
+    const r = await core.execute(
+      `INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, due_on, stage, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [ev, no, `a${String(no).padStart(2, '0')}`, target, title, due, stage, no, NOW],
+    );
+    return Number(r.lastInsertRowid);
+  }
+  const mailRows = async (ev: string) => core.getAll(
+    'SELECT household_id, instructor_link_id, mail_kind, dedupe_key, status, error FROM recital_mail_log WHERE event_key = ? ORDER BY id', [ev],
+  );
+  /** 発表会・作品・担当2人（A＝届け先あり、B＝なし）・鍵 */
+  async function seedMailEvent(ev: string, o: { isTest: boolean }) {
+    await seedEvent(ev, { isTest: o.isTest, settings: { test_mail_to: 'test@example.com', entry_open_at: '2026-12-15 12:00', bank_close_on: '2027-03-31' } });
+    const w1 = await seedWork(ev, 'W01', { title: 'はじまり' });
+    const w2 = await seedWork(ev, 'W02', { title: 'ほかの作品' });
+    await assign(ev, w1, 61, '試験先生');
+    await assign(ev, w2, 62, 'ほかの先生');
+    const a = await db.issueInstructorLink(ev, { instructorId: 61, displayName: '試験先生', linkKind: 'instructor' }, NAME);
+    const b = await db.issueInstructorLink(ev, { instructorId: 62, displayName: 'ほかの先生', linkKind: 'instructor' }, NAME);
+    await setEmail(a.linkId, 'teacher-a@example.com');
+    return { w1, w2, a, b };
+  }
+
+  it('月曜の人数のメール：届け先のある人だけ・増減・同じ週の2回目は duplicate', async () => {
+    const ev = 't-ins-weekly';
+    const { w1, a } = await seedMailEvent(ev, { isTest: false });
+    const h = await seedHousehold(ev, { people: [
+      { casts: [[w1, 'in']] }, { casts: [[w1, 'in']] }, { casts: [[w1, 'maybe']] }, { casts: [[w1, 'out']] }, { casts: [[w1, 'in']] },
+    ] });
+    const casts = (await core.getAll('SELECT id, person_id FROM recital_casts WHERE event_key = ? ORDER BY id', [ev])).map((r) => Number(r.id));
+    const ago = (days: number) => new Date(MON.getTime() - days * 86_400_000).toISOString();
+    // 出る：3日前・10日前・1日前の申込（7日で +2）／やめた：20日前の申込を2日前にやめた（−1）→ 先週から +1
+    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(3), casts[0]]);
+    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(10), casts[1]]);
+    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(10), casts[2]]);
+    await core.execute('UPDATE recital_casts SET applied_at = ?, withdrawn_at = ? WHERE id = ?', [ago(20), ago(2), casts[3]]);
+    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(1), casts[4]]);
+    void h;
+
+    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 1 });
+    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 0 }); // 2回目は duplicate
+    const rows = await mailRows(ev);
+    expect(rows).toEqual([{ household_id: null, instructor_link_id: a.linkId, mail_kind: 'instructor_weekly', dedupe_key: `instructor_weekly:${a.linkId}:2027-01-25`, status: 'waiting', error: null }]);
+
+    sent.calls.length = 0;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await mail.flushWaitingMails(ev, MON)).toEqual({ sent: 1, failed: 0 });
+    expect(sent.calls).toHaveLength(1);
+    expect(sent.calls[0].to).toBe('teacher-a@example.com');
+    expect(sent.calls[0].subject).toBe('【BOOM】BW6 今週の人数');
+    expect(sent.calls[0].text).toContain('試験先生さん　おつかれさまです。');
+    expect(sent.calls[0].text).toContain('はじまり（W01）　出る 3人（先週から +1）／迷っている 1人');
+    expect(sent.calls[0].text).not.toContain('ほかの作品');
+    expect(sent.calls[0].text).toContain(`/bw6/i?t=${a.token}`);
+    expect((await mailRows(ev))[0].status).toBe('sent');
+    // 記録とログに鍵（URL）を残さない
+    const logs = await core.getAll('SELECT * FROM recital_mail_log WHERE event_key = ?', [ev]);
+    expect(JSON.stringify(logs)).not.toContain(a.token);
+    expect(JSON.stringify(err.mock.calls)).not.toContain(a.token);
+    err.mockRestore();
+  });
+
+  it('月曜の人数のメール：期限が7日以内の頼みごとがある週はその行が入る', async () => {
+    const ev = 't-ins-weekly-ask';
+    const { w1 } = await seedMailEvent(ev, { isTest: false });
+    await seedHousehold(ev, { people: [{ casts: [[w1, 'in']] }] });
+    await addAsk(ev, 2, 'instructor', '自分のTシャツのサイズ', '2027-01-31', 2);
+    await addAsk(ev, 13, 'instructor', '自分の写真', '2027-01-30', 3); // 段階3の物は入れない
+    const JAN18 = at('2027-01-18 08:20');
+    await db.queueInstructorMails(ev, JAN18, 'instructor_weekly');
+    sent.calls.length = 0;
+    await mail.flushWaitingMails(ev, JAN18);
+    expect(sent.calls).toHaveLength(1);
+    expect(sent.calls[0].text).not.toContain('Tシャツ'); // 1/31 は 1/18 の週（〜1/24）の外
+    await db.queueInstructorMails(ev, MON, 'instructor_weekly');
+    sent.calls.length = 0;
+    await mail.flushWaitingMails(ev, MON);
+    expect(sent.calls).toHaveLength(1);
+    const text = String(sent.calls[0].text);
+    expect(text).toContain('自分のTシャツのサイズ（1月31日（日）まで）\nくわしくは、いつものページで。');
+    expect(text).not.toContain('自分の写真');
+  });
+
+  it('期限の3日前（1/28）と当日（1/31）に頼みごと2のメール・すんだの人には出ない・stage 3 の頼みごと（4・13 の 2/21 など）は 2/18 にも出ない', async () => {
+    const ev = 't-ins-due';
+    const { b } = await seedMailEvent(ev, { isTest: false });
+    await setEmail(b.linkId, 'teacher-b@example.com');
+    const ask2 = await addAsk(ev, 2, 'instructor', '自分のTシャツのサイズ', '2027-01-31', 2);
+    await addAsk(ev, 3, 'instructor', 'リハに出られる日', null, 2);
+    await addAsk(ev, 4, 'work', '正式な名前と読み', '2027-02-21', 3);
+    await addAsk(ev, 13, 'instructor', '自分の写真（アー写）と、名前の読み', '2027-02-21', 3);
+    // B は頼みごと2がすんだ
+    await db.setAskAnswer({ askId: ask2, instructorLinkId: b.linkId, workId: null, status: 'checked', answer: { size: 'M' } }, NAME);
+
+    const linkA = (await core.getOne('SELECT id FROM recital_instructor_links WHERE event_key = ? AND instructor_id = 61', [ev]))!.id;
+    expect(await db.queueInstructorMails(ev, at('2027-01-27 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await db.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 1 });
+    expect(await db.queueInstructorMails(ev, at('2027-01-28 08:05'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await db.queueInstructorMails(ev, at('2027-01-29 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await db.queueInstructorMails(ev, at('2027-01-31 08:00'), 'instructor_due')).toEqual({ queued: 1 });
+    expect(await db.queueInstructorMails(ev, at('2027-02-18 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await db.queueInstructorMails(ev, at('2027-02-21 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect((await mailRows(ev)).map((r) => r.dedupe_key)).toEqual([`instructor_due:${linkA}:a02:2027-01-28`, `instructor_due:${linkA}:a02:2027-01-31`]);
+
+    // 当日の分を当日に出す（1/28 の分は日がちがうので取りやめ stale_day）
+    sent.calls.length = 0;
+    expect(await mail.flushWaitingMails(ev, at('2027-01-31 08:00'))).toEqual({ sent: 1, failed: 0 });
+    expect(sent.calls[0].subject).toBe('【BOOM】BW6 締切が近いお願い');
+    expect(sent.calls[0].to).toBe('teacher-a@example.com');
+    expect(sent.calls[0].text).toContain('自分のTシャツのサイズ（1月31日（日）まで）\n決まってる分だけでOKです。');
+    expect(sent.calls[0].text).not.toMatch(/リハ|写真|正式な/);
+    expect((await mailRows(ev)).map((r) => [r.status, r.error])).toEqual([['cancelled', 'stale_day'], ['sent', null]]);
+  });
+
+  it('積んだイントラ宛の待ちの行が flushWaitingMails で「世帯が無い」の失敗にならず、links.email へ送られる・試しの発表会は test_mail_to へ', async () => {
+    const ev = 't-ins-flush-test';
+    const { w1, a, b } = await seedMailEvent(ev, { isTest: true });
+    await seedHousehold(ev, { people: [{ casts: [[w1, 'in']] }] });
+    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 1 });
+    // 届け先の無い鍵の行・止めた鍵の行・相手の列が3つとも空の行（手で入れた待ち）
+    const ins = (link: number | null, key: string) => core.execute(
+      `INSERT INTO recital_mail_log (event_key, household_id, instructor_link_id, mail_kind, dedupe_key, status, created_at) VALUES (?, NULL, ?, 'instructor_weekly', ?, 'waiting', ?)`,
+      [ev, link, key, MON.toISOString()],
+    );
+    await ins(b.linkId, 'x-noaddr');
+    const c = await db.issueInstructorLink(ev, { instructorId: 63, displayName: '止めた先生', linkKind: 'instructor' }, NAME);
+    await setEmail(c.linkId, 'teacher-c@example.com');
+    await db.revokeInstructorLink(c.linkId, NAME);
+    await ins(c.linkId, 'x-revoked');
+    await ins(null, 'x-nobody');
+
+    sent.calls.length = 0;
+    expect(await mail.flushWaitingMails(ev, MON)).toEqual({ sent: 1, failed: 1 });
+    expect(sent.calls.map((x) => x.to)).toEqual(['test@example.com']);
+    expect((await mailRows(ev)).map((r) => [r.instructor_link_id, r.status, r.error])).toEqual([
+      [a.linkId, 'sent', null],
+      [b.linkId, 'cancelled', 'no_address'],
+      [c.linkId, 'cancelled', 'revoked'],
+      [null, 'failed', '世帯が無い'],
+    ]);
+  });
+});
+
+describe('setInstructorEmail', () => {
+  it('setInstructorEmail：止めた鍵では ok:false・形のちがうメールは ok:false', async () => {
+    const ev = 't-ins-email';
+    await seedEvent(ev, { isTest: true });
+    const a = await db.issueInstructorLink(ev, { instructorId: 71, displayName: '試験先生', linkKind: 'instructor' }, NAME);
+    const emailOf = async (id: number) => (await core.getOne('SELECT email FROM recital_instructor_links WHERE id = ?', [id]))?.email ?? null;
+
+    expect(await db.setInstructorEmail(a.token, '  Teacher@Example.COM ')).toEqual({ ok: true });
+    expect(await emailOf(a.linkId)).toBe('teacher@example.com');
+    for (const bad of ['', 'abc', 'a@b', 'a b@example.com', `${'x'.repeat(250)}@example.com`]) {
+      expect(await db.setInstructorEmail(a.token, bad)).toEqual({ ok: false });
+    }
+    expect(await emailOf(a.linkId)).toBe('teacher@example.com');
+    // null は届け先を消す（入れなくても使える）
+    expect(await db.setInstructorEmail(a.token, null)).toEqual({ ok: true });
+    expect(await emailOf(a.linkId)).toBeNull();
+    // 形のちがう鍵・無い鍵
+    expect(await db.setInstructorEmail('abc', 'teacher@example.com')).toEqual({ ok: false });
+    expect(await db.setInstructorEmail('0'.repeat(48), 'teacher@example.com')).toEqual({ ok: false });
+    // 止めた鍵
+    await db.revokeInstructorLink(a.linkId, NAME);
+    expect(await db.setInstructorEmail(a.token, 'teacher@example.com')).toEqual({ ok: false });
+    expect(await emailOf(a.linkId)).toBeNull();
   });
 });

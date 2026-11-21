@@ -1,7 +1,7 @@
 // BW6 発表会（段階1）のメールの文面（純）と sendEmailNoBcc の試験。Task 10。
 // 見本の値は設計書 04 4-2・07 7-8・決まりの紙 2-24 のまま（整理番号 4827 は検査に合わない見本の番号）。
 import { describe, it, expect, vi } from 'vitest';
-import { buildRecitalMail, type RecitalMailData } from '../recitalEmail';
+import { buildInstructorMail, buildRecitalMail, type RecitalMailData } from '../recitalEmail';
 
 const D: RecitalMailData = {
   contactName: 'ヤマダ ハナコ',
@@ -285,5 +285,36 @@ describe('maybe_notice', () => {
       'このメールに心当たりがないときは、そのままにしてください。',
       '',
     ].join('\n'));
+  });
+});
+
+// ---------- 段階2 Task 24：イントラ宛の2つ（文は仮。12/8 に TARO が見る） ----------
+describe('buildInstructorMail', () => {
+  const URL = 'https://event.boom-sendai.com/bw6/i?t=' + 'b'.repeat(48);
+  it('instructor_weekly：作品ごとの人数と増減・期限が近い頼みごとの行は「くわしくは」の前', () => {
+    const m = buildInstructorMail('instructor_weekly', {
+      name: '試験先生', url: URL,
+      works: [{ label: 'はじまり（W01）', inCount: 5, inDelta: 2, maybeCount: 1 }, { label: '円をえがく（W03）', inCount: 3, inDelta: -1, maybeCount: 0 }, { label: '三つめ（W05）', inCount: 0, inDelta: 0, maybeCount: 0 }],
+      asks: [{ title: '自分のTシャツのサイズ', dueLabel: '1月31日（日）' }],
+    });
+    expect(m.subject).toBe('【BOOM】BW6 今週の人数');
+    expect(m.text).toBe([
+      '試験先生さん　おつかれさまです。',
+      'はじまり（W01）　出る 5人（先週から +2）／迷っている 1人',
+      '円をえがく（W03）　出る 3人（先週から -1）／迷っている 0人',
+      '三つめ（W05）　出る 0人（先週から ±0）／迷っている 0人',
+      '自分のTシャツのサイズ（1月31日（日）まで）',
+      'くわしくは、いつものページで。',
+      URL,
+    ].join('\n') + '\n');
+  });
+  it('instructor_due：締切が近いお願いの一覧', () => {
+    const m = buildInstructorMail('instructor_due', { name: '試験先生', url: URL, works: [], asks: [{ title: '自分のTシャツのサイズ', dueLabel: '1月31日（日）' }] });
+    expect(m.subject).toBe('【BOOM】BW6 締切が近いお願い');
+    expect(m.text).toBe(['試験先生さん　おつかれさまです。', '自分のTシャツのサイズ（1月31日（日）まで）', '決まってる分だけでOKです。', URL].join('\n') + '\n');
+  });
+  it('buildRecitalMail にイントラ宛を渡すと投げる（世帯の data では作らない）', () => {
+    expect(() => buildRecitalMail('instructor_weekly', D)).toThrow('recital_mail:use_buildInstructorMail');
+    expect(() => buildRecitalMail('instructor_due', D)).toThrow('recital_mail:use_buildInstructorMail');
   });
 });

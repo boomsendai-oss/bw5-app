@@ -2,11 +2,17 @@
 // 数は最初の画面と同じ関数から取る（出る人・お支払い＝countRecitalPeople、見てほしいこと＝listAttention、返金の待ち＝readMoneyBand、
 // 手で入れた入金＝listManualMoneyRows）。条件を2か所に持たない。名前・メール・電話は返さない（数と整理番号だけ）。
 // 文は recitalSummary.ts の buildWeeklySummary。
+// Task 24：askLines＝今日から7日以内に期限が来る段階2の頼みごとの「イントラに貼る文」（文5。人の名前は出さない）。
 import { getAll } from '@/lib/db';
 import { isIsoDate, nowUtcIso, shiftDays, todayJst } from '@/lib/dateJst';
-import { countRecitalPeople, getRecitalSettings, listAttention, readMoneyByHousehold } from '@/lib/recitalDb';
+import { countRecitalPeople, getRecitalEvent, getRecitalSettings, listAttention, readMoneyByHousehold } from '@/lib/recitalDb';
+import { askDueOn, instructorAskLines } from '@/lib/recitalInstructor';
+import { listAsks } from '@/lib/recitalInstructorDb';
 import { listManualMoneyRows, readMoneyBand } from '@/lib/recitalMoneyView';
 import type { SummaryFacts } from '@/lib/recitalSummary';
+
+/** 「イントラに貼る文」に入れる頼みごとの段階（4〜13 は入れる所が段階3。イントラ宛の自動メールと同じ） */
+const ASK_LINES_STAGE = 2;
 
 /** 「この7日」 */
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -27,6 +33,7 @@ export async function getSummaryFacts(eventKey: string, now: Date): Promise<Summ
   const sinceUtc = nowUtcIso(new Date(sinceMs));
   const today = todayJst(now);
   const s = await getRecitalSettings(eventKey);
+  const showDate = (await getRecitalEvent(eventKey))?.show_date ?? '';
 
   const counts = await countRecitalPeople(eventKey, now);
   const attention = await listAttention(eventKey, now);
@@ -91,6 +98,11 @@ export async function getSummaryFacts(eventKey: string, now: Date): Promise<Summ
     unopenedHouseholds,
     rosterFixWarn,
     outputsLines: [], // Task 25 で入る
-    askLines: [], // Task 24 で入る
+    askLines: instructorAskLines(
+      (await listAsks(eventKey))
+        .filter((a) => a.stage === ASK_LINES_STAGE)
+        .map((a) => ({ title: a.title, dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate) })),
+      today,
+    ),
   };
 }

@@ -1,6 +1,7 @@
 // BW6 発表会（段階2 Task 13）のイントラの鍵まわりの純関数。DB にさわらない。
 // URL（RECITAL_PUBLIC_ORIGIN）・頼みごとの期限・スタッフの画面の並び・貼る文3（設計書 7-10）。
 // Task 14：イントラのページ（/bw6/i）の名簿・頼みごとの並び・「迷っていた ◯人が外れました」の出す期間。
+// Task 24：週のまとめに入れる「イントラに貼る文」（文5）と、締切が近いお願いのメールの日の決め方。
 import { isIsoDate, shiftDays, weekdayJst } from '@/lib/dateJst';
 import { RECITAL_PUBLIC_ORIGIN, gradeRank, schoolGrade } from '@/lib/recital';
 import { normalizeKana } from '@/lib/csvUtil';
@@ -215,4 +216,57 @@ export function passedNoticeOf(changeCloseAt: string, today: string, count: numb
   if (!isIsoDate(closeDate)) return null;
   if (today < shiftDays(closeDate, 1) || today > shiftDays(closeDate, 7)) return null;
   return count;
+}
+
+// ---------- Task 24：イントラへの自動メールと、週のまとめの「イントラに貼る文」 ----------
+
+/** 「今週」の締切＝今日から6日あと まで（月曜に見れば日曜まで。7日分） */
+const ASK_SOON_LAST_OFFSET = 6;
+/** 締切の知らせ：期限の3日前と当日の朝 */
+const DUE_NOTICE_BEFORE_DAYS = 3;
+const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
+
+/** 期限の日 '1月31日（日）'（メールの文に使う） */
+export function dueDateLabel(dueOn: string): string {
+  const [, m, d] = dueOn.split('-').map(Number);
+  return `${m}月${d}日（${WEEKDAY_JA[weekdayJst(dueOn)]}）`;
+}
+
+/** 今日から7日以内（今日〜6日あと）に期限が来る物（期限の順。同じ日は渡した順） */
+export function asksDueSoon<T extends { dueOn: string | null }>(asks: T[], todayJst: string): (T & { dueOn: string })[] {
+  const last = shiftDays(todayJst, ASK_SOON_LAST_OFFSET);
+  return asks
+    .map((a, i) => ({ a, i }))
+    .filter((x): x is { a: T & { dueOn: string }; i: number } => x.a.dueOn != null && isIsoDate(x.a.dueOn) && x.a.dueOn >= todayJst && x.a.dueOn <= last)
+    .sort((x, y) => (x.a.dueOn === y.a.dueOn ? x.i - y.i : x.a.dueOn < y.a.dueOn ? -1 : 1))
+    .map((x) => x.a);
+}
+
+/**
+ * 週のまとめに入れる「イントラ全体のLINEグループに貼る文」（設計書 7-10 の文5・1767行の例の形）。
+ * 今日から7日以内に期限が来る頼みごとだけ。人の名前は出さない。無い週は []（まとめに「今週、イントラに貼る文はありません。」）。
+ */
+export function instructorAskLines(asks: { title: string; dueOn: string | null }[], todayJst: string): string[] {
+  const soon = asksDueSoon(asks, todayJst);
+  if (soon.length === 0) return [];
+  const items = soon.map((a, i) => `${CIRCLED[i] ?? `(${i + 1})`}${a.title}（${dueLabel(a.dueOn)}）`).join('');
+  return [`おつかれさまです。今週の締切は${soon.length}つです。${items}。決まってる分だけでOKです。入れる所は、それぞれのノートのURLからどうぞ`];
+}
+
+/**
+ * 締切が近いお願いのメール（期限の3日前と当日の朝）。
+ * triggerKey＝今日が「期限の3日前」か「期限の当日」の、すんでいない頼みごと（期限の近い順で最初の物。無ければ null＝今日は出さない）。
+ * items＝すんでいない物で、期限が今日〜3日あと の物（期限の近い順。1通にまとめる）。期限の無い物・過ぎた物は入れない。
+ * 渡す頼みごとは呼ぶ側で段階（stage = 2）に絞っておく。
+ */
+export function instructorDuePlan(
+  asks: { askKey: string; title: string; dueOn: string | null; done: boolean }[], todayJst: string,
+): { triggerKey: string | null; items: { title: string; dueOn: string }[] } {
+  const last = shiftDays(todayJst, DUE_NOTICE_BEFORE_DAYS);
+  const open = asks
+    .filter((a): a is typeof a & { dueOn: string } => !a.done && a.dueOn != null && isIsoDate(a.dueOn) && a.dueOn >= todayJst && a.dueOn <= last)
+    .sort((a, b) => (a.dueOn === b.dueOn ? 0 : a.dueOn < b.dueOn ? -1 : 1));
+  const trigger = open.find((a) => a.dueOn === todayJst || a.dueOn === last);
+  if (!trigger) return { triggerKey: null, items: [] };
+  return { triggerKey: trigger.askKey, items: open.map((a) => ({ title: a.title, dueOn: a.dueOn })) };
 }

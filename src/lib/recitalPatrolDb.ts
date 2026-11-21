@@ -7,6 +7,8 @@
 // 取り込みが古い朝に止めた回は、束の入口（bank-rows の commit）が runPatrol(…, { from: 'commit' }) でその日のうちに出す（K211）。
 // 見回りの記録は recital_imports の kind='patrol' の行（列は足さない）。1日に1行だけ（一意の決まりは置かないので、書き込みの中で「無ければ入れる」）。
 // ログ・知らせに、名前・金額・宛先を入れない（知らせは発表会と日付だけ）。
+// 段階2 Task 24：迷っている作品の知らせのあとに、イントラ宛の締切が近いお願い（頼みごとの期限の3日前と当日。queueInstructorMails(…, 'instructor_due')）を積む。
+// 家庭への催促ではないので、催促を止める・①の失敗・取り込みが古い朝では止めない（夜8時より後だけ積まない）。投げたら行を running のまま残す（追い打ちがやり直す）。
 import { STAFF_ORIGIN } from '@/lib/appOrigin';
 import { getOne, withWriteTx, execute } from '@/lib/db';
 import { nowUtcIso, todayJst } from '@/lib/dateJst';
@@ -21,6 +23,7 @@ import {
   PATROL_NG_RECHECK, PATROL_OK, PATROL_OK_NIGHT, PATROL_OK_RECHECK_LATE, PATROL_OK_STALE, PATROL_RUNNING, isPatrolFinished, patrolFailedMail,
 } from '@/lib/recitalPatrol';
 import { isStaleMorning, remindToday, type RemindKind } from '@/lib/recitalRemind';
+import { queueInstructorMails } from '@/lib/recitalInstructorDb';
 import { PassedAutoError, applyPassedAuto, countUnconfirmedTargets, loadRemindFacts, queueMaybeNotices, queueRemindMails } from '@/lib/recitalRemindDb';
 
 export type PatrolResult = {
@@ -46,6 +49,8 @@ type PatrolSteps = {
   unconfirmed: (eventKey: string, now: Date) => Promise<UnconfirmedStepResult>;
   /** ② 催促（今日の pay_guide・pay_request・pay_remind。今日が②の日でなければ何もしない）。見た世帯・積んだ数・もう積んであった数・7番で止めた世帯（Task 17） */
   remind: (eventKey: string, now: Date, excludeHouseholds?: readonly number[]) => Promise<RemindStepResult>;
+  /** イントラ宛の締切が近いお願い（今日が期限の3日前か当日の頼みごとがある人だけ）。積んだ数（Task 24） */
+  instructorDue: (eventKey: string, now: Date) => Promise<number>;
 };
 
 /** ②で出すメール（maybe_notice は ②とは別の段 patrolSteps.maybe。取り込みが古い朝にも止めない） */
@@ -69,6 +74,9 @@ export const patrolSteps: PatrolSteps = {
   async remind(eventKey, now, excludeHouseholds) {
     const r = await queueRemindMails(eventKey, now, { kinds: PATROL_REMIND_KINDS, unconfirmed: false, excludeHouseholds });
     return { considered: r.considered, reminded: r.queued, existing: r.duplicate, skippedByRow7: r.skippedByReview };
+  },
+  async instructorDue(eventKey, now) {
+    return (await queueInstructorMails(eventKey, now, 'instructor_due')).queued;
   },
 };
 
@@ -378,10 +386,20 @@ export async function runPatrol(
     }
   }
 
+  // イントラ宛の締切が近いお願い（家庭への催促ではないので、催促を止める・①の失敗・取り込みが古い朝でも止めない）
+  if (!afterNightLine(now)) {
+    try {
+      await patrolSteps.instructorDue(eventKey, now);
+    } catch (e) {
+      stepFailed = true;
+      console.error(`[recital-patrol] イントラ宛の締切のメールを積めませんでした event=${eventKey}`, errText(e));
+    }
+  }
+
   // ア 待っていたメール（今積んだ物も、古い順に）
   out.flushed = await flushSafely(eventKey, now, flushLimit);
 
-  // 見送り・イ・②・迷っている作品の知らせが投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない。
+  // 見送り・イ・②・迷っている作品の知らせ・イントラ宛の締切のメールが投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない。
   // ただし①が失敗した朝は、投げても ng:recheck を書く（「今朝の催促は、止まりました」を送るので、あとで①が通っても②は出さない＝ok:recheck_late）
   if (passedFailed) stepFailed = true;
   const upd = stepFailed && recheckOk

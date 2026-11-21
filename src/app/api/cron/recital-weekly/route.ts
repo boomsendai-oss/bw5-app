@@ -9,12 +9,15 @@
 // （staff_mail_to の全部に1通ずつ。空なら TARO への知らせ。同じ日の2回目は duplicate）。
 // 試しの発表会（is_test=1）には送らない（SQL とコードの両方で外す）。1つの発表会が落ちても、ほかは続ける。
 // 返す物とログに、名前・金額を入れない（返すのは送った数だけ）。
+// 段階2 Task 24：同じ月曜の朝に、イントラ宛の「今週の人数」（queueInstructorMails(…, 'instructor_weekly')）を積む。こちらは試しの発表会でも積む
+// （送る時に test_mail_to へすりかわる）。送るのは待ちを出す回（見回りのア・15分おき）。積むのが落ちても週のまとめは止めない。
 import { NextRequest, NextResponse } from 'next/server';
 import { getAll } from '@/lib/db';
 import { STAFF_ORIGIN } from '@/lib/appOrigin';
 import { cronAuthorized } from '@/lib/inboxAlert/cronAuth';
 import { nowJstOf } from '@/lib/recitalAsk';
 import { getRecitalSettings } from '@/lib/recitalDb';
+import { queueInstructorMails } from '@/lib/recitalInstructorDb';
 import { sendStaffMail } from '@/lib/recitalMail';
 import { buildWeeklySummary, isSummaryMorning, type SummaryUrls } from '@/lib/recitalSummary';
 import { getSummaryFacts } from '@/lib/recitalSummaryDb';
@@ -51,6 +54,18 @@ async function handle(req: NextRequest) {
     } catch (e) {
       // ほかの発表会は続ける。エラーの文は中身を含むことがあるので、recital_ の決まった言葉のほかは出さない
       console.error(`[recital-weekly] まとめを送れませんでした event=${eventKey}`, e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
+    }
+  }
+  // イントラ宛の今週の人数（全部の発表会。試しの発表会も）
+  const all = await getAll('SELECT event_key, is_test FROM recital_events', []);
+  for (const r of all) {
+    const eventKey = String(r.event_key);
+    try {
+      const s = await getRecitalSettings(eventKey);
+      if (!isSummaryMorning(nowJst, s)) continue;
+      await queueInstructorMails(eventKey, now, 'instructor_weekly');
+    } catch (e) {
+      console.error(`[recital-weekly] イントラ宛の人数のメールを積めませんでした event=${eventKey}`, e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
     }
   }
   return NextResponse.json({ ok: true, sent });

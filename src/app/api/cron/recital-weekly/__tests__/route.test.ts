@@ -10,11 +10,13 @@ vi.mock('@/lib/db', () => ({ getAll: vi.fn(async () => []) }));
 vi.mock('@/lib/recitalDb', () => ({ getRecitalSettings: vi.fn() }));
 vi.mock('@/lib/recitalSummaryDb', () => ({ getSummaryFacts: vi.fn() }));
 vi.mock('@/lib/recitalMail', () => ({ sendStaffMail: vi.fn(async () => ({ status: 'sent' })) }));
+vi.mock('@/lib/recitalInstructorDb', () => ({ queueInstructorMails: vi.fn(async () => ({ queued: 0 })) }));
 
 import { getAll } from '@/lib/db';
 import { getRecitalSettings } from '@/lib/recitalDb';
 import { getSummaryFacts } from '@/lib/recitalSummaryDb';
 import { sendStaffMail } from '@/lib/recitalMail';
+import { queueInstructorMails } from '@/lib/recitalInstructorDb';
 import { GET, POST } from '../route';
 
 const send = vi.mocked(sendStaffMail);
@@ -98,6 +100,32 @@ describe('/api/cron/recital-weekly', () => {
     expect(send.mock.calls[0][0].eventKey).toBe('bw6-b');
     expect(err).toHaveBeenCalled();
     expect(err.mock.calls.flat().join(' ')).not.toMatch(/ヤマダ|@/);
+    err.mockRestore();
+  });
+
+  it('recital-weekly：試しの発表会でも instructor_weekly は積む・週のまとめは送らない', async () => {
+    vi.setSystemTime(new Date('2026-12-20T23:20:00Z')); // JST 12/21（月）8:20
+    events([{ event_key: 'bw6', is_test: 0 }, { event_key: 'bw6-test', is_test: 1 }]);
+    vi.mocked(queueInstructorMails).mockResolvedValue({ queued: 2 });
+    const res = await POST(req(auth));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].eventKey).toBe('bw6');
+    expect(vi.mocked(queueInstructorMails).mock.calls.map((c) => [c[0], c[2]])).toEqual([['bw6', 'instructor_weekly'], ['bw6-test', 'instructor_weekly']]);
+    expect(await res.json()).toEqual({ ok: true, sent: 1 });
+  });
+
+  it('火曜は instructor_weekly も積まない・積むのが投げても週のまとめは送る', async () => {
+    vi.setSystemTime(new Date('2026-12-21T23:20:00Z')); // JST 12/22（火）
+    events([{ event_key: 'bw6', is_test: 0 }]);
+    await POST(req(auth));
+    expect(queueInstructorMails).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date('2026-12-20T23:20:00Z'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(queueInstructorMails).mockRejectedValueOnce(new Error('db: teacher@example.com'));
+    const res = await POST(req(auth));
+    expect(res.status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls.flat().join(' ')).not.toMatch(/@/);
     err.mockRestore();
   });
 });

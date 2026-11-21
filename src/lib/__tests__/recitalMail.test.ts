@@ -629,3 +629,39 @@ describe('deliver の直前の見直し（催促・まだ確認できていま�
     expect(lastCall().text).toContain('BW6 の出演料のお支払いが、まだ確認できていません。\n期限は 2月8日（月）です。');
   });
 });
+
+// ---------- 段階2 Task 24：イントラ宛の行（household_id 空・instructor_link_id あり） ----------
+describe('イントラ宛の行（Task 24）', () => {
+  it('queueInstructorMail は待ちで積む（2回目は duplicate）・送り直しはイントラの行を送り、相手の列が全部空の行は skipped', async () => {
+    const ev = 't-mail-ins';
+    const { workIds } = await seedRecitalTestEvent(ev); // 試しの発表会（test_mail_to へ）
+    const nowIso = new Date().toISOString();
+    const link = await core.execute(
+      `INSERT INTO recital_instructor_links (event_key, link_kind, instructor_id, display_name, email, access_token, created_at) VALUES (?, 'instructor', 81, '試験先生', 'teacher@example.com', ?, ?)`,
+      [ev, 'c'.repeat(48), nowIso],
+    );
+    const linkId = Number(link.lastInsertRowid);
+    await core.execute(
+      `INSERT INTO recital_work_instructors (event_key, work_id, instructor_id, display_name, role, sort_order, created_at) VALUES (?, ?, 81, '試験先生', 'choreo', 0, ?)`,
+      [ev, workIds.W01, nowIso],
+    );
+    const t = at('2027-01-25 08:20');
+    expect(await mail.queueInstructorMail({ eventKey: ev, linkId, kind: 'instructor_weekly', dedupeKey: `instructor_weekly:${linkId}:2027-01-25` }, t)).toEqual({ status: 'waiting' });
+    expect(await mail.queueInstructorMail({ eventKey: ev, linkId, kind: 'instructor_weekly', dedupeKey: `instructor_weekly:${linkId}:2027-01-25` }, t)).toEqual({ status: 'duplicate' });
+    const row = await core.getOne('SELECT id, household_id, instructor_link_id, status, sent_at FROM recital_mail_log WHERE event_key = ?', [ev]);
+    expect({ h: row.household_id, l: Number(row.instructor_link_id), s: row.status, at: row.sent_at }).toEqual({ h: null, l: linkId, s: 'waiting', at: null });
+
+    // 届かなかった行にして、送り直す（スタッフ宛の形の行＝相手の列が全部空は送らない）
+    await core.execute("UPDATE recital_mail_log SET status = 'failed', error = '送信に失敗' WHERE id = ?", [Number(row.id)]);
+    const staff = await core.execute(
+      `INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, error, created_at) VALUES (?, NULL, 'weekly_summary', 'failed', '送信に失敗', ?)`,
+      [ev, nowIso],
+    );
+    sendEmailNoBcc.mockClear();
+    const r = await mail.resendFailedMails([Number(row.id), Number(staff.lastInsertRowid)], 'TARO', t);
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1 });
+    expect(lastCall().to).toBe('test@example.com');
+    expect(lastCall().subject).toBe('【BOOM】BW6 今週の人数');
+    expect(String(lastCall().text)).toContain('作品A（W01）　出る 0人（先週から ±0）／迷っている 0人');
+  });
+});

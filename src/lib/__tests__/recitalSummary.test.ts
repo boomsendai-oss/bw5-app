@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseRecitalSettings } from '../recital';
 import { buildWeeklySummary, isSummaryMorning, type SummaryFacts } from '../recitalSummary';
+import { instructorAskLines } from '../recitalInstructor';
 
 const base: SummaryFacts = { dateJst: '2026-12-21', going: 42, goal: 150, paidPeople: 30, unpaidPeople: 12, attention: 3, reviewMoney: 2,
   newEntries: 18, changes: 4, manualRows: 1, refundTodoCount: 1, refundTodoAmount: 3000, auditDue: false, auditDone: false, overdueRefs: [],
@@ -93,5 +94,15 @@ describe('isSummaryMorning', () => {
   it('3/29（月）は true・4/5（月）は false（bank_close_on の後）', () => {
     expect(isSummaryMorning('2027-03-29 08:20', s)).toBe(true);
     expect(isSummaryMorning('2027-04-05 08:20', s)).toBe(false);
+  });
+});
+
+describe('週のまとめのイントラに貼る文（Task 24）', () => {
+  it('期限が近い週は instructorAskLines の文が入る・無い週は「ありません」', () => {
+    const askLines = instructorAskLines([{ title: '自分のTシャツのサイズ', dueOn: '2027-01-31' }], '2027-01-25');
+    const l = lines({ dateJst: '2027-01-25', askLines });
+    expect(l).toContain('おつかれさまです。今週の締切は1つです。①自分のTシャツのサイズ（1/31（日）まで）。決まってる分だけでOKです。入れる所は、それぞれのノートのURLからどうぞ');
+    expect(l).not.toContain('今週、イントラに貼る文はありません。');
+    expect(lines({ askLines: instructorAskLines([{ title: '自分のTシャツのサイズ', dueOn: '2027-01-31' }], '2027-01-18') })).toContain('今週、イントラに貼る文はありません。');
   });
 });

@@ -4,16 +4,20 @@
 // 鍵の文字（access_token）は記録・ログ・エラー文に書かない。記録 instructor_link には id と種類だけ（名前も入れない）。
 // 作り直すと前の行に revoked_at を入れる（古い URL はすぐ使えなくなる）。生きている鍵（revoked_at IS NULL）は1人に1つ。
 // 新しい鍵を作った時、同じ人の前の鍵（止めた鍵もふくむ）に付いていた頼みごとの答えは新しい鍵へ移す（答えはイントラごとに持つ。鍵を変えても消さない）。
+// Task 24：届け先のメール（setInstructorEmail）と、イントラ宛の自動メール（queueInstructorMails・buildInstructorMailData）。
+// 自動メールの記録（recital_mail_log）には相手の鍵の id だけ。鍵の文字・URL・メールは記録・ログ・エラー文に入れない。
 import { randomBytes } from 'node:crypto';
 import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import { nowUtcIso, todayJst } from '@/lib/dateJst';
-import { RECITAL_STAFF_NAMES } from '@/lib/recital';
+import { RECITAL_STAFF_NAMES, normalizeEmail } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { isTokenShape } from '@/lib/recitalGuard';
 import {
-  askDueOn, askListOf, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals, sortInstructorRows,
-  type InstructorLinkKind, type InstructorPage, type InstructorRow, type RosterCastRow,
+  askDueOn, askListOf, asksDueSoon, dueDateLabel, instructorDuePlan, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals,
+  sortInstructorRows, type InstructorLinkKind, type InstructorPage, type InstructorRow, type RosterCastRow,
 } from '@/lib/recitalInstructor';
+import type { InstructorMailData, InstructorMailKind } from '@/lib/recitalEmail';
+import { queueInstructorMail } from '@/lib/recitalMail';
 
 export type { InstructorPage, InstructorRow } from '@/lib/recitalInstructor';
 
@@ -271,14 +275,7 @@ export async function loadInstructorPage(token: string, now: Date, opts: { recor
   const showDate = event?.show_date ?? '';
   const today = todayJst(now);
 
-  const works = (await getAll(
-    instructorId != null
-      ? `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
-         WHERE wi.event_key = ? AND w.event_key = ? AND w.status <> 'dropped' AND wi.instructor_id = ?`
-      : `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
-         WHERE wi.event_key = ? AND w.event_key = ? AND w.status <> 'dropped' AND wi.instructor_id IS NULL AND TRIM(wi.display_name) = ?`,
-    [eventKey, eventKey, instructorId ?? displayName],
-  )).map((r) => ({ workId: Number(r.id), workCode: String(r.work_code), title: String(r.title) }));
+  const works = await linkWorks(eventKey, instructorId, displayName);
   const workIds = works.map((w) => w.workId);
   const marks = workIds.map(() => '?').join(', ');
 
@@ -320,6 +317,18 @@ export async function loadInstructorPage(token: string, now: Date, opts: { recor
   };
 }
 
+/** 担当の作品（listInstructorRows と同じ決め方：instructor_id があれば id で、無ければ名前で）。取りやめた作品は入れない */
+async function linkWorks(eventKey: string, instructorId: number | null, displayName: string): Promise<{ workId: number; workCode: string; title: string }[]> {
+  return (await getAll(
+    instructorId != null
+      ? `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
+         WHERE wi.event_key = ? AND w.event_key = ? AND w.status <> 'dropped' AND wi.instructor_id = ?`
+      : `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
+         WHERE wi.event_key = ? AND w.event_key = ? AND w.status <> 'dropped' AND wi.instructor_id IS NULL AND TRIM(wi.display_name) = ?`,
+    [eventKey, eventKey, instructorId ?? displayName],
+  )).map((r) => ({ workId: Number(r.id), workCode: String(r.work_code), title: String(r.title) }));
+}
+
 /** 見送りの記録（passed_auto の after_json.castIds）に入っていて、今も passed の、この作品たちの人の数（同じ人は1人） */
 async function countPassedPeople(eventKey: string, workIds: number[]): Promise<number> {
   if (workIds.length === 0) return 0;
@@ -337,4 +346,151 @@ async function countPassedPeople(eventKey: string, workIds: number[]): Promise<n
     [eventKey, ...workIds],
   );
   return new Set(rows.filter((r) => castIds.has(Number(r.id))).map((r) => Number(r.person_id))).size;
+}
+
+// ---------- Task 24：届け先のメールと、イントラへの自動メール ----------
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_MAX = 254;
+/** 自動メールで催促する頼みごとの段階（4〜13 は入れる所も「すんだ」にする所も段階3なので、段階2では出さない） */
+const MAIL_ASK_STAGE = 2;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * 公開のページ（/bw6/i）で、イントラが届け先のメールを入れる（null は消す）。鍵の形が合って、生きている鍵（revoked_at IS NULL）の時だけ。
+ * メールはそろえて（normalizeEmail）形を見る。形が合わなければ ok:false で書かない。回数制限は Server Action の側（段階1の送り直しと同じ形）。
+ */
+export async function setInstructorEmail(token: string, email: string | null): Promise<{ ok: boolean }> {
+  if (typeof token !== 'string' || !isTokenShape(token)) return { ok: false };
+  let value: string | null = null;
+  if (email !== null) {
+    if (typeof email !== 'string') return { ok: false };
+    value = normalizeEmail(email);
+    if (value === '' || value.length > EMAIL_MAX || !EMAIL_RE.test(value)) return { ok: false };
+  }
+  const r = await execute('UPDATE recital_instructor_links SET email = ? WHERE access_token = ? AND revoked_at IS NULL', [value, token]);
+  return { ok: r.rowsAffected === 1 };
+}
+
+type LinkLite = { id: number; eventKey: string; instructorId: number | null; displayName: string; token: string };
+
+function linkOf(r: Record<string, unknown>): LinkLite {
+  return {
+    id: Number(r.id), eventKey: String(r.event_key), instructorId: numOrNull(r.instructor_id),
+    displayName: String(r.display_name ?? '').trim(), token: String(r.access_token),
+  };
+}
+
+/** その鍵の人の、段階2の頼みごと（期限は本番の日から出す）と「すんだ」 */
+async function mailAsksOf(link: LinkLite, workIds: number[], showDate: string): Promise<{ askKey: string; title: string; dueOn: string | null; done: boolean }[]> {
+  const defs = (await listAsks(link.eventKey)).filter((a) => a.stage === MAIL_ASK_STAGE);
+  if (defs.length === 0) return [];
+  const list = askListOf({
+    asks: defs.map((a) => ({
+      id: a.id, askNo: a.askNo, target: a.target, title: a.title,
+      dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate), dueNote: a.dueNote, tentativeOk: a.tentativeOk,
+    })),
+    answers: await listAskAnswers(link.eventKey),
+    workIds,
+    linkId: link.id,
+  });
+  const keyOf = new Map(defs.map((a) => [a.askNo, a.askKey]));
+  // askListOf の並び（期限の近い順）を、番号の順に戻す（同じ日の並びをメールと週のまとめでそろえる）
+  return list
+    .map((a) => ({ askKey: keyOf.get(a.askNo) ?? '', askNo: a.askNo, title: a.title, dueOn: a.dueOn, done: a.done }))
+    .sort((a, b) => a.askNo - b.askNo)
+    .map(({ askKey, title, dueOn, done }) => ({ askKey, title, dueOn, done }));
+}
+
+/**
+ * 自分の作品ごとの人数（名簿と同じ：in・maybe で人も世帯も active）と、先週からの「出る」の増減。
+ * 増減は recital_casts の applied_at・withdrawn_at から7日で数える（記録の行は使わない）：
+ * ＋＝今「出る」で、この7日に申し込んだ出演／−＝この7日にやめた（out・withdrawn_at）出演で、申し込んだのはそれより前の物。
+ */
+async function workCounts(eventKey: string, works: { workId: number; workCode: string; title: string }[], now: Date): Promise<InstructorMailData['works']> {
+  if (works.length === 0) return [];
+  const ids = works.map((w) => w.workId);
+  const rows = await getAll(
+    `SELECT c.work_id, c.status, c.applied_at, c.withdrawn_at, h.id AS household_id, h.status AS household_status, p.status AS person_status
+     FROM recital_casts c JOIN recital_people p ON p.id = c.person_id LEFT JOIN recital_households h ON h.id = p.household_id
+     WHERE c.event_key = ? AND c.work_id IN (${ids.map(() => '?').join(', ')})`,
+    [eventKey, ...ids],
+  );
+  const nowMs = now.getTime();
+  const sinceMs = nowMs - WEEK_MS;
+  const msOf = (v: unknown) => (v == null ? NaN : Date.parse(String(v)));
+  const inWeek = (v: unknown) => { const ms = msOf(v); return Number.isFinite(ms) && ms >= sinceMs && ms <= nowMs; };
+  return [...works].sort((a, b) => a.workCode.localeCompare(b.workCode) || a.workId - b.workId).map((w) => {
+    let inCount = 0; let maybeCount = 0; let inDelta = 0;
+    for (const r of rows) {
+      if (Number(r.work_id) !== w.workId) continue;
+      const shown = (r.household_id == null || r.household_status === 'active') && r.person_status === 'active';
+      if (shown && r.status === 'in') { inCount++; if (inWeek(r.applied_at)) inDelta++; }
+      else if (shown && r.status === 'maybe') maybeCount++;
+      if (r.status === 'out' && inWeek(r.withdrawn_at) && !(msOf(r.applied_at) >= sinceMs)) inDelta--;
+    }
+    return { label: `${w.title}（${w.workCode}）`, inCount, inDelta, maybeCount };
+  });
+}
+
+/**
+ * イントラ宛の自動メールを「待ち」で積む（送るのは flushWaitingMails）。生きている鍵で、届け先のメールが入っている人だけ。
+ * - instructor_weekly（月曜の人数。呼ぶのは recital-weekly の入口）：担当の作品がある人に1通。鍵 instructor_weekly:<鍵の id>:<今日>。
+ * - instructor_due（期限の3日前と当日の朝。呼ぶのは毎朝の見回り）：段階2の頼みごとで、今日が期限の3日前か当日の、すんでいない物がある人に1通。
+ *   鍵 instructor_due:<鍵の id>:<その頼みごとの ask_key>:<今日>。
+ * 試しの発表会でも積む（送る時に test_mail_to へすりかわる）。同じ鍵の2回目は数えない（duplicate）。
+ */
+export async function queueInstructorMails(eventKey: string, now: Date, kind: InstructorMailKind): Promise<{ queued: number }> {
+  const links = (await getAll(
+    `SELECT id, event_key, instructor_id, display_name, access_token FROM recital_instructor_links
+     WHERE event_key = ? AND revoked_at IS NULL AND email IS NOT NULL AND TRIM(email) <> '' ORDER BY id`,
+    [eventKey],
+  )).map(linkOf);
+  if (links.length === 0) return { queued: 0 };
+  const today = todayJst(now);
+  const showDate = (await getRecitalEvent(eventKey))?.show_date ?? '';
+  let queued = 0;
+  for (const link of links) {
+    const works = await linkWorks(eventKey, link.instructorId, link.displayName);
+    let dedupeKey: string;
+    if (kind === 'instructor_weekly') {
+      if (works.length === 0) continue;
+      dedupeKey = `instructor_weekly:${link.id}:${today}`;
+    } else {
+      const plan = instructorDuePlan(await mailAsksOf(link, works.map((w) => w.workId), showDate), today);
+      if (plan.triggerKey === null) continue;
+      dedupeKey = `instructor_due:${link.id}:${plan.triggerKey}:${today}`;
+    }
+    const r = await queueInstructorMail({ eventKey, linkId: link.id, kind, dedupeKey }, now);
+    if (r.status === 'waiting') queued++;
+  }
+  return { queued };
+}
+
+/**
+ * イントラ宛のメールの材料（送る時に今の名簿と頼みごとで作る。recitalMail.ts の deliverInstructor が呼ぶ）。
+ * 止めた鍵・無い鍵は null。instructor_weekly は担当の作品が無ければ null、instructor_due は今日が知らせの日でない・すんでいない物が無ければ null（取りやめ）。
+ * 期限が近い頼みごと（instructor_weekly）＝段階2で、今日から7日以内に期限が来る、すんでいない物。
+ */
+export async function buildInstructorMailData(linkId: number, kind: InstructorMailKind, now: Date): Promise<InstructorMailData | null> {
+  const row = await getOne(
+    'SELECT id, event_key, instructor_id, display_name, access_token FROM recital_instructor_links WHERE id = ? AND revoked_at IS NULL',
+    [linkId],
+  );
+  if (!row) return null;
+  const link = linkOf(row);
+  const today = todayJst(now);
+  const showDate = (await getRecitalEvent(link.eventKey))?.show_date ?? '';
+  const works = await linkWorks(link.eventKey, link.instructorId, link.displayName);
+  const asks = await mailAsksOf(link, works.map((w) => w.workId), showDate);
+  const base = { name: link.displayName, url: recitalInstructorUrl(link.token) };
+  if (kind === 'instructor_weekly') {
+    if (works.length === 0) return null;
+    const soon = asksDueSoon(asks.filter((a) => !a.done), today);
+    return { ...base, works: await workCounts(link.eventKey, works, now), asks: soon.map((a) => ({ title: a.title, dueLabel: dueDateLabel(a.dueOn) })) };
+  }
+  // 積んだあとに「すんだ」になった時は null（取りやめ）。積んだ日とちがう日に送る行は deliverInstructor が先に stale_day で取りやめる
+  const plan = instructorDuePlan(asks, today);
+  if (plan.items.length === 0) return null;
+  return { ...base, works: [], asks: plan.items.map((a) => ({ title: a.title, dueLabel: dueDateLabel(a.dueOn) })) };
 }
