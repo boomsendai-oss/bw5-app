@@ -21,6 +21,8 @@ export default function MailTroublePanel(props: { ev: string; rows: MailTroubleV
   const [name, setName] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState('');
+  // 日が変わったので取りやめた行（催促・ご案内などは、積んだ日の文のまま次の日に出さない。最後の見直し I-3）
+  const [stale, setStale] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
 
@@ -37,11 +39,13 @@ export default function MailTroublePanel(props: { ev: string; rows: MailTroubleV
   };
   const go = () => {
     startTransition(async () => {
+      setStale([]);
       const r = await resendMailsAction(ev, picked, name);
       setConfirming(false);
       if (!r.ok) { setError(r.error); return; }
       setPicked([]);
       setMessage(`送った ${r.sent}通・送れなかった ${r.failed}通・送らなかった ${r.skipped}通`);
+      setStale(r.staleDayRefs);
       router.refresh();
     });
   };
@@ -82,6 +86,11 @@ export default function MailTroublePanel(props: { ev: string; rows: MailTroubleV
         {confirming && <button type="button" onClick={() => setConfirming(false)} disabled={pending} className={BTN_SUB}>やめる</button>}
       </div>
       {message && <p className="text-sm font-bold text-navy-800">{message}</p>}
+      {stale.length > 0 && (
+        <p className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-bold text-navy-800">
+          日が変わったので取りやめ {stale.length}通（公式LINEで連絡してください）：{stale.join('、')}
+        </p>
+      )}
       {error && <p className="text-sm font-bold text-red-700">{error}</p>}
     </div>
   );

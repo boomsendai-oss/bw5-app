@@ -10,7 +10,7 @@ import { requireRecitalStaff } from '@/lib/recitalGuard';
 import { resendFailedMails, RESEND_MAX } from '@/lib/recitalMail';
 import { listMailTrouble } from '@/lib/recitalMoneyView';
 
-type Result = { ok: true; sent: number; failed: number; skipped: number } | { ok: false; error: string };
+type Result = { ok: true; sent: number; failed: number; skipped: number; staleDayRefs: string[] } | { ok: false; error: string };
 
 export async function resendMailsAction(ev: string, logIds: number[], staffName: string): Promise<Result> {
   await requireRecitalStaff();

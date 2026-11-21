@@ -398,7 +398,7 @@ describe('resendFailedMails', () => {
     expect(ok.status).toBe('sent');
     sendEmailNoBcc.mockClear();
     const r = await mail.resendFailedMails([bad.logId!, ok.logId!], 'TARO', at('2026-12-20 11:00'));
-    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1 });
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1, staleDayRefs: [] });
     expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
     expect(lastCall().subject).toContain('完了');
     const row = await statusOf(bad.logId!);
@@ -420,7 +420,7 @@ describe('resendFailedMails', () => {
     const fresh = await ins('waiting', at('2026-12-20 10:45').toISOString());
     const cancelled = await ins('cancelled', null);
     const r = await mail.resendFailedMails([stuck, fresh, cancelled], 'KEIKO', at('2026-12-20 11:00'));
-    expect(r).toEqual({ sent: 1, failed: 0, skipped: 2 });
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 2, staleDayRefs: [] });
     expect((await statusOf(stuck)).status).toBe('sent');
     expect((await statusOf(fresh)).status).toBe('waiting');
     expect((await statusOf(cancelled)).status).toBe('cancelled');
@@ -436,7 +436,7 @@ describe('resendFailedMails', () => {
       configured = true;
     }
     const r = await mail.resendFailedMails(ids, 'TARO', at('2026-12-20 11:00'));
-    expect(r).toEqual({ sent: 10, failed: 0, skipped: 1 });
+    expect(r).toEqual({ sent: 10, failed: 0, skipped: 1, staleDayRefs: [] });
     expect((await statusOf(ids[10])).status).toBe('failed');
   }, 60_000);
 
@@ -454,7 +454,7 @@ describe('resendFailedMails', () => {
       [hid, new Date().toISOString()],
     );
     sendEmailNoBcc.mockClear();
-    expect(await mail.resendFailedMails([logId], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(await mail.resendFailedMails([logId], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 0, failed: 0, skipped: 1, staleDayRefs: [] });
     expect(sendEmailNoBcc).not.toHaveBeenCalled();
     expect((await statusOf(logId)).status).toBe('failed');
     // 残りのお知らせは残りが 0 になっていたら送らない／まだ残りがあれば送る
@@ -462,12 +462,12 @@ describe('resendFailedMails', () => {
     configured = false;
     const rem = await mail.sendRecitalMail({ kind: 'remaining', householdId: h2 }, at('2026-12-20 10:00'));
     configured = true;
-    expect(await mail.resendFailedMails([rem.logId!], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 1, failed: 0, skipped: 0 });
+    expect(await mail.resendFailedMails([rem.logId!], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 1, failed: 0, skipped: 0, staleDayRefs: [] });
     configured = false;
     const rem2 = await mail.sendRecitalMail({ kind: 'remaining', householdId: h2 }, at('2026-12-20 11:10'));
     configured = true;
     await cardPay(h2, 26500);
-    expect(await mail.resendFailedMails([rem2.logId!], 'TARO', at('2026-12-20 11:20'))).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(await mail.resendFailedMails([rem2.logId!], 'TARO', at('2026-12-20 11:20'))).toEqual({ sent: 0, failed: 0, skipped: 1, staleDayRefs: [] });
   });
 
   it('household_id が空の行は skipped（deliver に通さない）', async () => {
@@ -478,7 +478,7 @@ describe('resendFailedMails', () => {
     sendEmailNoBcc.mockClear();
     sendEmail.mockClear();
     const r = await mail.resendFailedMails([id], 'TARO', at('2026-12-20 11:00'));
-    expect(r).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(r).toEqual({ sent: 0, failed: 0, skipped: 1, staleDayRefs: [] });
     expect(sendEmailNoBcc).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
     const row = await statusOf(id);
@@ -486,12 +486,29 @@ describe('resendFailedMails', () => {
     expect(row.error).toBe('送信に失敗');
   });
 
+  it('催促系を日が変わってから送り直すと取りやめ（stale_day）になり、結果の staleDayRefs にその世帯の整理番号が出る（skipped には数えない。最後の見直し I-3）', async () => {
+    await seedRecitalTestEvent('t-mail-resend6');
+    const a = await seedHousehold('t-mail-resend6', { total: 26500, cast: 'in' });
+    const b = await seedHousehold('t-mail-resend6', { total: 26500, cast: 'in' });
+    configured = false;
+    const ra = await mail.sendRecitalMail({ kind: 'pay_guide', householdId: a, dedupeKey: `pay_guide:${a}` }, at('2027-01-15 10:00'));
+    const rb = await mail.sendRecitalMail({ kind: 'resend_url', householdId: b }, at('2027-01-15 10:00'));
+    configured = true;
+    expect([ra.status, rb.status]).toEqual(['failed', 'failed']);
+    sendEmailNoBcc.mockClear();
+    const r = await mail.resendFailedMails([ra.logId!, rb.logId!], 'TARO', at('2027-01-16 10:00'));
+    const refA = String((await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [a])).ref_code);
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 0, staleDayRefs: [refA] });
+    expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
+    expect(await statusOf(ra.logId!)).toMatchObject({ status: 'cancelled', error: 'stale_day' });
+  });
+
   it('送り直しでもまた送れなければ failed に戻る・名前が決まった3人以外なら投げる', async () => {
     await seedRecitalTestEvent('t-mail-resend4');
     const hid = await seedHousehold('t-mail-resend4', { total: 26500, cast: 'in' });
     configured = false;
     const r0 = await mail.sendRecitalMail({ kind: 'resend_url', householdId: hid }, at('2026-12-20 10:00'));
-    expect(await mail.resendFailedMails([r0.logId!], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 0, failed: 1, skipped: 0 });
+    expect(await mail.resendFailedMails([r0.logId!], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 0, failed: 1, skipped: 0, staleDayRefs: [] });
     configured = true;
     expect((await statusOf(r0.logId!)).status).toBe('failed');
     await expect(mail.resendFailedMails([r0.logId!], 'だれか', at('2026-12-20 11:00'))).rejects.toThrow();
@@ -557,7 +574,7 @@ describe('sendStaffMail（スタッフ宛・週のまとめ／見回りの失敗
     expect(err.mock.calls.flat().join(' ')).not.toContain('@');
     err.mockRestore();
     // この行は送り直しの相手にならない（household_id が空）
-    expect(await mail.resendFailedMails([Number(rows[0].id)], 'TARO', at('2026-12-21 09:00'))).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(await mail.resendFailedMails([Number(rows[0].id)], 'TARO', at('2026-12-21 09:00'))).toEqual({ sent: 0, failed: 0, skipped: 1, staleDayRefs: [] });
   });
 
   it('メールの鍵が無ければ failed（だれにも送らない）', async () => {
@@ -671,7 +688,7 @@ describe('イントラ宛の行（Task 24）', () => {
     );
     sendEmailNoBcc.mockClear();
     const r = await mail.resendFailedMails([Number(row.id), Number(staff.lastInsertRowid)], 'TARO', t);
-    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1 });
+    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1, staleDayRefs: [] });
     expect(lastCall().to).toBe('test@example.com');
     expect(lastCall().subject).toBe('【BOOM】BW6 今週の人数');
     expect(String(lastCall().text)).toContain('作品A（W01）　出る 0人（先週から ±0）／迷っている 0人');

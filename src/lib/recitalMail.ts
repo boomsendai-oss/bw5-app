@@ -710,14 +710,16 @@ async function stillFitsMoney(kind: string, householdId: number): Promise<boolea
  * 行を waiting・sent_at=NULL・error=NULL に戻してから、取って（claimLog）同じ行を deliver に通す。dedupe_key は変えない。
  * 1回 RESEND_MAX 行まで（それより後ろは skipped）。取りやめ・送った行・ふつうの待ち・JST 8:00〜21:00 の外・
  * 今のお金に合わなくなった完了・残りのメール（stillFitsMoney）は skipped（行は変えない）。
+ * 催促系・イントラの締切のメールは、積んだ日と送る日がちがうと送る直前に取りやめ（stale_day。文の日付がずれないように）。
+ * その行は skipped に数えず staleDayRefs に出す（世帯は整理番号、イントラ宛は「イントラ宛」。画面で「公式LINEで連絡してください」と出す。最後の見直し I-3）。
  * staffName は RECITAL_STAFF_NAMES のどれか（ちがえば投げる）。
  */
 export async function resendFailedMails(
   logIds: number[], staffName: string, now: Date = new Date(),
-): Promise<{ sent: number; failed: number; skipped: number }> {
+): Promise<{ sent: number; failed: number; skipped: number; staleDayRefs: string[] }> {
   if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_mail:staff_name');
   const ids = [...new Set(logIds.filter((x) => Number.isInteger(x) && x > 0))];
-  const out = { sent: 0, failed: 0, skipped: logIds.length - ids.length };
+  const out = { sent: 0, failed: 0, skipped: logIds.length - ids.length, staleDayRefs: [] as string[] };
   for (const [i, logId] of ids.entries()) {
     if (i >= RESEND_MAX || !inSendWindow(now)) { out.skipped++; continue; }
     const r = await getOne('SELECT household_id, instructor_link_id, mail_kind, dedupe_key, status, sent_at FROM recital_mail_log WHERE id = ?', [logId]);
@@ -741,7 +743,14 @@ export async function resendFailedMails(
     );
     if (res === 'sent') out.sent++;
     else if (res === 'failed') out.failed++;
-    else out.skipped++;   // 送る直前の見直しで取りやめ
+    else {
+      // 送る直前の見直しで取りやめ。日が変わったための取りやめ（stale_day）だけは、どの世帯か画面に出す
+      const c = await getOne('SELECT error FROM recital_mail_log WHERE id = ?', [logId]);
+      if (String(c?.error ?? '') !== 'stale_day') { out.skipped++; continue; }
+      if (r.household_id == null) { out.staleDayRefs.push('イントラ宛'); continue; }
+      const h = await getOne('SELECT ref_code FROM recital_households WHERE id = ?', [Number(r.household_id)]);
+      out.staleDayRefs.push(h?.ref_code == null ? '?' : String(h.ref_code));
+    }
   }
   return out;
 }
