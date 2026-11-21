@@ -1,7 +1,9 @@
 // BW6 発表会（段階2 Task 13）のイントラの鍵まわりの純関数。DB にさわらない。
 // URL（RECITAL_PUBLIC_ORIGIN）・頼みごとの期限・スタッフの画面の並び・貼る文3（設計書 7-10）。
-import { shiftDays } from '@/lib/dateJst';
-import { RECITAL_PUBLIC_ORIGIN } from '@/lib/recital';
+// Task 14：イントラのページ（/bw6/i）の名簿・頼みごとの並び・「迷っていた ◯人が外れました」の出す期間。
+import { isIsoDate, shiftDays, weekdayJst } from '@/lib/dateJst';
+import { RECITAL_PUBLIC_ORIGIN, schoolGrade } from '@/lib/recital';
+import { normalizeKana } from '@/lib/csvUtil';
 
 export type InstructorLinkKind = 'instructor' | 'guest' | 'club';
 
@@ -66,4 +68,125 @@ export function pasteText3(name: string, url: string): string {
 /** 頼みごとの答えの相手の鍵（recital_ask_answers の一意の索引と同じ形：ask_id・work_id・instructor_link_id） */
 export function askAnswerKey(askId: number, workId: number | null, linkId: number | null): string {
   return `${askId}:${workId ?? 0}:${linkId ?? 0}`;
+}
+
+// ---------- Task 14：イントラのページ ----------
+
+/**
+ * イントラのページに出す物（設計書 4-3・K64）。名簿は名前・学年・「出る／迷っている」だけ。
+ * 電話・メール・金額・入金・お支払いの状態・整理番号は持たない（型に入れない）。
+ */
+export type InstructorPage = {
+  name: string;
+  works: { workCode: string; title: string; inCount: number; maybeCount: number; people: { name: string; grade: string; status: 'in' | 'maybe' }[] }[];
+  asks: { askNo: number; title: string; dueOn: string | null; dueNote: string | null; done: boolean; tentativeOk: boolean }[];
+  passedCount: number | null;
+  firstOpen: boolean;
+};
+
+/** 名簿のもとの1行（出演1つ）。DB から読んだまま渡す。ここで出さない人を外す */
+export type RosterCastRow = {
+  workId: number;
+  castStatus: string;
+  castSort: number | null;
+  householdStatus: string;
+  personStatus: string;
+  lastName: string;
+  firstName: string | null;
+  displayName: string | null;
+  lastKana: string | null;
+  firstKana: string | null;
+  birthday: string | null;
+};
+
+/** 学年の並び（小さい方から）。学年が分からない（生年月日が無い）人は後ろ（申込の一覧の作品ごとと同じ） */
+const GRADE_ORDER = ['未就学', '年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人'];
+const gradeRank = (g: string) => {
+  const i = GRADE_ORDER.indexOf(g);
+  return i < 0 ? GRADE_ORDER.length : i;
+};
+
+/**
+ * 自分の作品の名簿。出るのは「出る（in）」「迷っている（maybe）」で、人も世帯も active の人だけ
+ * （出演とりやめ out・見送り passed・まとめた世帯の人は出ない）。お支払いの有無では分けない。
+ * 名前は display_name があればそれ、無ければ姓＋名。並びは recital_casts.sort_order（空は後ろ）→ 学年 → カナ。作品は番号の順。
+ */
+export function rosterOf(x: { works: { workId: number; workCode: string; title: string }[]; casts: RosterCastRow[]; showDate: string }): InstructorPage['works'] {
+  const works = [...x.works].sort((a, b) => a.workCode.localeCompare(b.workCode) || a.workId - b.workId);
+  return works.map((w) => {
+    const items = x.casts
+      .filter((c) => c.workId === w.workId && (c.castStatus === 'in' || c.castStatus === 'maybe') && c.householdStatus === 'active' && c.personStatus === 'active')
+      .map((c) => {
+        const grade = c.birthday ? schoolGrade(c.birthday, x.showDate) : '';
+        const shown = (c.displayName ?? '').trim();
+        return {
+          person: { name: shown !== '' ? shown : `${c.lastName} ${c.firstName ?? ''}`.trim(), grade, status: (c.castStatus === 'in' ? 'in' : 'maybe') as 'in' | 'maybe' },
+          sort: c.castSort == null ? Number.POSITIVE_INFINITY : c.castSort,
+          rank: gradeRank(grade),
+          kana: normalizeKana(`${c.lastKana ?? ''} ${c.firstKana ?? ''}`.normalize('NFKC')),
+        };
+      });
+    items.sort((a, b) =>
+      (a.sort === b.sort ? 0 : a.sort < b.sort ? -1 : 1)
+      || a.rank - b.rank
+      || (a.kana < b.kana ? -1 : a.kana > b.kana ? 1 : 0));
+    const people = items.map((i) => i.person);
+    return {
+      workCode: w.workCode,
+      title: w.title,
+      inCount: people.filter((p) => p.status === 'in').length,
+      maybeCount: people.filter((p) => p.status === 'maybe').length,
+      people,
+    };
+  });
+}
+
+/**
+ * 出す物と期限。すんだ＝答えの行が todo でない（submitted・checked）。
+ * 作品ごとの頼みごとは、自分の作品の全部がすんだ時だけすんだ（作品の無い鍵ではすんだにならない）。イントラごとは、この鍵の答えで決まる。
+ * 並び：すんでいない物の期限の近い順 → 期限の無い物 → すんだ物（どれも同じ時は番号の順）。期限は呼ぶ側が askDueOn で出しておく。
+ */
+export function askListOf(x: {
+  asks: { id: number; askNo: number; target: 'work' | 'instructor'; title: string; dueOn: string | null; dueNote: string | null; tentativeOk: boolean }[];
+  answers: { askId: number; workId: number | null; instructorLinkId: number | null; status: string }[];
+  workIds: number[];
+  linkId: number;
+}): InstructorPage['asks'] {
+  const doneOf = (askId: number, target: 'work' | 'instructor'): boolean => {
+    const mine = x.answers.filter((a) => a.askId === askId && a.status !== 'todo');
+    if (target === 'instructor') return mine.some((a) => a.instructorLinkId === x.linkId);
+    return x.workIds.length > 0 && x.workIds.every((wid) => mine.some((a) => a.workId === wid));
+  };
+  const rows = x.asks.map((a) => ({
+    askNo: a.askNo, title: a.title, dueOn: a.dueOn, dueNote: a.dueOn == null ? a.dueNote : null, done: doneOf(a.id, a.target), tentativeOk: a.tentativeOk,
+  }));
+  const band = (r: InstructorPage['asks'][number]) => (r.done ? 2 : r.dueOn == null ? 1 : 0);
+  return rows.sort((a, b) =>
+    band(a) - band(b)
+    || (band(a) === 0 && a.dueOn !== b.dueOn ? ((a.dueOn as string) < (b.dueOn as string) ? -1 : 1) : 0)
+    || a.askNo - b.askNo);
+}
+
+/** 「いまお願いしたいのは ◯つ です」の ◯：期限が来ていて（今日か、過ぎた）、すんでいない頼みごとの数（「迷って仮に決めた所」6） */
+export function askNowCount(asks: InstructorPage['asks'], today: string): number {
+  return asks.filter((a) => !a.done && a.dueOn != null && a.dueOn <= today).length;
+}
+
+const WEEKDAY_JA = ['日', '月', '火', '水', '木', '金', '土'];
+
+/** 期限のくくりの見出し「2/21（日）まで」 */
+export function dueLabel(dueOn: string): string {
+  const [, m, d] = dueOn.split('-').map(Number);
+  return `${m}/${d}（${WEEKDAY_JA[weekdayJst(dueOn)]}）まで`;
+}
+
+/**
+ * 「迷っていた ◯人が外れました」を出す期間：締切（change_close_at）の次の日から7日（本番の設定なら 2/1〜2/7。R-50）。
+ * 期間の中なら count、外なら null。締切が読めない時も null。
+ */
+export function passedNoticeOf(changeCloseAt: string, today: string, count: number): number | null {
+  const closeDate = (changeCloseAt ?? '').trim().slice(0, 10);
+  if (!isIsoDate(closeDate)) return null;
+  if (today < shiftDays(closeDate, 1) || today > shiftDays(closeDate, 7)) return null;
+  return count;
 }

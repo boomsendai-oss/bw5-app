@@ -1,7 +1,10 @@
 // BW6 発表会（段階2 Task 13）のイントラの鍵まわりの純関数（recitalInstructor.ts）の試験。
 // URL・頼みごとの期限・貼る文3（設計書 7-10）・担当の並び・鍵の種類。名前は架空の字だけ。
 import { describe, it, expect } from 'vitest';
-import { askAnswerKey, askDueOn, linkKindOf, pasteText3, recitalInstructorUrl, sortInstructorRows, type InstructorRow } from '../recitalInstructor';
+import {
+  askAnswerKey, askDueOn, askListOf, askNowCount, dueLabel, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, sortInstructorRows,
+  type InstructorRow, type RosterCastRow,
+} from '../recitalInstructor';
 
 describe('recitalInstructorUrl', () => {
   it('recitalInstructorUrl の形', () => { expect(recitalInstructorUrl('abc')).toBe('https://event.boom-sendai.com/bw6/i?t=abc'); });
@@ -64,5 +67,112 @@ describe('askAnswerKey', () => {
   it('ask_id・work_id・instructor_link_id（空は 0）', () => {
     expect(askAnswerKey(3, null, 12)).toBe('3:0:12');
     expect(askAnswerKey(1, 5, null)).toBe('1:5:0');
+  });
+});
+
+// ---------- Task 14：イントラのページ ----------
+
+const cast = (workId: number, o: Partial<RosterCastRow> & { lastName: string }): RosterCastRow => ({
+  workId, castStatus: 'in', castSort: null, householdStatus: 'active', personStatus: 'active',
+  firstName: null, displayName: null, lastKana: null, firstKana: null, birthday: null, ...o,
+});
+
+describe('rosterOf', () => {
+  it('rosterOf：in と maybe だけ・out と passed とまとめた世帯の人は出ない・並び', () => {
+    const works = [{ workId: 2, workCode: 'W05', title: '五の作品' }, { workId: 1, workCode: 'W02', title: '二の作品' }, { workId: 3, workCode: 'W07', title: '七の作品' }];
+    const casts: RosterCastRow[] = [
+      cast(1, { lastName: '試験', firstName: '小三', lastKana: 'シケン', firstKana: 'ショウサン', birthday: '2017-06-01' }),
+      cast(1, { lastName: '試験', firstName: '小一', lastKana: 'シケン', firstKana: 'ショウイチ', birthday: '2019-06-01', castStatus: 'maybe' }),
+      cast(1, { lastName: '試験', firstName: 'イ', lastKana: 'シケン', firstKana: 'イ', birthday: '2017-07-01' }),
+      cast(1, { lastName: '試験', firstName: '先頭', lastKana: 'シケン', firstKana: 'ン', birthday: '2010-06-01', castSort: 1 }),
+      cast(1, { lastName: '試験', firstName: '不明', lastKana: 'シケン', firstKana: 'ア' }),
+      cast(1, { lastName: '試験', firstName: '本名', displayName: '載せる名', lastKana: 'シケン', firstKana: 'ホ', birthday: '2018-06-01' }),
+      cast(1, { lastName: '外れ', firstName: 'とりやめ', castStatus: 'out', birthday: '2017-06-01' }),
+      cast(1, { lastName: '外れ', firstName: '見送り', castStatus: 'passed', birthday: '2017-06-01' }),
+      cast(1, { lastName: '外れ', firstName: 'まとめ', householdStatus: 'merged', birthday: '2017-06-01' }),
+      cast(1, { lastName: '外れ', firstName: '人の消し', personStatus: 'merged', birthday: '2017-06-01' }),
+      cast(2, { lastName: '試験', firstName: '五', castStatus: 'maybe', birthday: '2015-06-01' }),
+      cast(9, { lastName: 'ほかの', firstName: '作品', birthday: '2015-06-01' }),
+    ];
+    const out = rosterOf({ works, casts, showDate: '2027-04-11' });
+    expect(out.map((w) => w.workCode)).toEqual(['W02', 'W05', 'W07']);
+    expect(out[0]).toEqual({
+      workCode: 'W02', title: '二の作品', inCount: 5, maybeCount: 1,
+      people: [
+        { name: '試験 先頭', grade: '高2', status: 'in' },
+        { name: '試験 小一', grade: '小2', status: 'maybe' },
+        { name: '載せる名', grade: '小3', status: 'in' },
+        { name: '試験 イ', grade: '小4', status: 'in' },
+        { name: '試験 小三', grade: '小4', status: 'in' },
+        { name: '試験 不明', grade: '', status: 'in' },
+      ],
+    });
+    expect(out[1]).toEqual({ workCode: 'W05', title: '五の作品', inCount: 0, maybeCount: 1, people: [{ name: '試験 五', grade: '小6', status: 'maybe' }] });
+    expect(out[2]).toEqual({ workCode: 'W07', title: '七の作品', inCount: 0, maybeCount: 0, people: [] });
+  });
+});
+
+describe('askListOf', () => {
+  const ask = (id: number, askNo: number, target: 'work' | 'instructor', dueOn: string | null, dueNote: string | null = null, tentativeOk = false) =>
+    ({ id, askNo, target, title: `頼みごと${askNo}`, dueOn, dueOffsetDays: null, dueNote, tentativeOk });
+  it('askListOf：期限の近い順・すんだ物はうしろ・期限の無い物はその前', () => {
+    const asks = [
+      ask(11, 1, 'work', '2026-12-07'),
+      ask(12, 2, 'instructor', '2027-01-31'),
+      ask(13, 3, 'instructor', null, 'リハの候補日が出てから1週間'),
+      ask(14, 4, 'work', '2027-02-21', null, true),
+      ask(15, 5, 'work', '2027-02-28', null, true),
+      ask(18, 8, 'work', null, 'パンフの入稿日が決まってから'),
+      ask(23, 13, 'instructor', '2027-02-21', null, true),
+    ];
+    const answers = [
+      { askId: 11, workId: 1, instructorLinkId: null, status: 'checked' },
+      { askId: 11, workId: 2, instructorLinkId: null, status: 'submitted' },
+      { askId: 14, workId: 1, instructorLinkId: null, status: 'checked' }, // 作品2がまだ → すんでいない
+      { askId: 12, workId: null, instructorLinkId: 5, status: 'todo' },
+      { askId: 23, workId: null, instructorLinkId: 99, status: 'checked' }, // ほかの鍵の答え
+      { askId: 15, workId: 3, instructorLinkId: null, status: 'checked' }, // ほかの作品の答え
+    ];
+    const out = askListOf({ asks, answers, workIds: [1, 2], linkId: 5 });
+    expect(out.map((a) => a.askNo)).toEqual([2, 4, 13, 5, 3, 8, 1]);
+    expect(out.map((a) => a.done)).toEqual([false, false, false, false, false, false, true]);
+    expect(out[0]).toEqual({ askNo: 2, title: '頼みごと2', dueOn: '2027-01-31', dueNote: null, done: false, tentativeOk: false });
+    expect(out[4]).toEqual({ askNo: 3, title: '頼みごと3', dueOn: null, dueNote: 'リハの候補日が出てから1週間', done: false, tentativeOk: false });
+    expect(out[1].tentativeOk).toBe(true);
+  });
+  it('askListOf：作品の無い鍵では、作品ごとの頼みごとはすんだにならない・イントラごとはその鍵の答えで決まる', () => {
+    const out = askListOf({
+      asks: [ask(1, 1, 'work', '2026-12-07'), ask(2, 2, 'instructor', '2027-01-31')],
+      answers: [{ askId: 2, workId: null, instructorLinkId: 7, status: 'submitted' }],
+      workIds: [], linkId: 7,
+    });
+    expect(out.map((a) => [a.askNo, a.done])).toEqual([[1, false], [2, true]]);
+  });
+});
+
+describe('askNowCount', () => {
+  it('期限が来ていて（今日か、過ぎた）すんでいない数', () => {
+    const a = (dueOn: string | null, done: boolean) => ({ askNo: 1, title: 'x', dueOn, dueNote: null, done, tentativeOk: false });
+    expect(askNowCount([a('2027-01-31', false), a('2027-02-01', false), a('2027-01-10', true), a(null, false), a('2026-12-07', false)], '2027-01-31')).toBe(2);
+    expect(askNowCount([], '2027-01-31')).toBe(0);
+  });
+});
+
+describe('dueLabel', () => {
+  it('「2/21（日）まで」の形', () => {
+    expect(dueLabel('2027-02-21')).toBe('2/21（日）まで');
+    expect(dueLabel('2027-01-31')).toBe('1/31（日）まで');
+    expect(dueLabel('2027-03-10')).toBe('3/10（水）まで');
+  });
+});
+
+describe('passedNoticeOf', () => {
+  it('締切（change_close_at）の次の日から7日だけ数を返す・ほかは null', () => {
+    const close = '2027-01-31 23:59';
+    expect(passedNoticeOf(close, '2027-01-31', 3)).toBeNull();
+    expect(passedNoticeOf(close, '2027-02-01', 3)).toBe(3);
+    expect(passedNoticeOf(close, '2027-02-07', 0)).toBe(0);
+    expect(passedNoticeOf(close, '2027-02-08', 3)).toBeNull();
+    expect(passedNoticeOf('', '2027-02-01', 3)).toBeNull();
   });
 });

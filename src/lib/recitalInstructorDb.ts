@@ -5,13 +5,17 @@
 // 作り直すと前の行に revoked_at を入れる（古い URL はすぐ使えなくなる）。生きている鍵（revoked_at IS NULL）は1人に1つ。
 // 新しい鍵を作った時、同じ人の前の鍵（止めた鍵もふくむ）に付いていた頼みごとの答えは新しい鍵へ移す（答えはイントラごとに持つ。鍵を変えても消さない）。
 import { randomBytes } from 'node:crypto';
-import { getAll, getOne, withWriteTx } from '@/lib/db';
-import { nowUtcIso } from '@/lib/dateJst';
+import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
+import { nowUtcIso, todayJst } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES } from '@/lib/recital';
-import { logChangeTx } from '@/lib/recitalDb';
-import { linkKindOf, pasteText3, recitalInstructorUrl, sortInstructorRows, type InstructorLinkKind, type InstructorRow } from '@/lib/recitalInstructor';
+import { getRecitalEvent, getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
+import { isTokenShape } from '@/lib/recitalGuard';
+import {
+  askDueOn, askListOf, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, sortInstructorRows,
+  type InstructorLinkKind, type InstructorPage, type InstructorRow, type RosterCastRow,
+} from '@/lib/recitalInstructor';
 
-export type { InstructorRow } from '@/lib/recitalInstructor';
+export type { InstructorPage, InstructorRow } from '@/lib/recitalInstructor';
 
 export type AskStatus = 'todo' | 'submitted' | 'checked';
 
@@ -237,4 +241,97 @@ export async function listAskAnswers(eventKey: string): Promise<AskAnswerView[]>
     }
     return { askId: Number(r.ask_id), workId: numOrNull(r.work_id), instructorLinkId: numOrNull(r.instructor_link_id), status: String(r.status), answer };
   });
+}
+
+// ---------- Task 14：イントラのページ（/bw6/i） ----------
+
+/**
+ * イントラのページの中身。鍵の形がちがう時は DB を読まずに null。無い鍵・止めた鍵（revoked_at が入った鍵）も null。
+ * 鍵から人を引く所は必ず revoked_at IS NULL を条件に入れる（作り直した古い URL は開かない）。
+ * 開いたら last_opened_at を入れる。firstOpen は入れる前が空だったか。
+ * 担当の作品は listInstructorRows と同じ決め方（instructor_id があれば id で、無ければ名前で）。取りやめた作品は出さない。
+ * 電話・メール・金額・入金・お支払いの状態・整理番号は読まない（SELECT に入れない）。
+ */
+export async function loadInstructorPage(token: string, now: Date): Promise<InstructorPage | null> {
+  if (!isTokenShape(token)) return null;
+  const link = await getOne(
+    'SELECT id, event_key, instructor_id, display_name, last_opened_at FROM recital_instructor_links WHERE access_token = ? AND revoked_at IS NULL',
+    [token],
+  );
+  if (!link) return null;
+  const linkId = Number(link.id);
+  const eventKey = String(link.event_key);
+  const instructorId = numOrNull(link.instructor_id);
+  const displayName = String(link.display_name ?? '').trim();
+  const firstOpen = link.last_opened_at == null;
+  await execute('UPDATE recital_instructor_links SET last_opened_at = ? WHERE id = ? AND revoked_at IS NULL', [now.toISOString(), linkId]);
+
+  const [event, settings] = await Promise.all([getRecitalEvent(eventKey), getRecitalSettings(eventKey)]);
+  const showDate = event?.show_date ?? '';
+  const today = todayJst(now);
+
+  const works = (await getAll(
+    instructorId != null
+      ? `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
+         WHERE wi.event_key = ? AND w.event_key = ? AND w.status <> 'dropped' AND wi.instructor_id = ?`
+      : `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
+         WHERE wi.event_key = ? AND w.event_key = ? AND w.status <> 'dropped' AND wi.instructor_id IS NULL AND TRIM(wi.display_name) = ?`,
+    [eventKey, eventKey, instructorId ?? displayName],
+  )).map((r) => ({ workId: Number(r.id), workCode: String(r.work_code), title: String(r.title) }));
+  const workIds = works.map((w) => w.workId);
+  const marks = workIds.map(() => '?').join(', ');
+
+  const casts: RosterCastRow[] = workIds.length === 0 ? [] : (await getAll(
+    `SELECT c.work_id, c.status AS cast_status, c.sort_order AS cast_sort, h.status AS household_status, p.status AS person_status,
+       p.last_name, p.first_name, p.display_name, p.last_kana, p.first_kana, p.birthday
+     FROM recital_casts c
+     JOIN recital_people p ON p.id = c.person_id
+     JOIN recital_households h ON h.id = p.household_id
+     WHERE c.event_key = ? AND c.status IN ('in', 'maybe') AND c.work_id IN (${marks})`,
+    [eventKey, ...workIds],
+  )).map((r) => ({
+    workId: Number(r.work_id), castStatus: String(r.cast_status), castSort: numOrNull(r.cast_sort),
+    householdStatus: String(r.household_status), personStatus: String(r.person_status),
+    lastName: String(r.last_name), firstName: strOrNull(r.first_name), displayName: strOrNull(r.display_name),
+    lastKana: strOrNull(r.last_kana), firstKana: strOrNull(r.first_kana), birthday: strOrNull(r.birthday),
+  }));
+
+  const asks = (await listAsks(eventKey)).map((a) => ({
+    id: a.id, askNo: a.askNo, target: a.target, title: a.title,
+    dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate), dueNote: a.dueNote, tentativeOk: a.tentativeOk,
+  }));
+  const answers = await listAskAnswers(eventKey);
+
+  // 「迷っていた ◯人が外れました」：期間の中だけ数える（見送りの記録 passed_auto に入っていて、今も passed の、自分の作品の人）
+  let passedCount: number | null = null;
+  if (passedNoticeOf(settings.change_close_at, today, 0) !== null) {
+    passedCount = passedNoticeOf(settings.change_close_at, today, await countPassedPeople(eventKey, workIds));
+  }
+
+  return {
+    name: displayName,
+    works: rosterOf({ works, casts, showDate }),
+    asks: askListOf({ asks, answers, workIds, linkId }),
+    passedCount,
+    firstOpen,
+  };
+}
+
+/** 見送りの記録（passed_auto の after_json.castIds）に入っていて、今も passed の、この作品たちの人の数（同じ人は1人） */
+async function countPassedPeople(eventKey: string, workIds: number[]): Promise<number> {
+  if (workIds.length === 0) return 0;
+  const logs = await getAll("SELECT after_json FROM recital_changes WHERE event_key = ? AND action = 'passed_auto'", [eventKey]);
+  const castIds = new Set<number>();
+  for (const l of logs) {
+    try {
+      const ids = (JSON.parse(String(l.after_json ?? '{}')) as { castIds?: unknown }).castIds;
+      if (Array.isArray(ids)) for (const id of ids) if (Number.isInteger(id)) castIds.add(Number(id));
+    } catch { /* 読めない記録は数えない */ }
+  }
+  if (castIds.size === 0) return 0;
+  const rows = await getAll(
+    `SELECT c.id, c.person_id FROM recital_casts c WHERE c.event_key = ? AND c.status = 'passed' AND c.work_id IN (${workIds.map(() => '?').join(', ')})`,
+    [eventKey, ...workIds],
+  );
+  return new Set(rows.filter((r) => castIds.has(Number(r.id))).map((r) => Number(r.person_id))).size;
 }

@@ -1,10 +1,24 @@
 // BW6 発表会（段階2 Task 13）のイントラの鍵と頼みごとの答えの試験（実 DB・試験用のファイル DB ./data/test_recital_instructor.db）。
 // 試験ごとに自分の発表会のキー（t-ins-…）の行だけを見る。種の bw6-test の頼みごと13個も確かめる。名前は架空の字だけ。
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { RECITAL_STAFF_NAMES } from '../recital';
 import { isTokenShape } from '../recitalGuard';
-import { seedEvent, seedWork } from './recitalStaffSeed';
+import { seedEvent, seedHousehold, seedWork } from './recitalStaffSeed';
 import { setupRecitalTestDb } from './recitalTestSeed';
+
+// DB を読んだ回数（Task 14：形のちがう鍵は DB を読まないことを確かめる）
+const dbCalls = vi.hoisted(() => ({ n: 0 }));
+vi.mock('@/lib/db', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/db')>();
+  return {
+    ...real,
+    getOne: (...a: Parameters<typeof real.getOne>) => { dbCalls.n += 1; return real.getOne(...a); },
+    getAll: (...a: Parameters<typeof real.getAll>) => { dbCalls.n += 1; return real.getAll(...a); },
+    execute: (...a: Parameters<typeof real.execute>) => { dbCalls.n += 1; return real.execute(...a); },
+    query: (...a: Parameters<typeof real.query>) => { dbCalls.n += 1; return real.query(...a); },
+    withWriteTx: (...a: Parameters<typeof real.withWriteTx>) => { dbCalls.n += 1; return real.withWriteTx(...a); },
+  };
+});
 
 let core: typeof import('../db');
 let db: typeof import('../recitalInstructorDb');
@@ -226,5 +240,148 @@ describe('setAskAnswer', () => {
     await expect(db.setAskAnswer({ askId: ask1, instructorLinkId: null, workId: null, status: 'checked' }, NAME)).rejects.toThrow('recital_ask:bad_target');
     await expect(db.setAskAnswer({ askId: ask2, instructorLinkId: null, workId: null, status: 'checked' }, NAME)).rejects.toThrow('recital_ask:bad_target');
     await expect(db.setAskAnswer({ askId: 999999, instructorLinkId: null, workId: 1, status: 'checked' }, NAME)).rejects.toThrow('recital_ask:not_found');
+  });
+});
+
+// ---------- Task 14：イントラのページ（loadInstructorPage） ----------
+
+describe('loadInstructorPage', () => {
+  const NOW_DEC = new Date('2026-12-28T03:00:00.000Z'); // JST 12/28 12:00
+
+  /** 発表会・作品3つ（自分の2つ＋ほかの人の1つ）・取りやめた作品・頼みごと・鍵 */
+  async function seedPage(ev: string) {
+    await seedEvent(ev, { isTest: true });
+    const wMine = await seedWork(ev, 'W03', { title: '円をえがく' });
+    const wMine2 = await seedWork(ev, 'W01', { title: 'はじまり' });
+    const wOther = await seedWork(ev, 'W02', { title: 'ほかの作品' });
+    const wDropped = await seedWork(ev, 'W04', { title: 'やめた作品', status: 'dropped' });
+    await assign(ev, wMine, 51, '試験先生');
+    await assign(ev, wMine2, 51, '試験先生');
+    await assign(ev, wDropped, 51, '試験先生');
+    await assign(ev, wOther, 52, 'ほかの先生');
+    const link = await db.issueInstructorLink(ev, { instructorId: 51, displayName: '試験先生', linkKind: 'instructor' }, NAME);
+    return { wMine, wMine2, wOther, wDropped, link };
+  }
+
+  it('loadInstructorPage：止めた鍵は null・形のちがう鍵は DB を読まずに null', async () => {
+    const ev = 't-ins-page-null';
+    const { link } = await seedPage(ev);
+    expect(await db.loadInstructorPage(link.token, NOW_DEC)).not.toBeNull();
+
+    // 作り直すと、古い鍵は開かない（revoked_at IS NULL を条件に引く）
+    const again = await db.issueInstructorLink(ev, { instructorId: 51, displayName: '試験先生', linkKind: 'instructor' }, NAME);
+    expect(await db.loadInstructorPage(link.token, NOW_DEC)).toBeNull();
+    expect(await db.loadInstructorPage(again.token, NOW_DEC)).not.toBeNull();
+
+    // 止めた鍵も開かない
+    await db.revokeInstructorLink(again.linkId, NAME);
+    expect(await db.loadInstructorPage(again.token, NOW_DEC)).toBeNull();
+
+    // 形は合うが無い鍵
+    expect(await db.loadInstructorPage('0'.repeat(48), NOW_DEC)).toBeNull();
+
+    // 形のちがう鍵は DB を読まない
+    const before = dbCalls.n;
+    for (const t of ['', 'abc', 'A'.repeat(48), `${link.token}x`, link.token.toUpperCase()]) {
+      expect(await db.loadInstructorPage(t, NOW_DEC)).toBeNull();
+    }
+    expect(dbCalls.n).toBe(before);
+  });
+
+  it('loadInstructorPage：名前・自分の作品だけ・名簿・頼みごと（期限は本番の日から）', async () => {
+    const ev = 't-ins-page-body';
+    const { wMine, wMine2, wOther, link } = await seedPage(ev);
+    await seedHousehold(ev, { people: [
+      { birthday: '2017-06-01', casts: [[wMine, 'in'], [wOther, 'in']] },
+      { birthday: '2019-06-01', casts: [[wMine, 'maybe'], [wMine2, 'out']] },
+    ] });
+    const r1 = await core.execute(
+      `INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, due_on, due_offset_days, due_note, tentative_ok, stage, sort_order, created_at)
+       VALUES (?, 2, 'a02', 'instructor', 'Tシャツのサイズ', '2027-01-31', NULL, NULL, 0, 2, 2, ?)`, [ev, NOW]);
+    await core.execute(
+      `INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, due_on, due_offset_days, due_note, tentative_ok, stage, sort_order, created_at)
+       VALUES (?, 11, 'a11', 'work', '本番用の音源', NULL, 14, NULL, 0, 4, 11, ?)`, [ev, NOW]);
+    await core.execute(
+      `INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, due_on, due_offset_days, due_note, tentative_ok, stage, sort_order, created_at)
+       VALUES (?, 8, 'a08', 'work', 'はじまり方', NULL, NULL, 'パンフの入稿日が決まってから', 0, 3, 8, ?)`, [ev, NOW]);
+    await db.setAskAnswer({ askId: Number(r1.lastInsertRowid), instructorLinkId: link.linkId, workId: null, status: 'checked', answer: { size: 'M' } }, NAME);
+
+    const page = await db.loadInstructorPage(link.token, NOW_DEC);
+    expect(page?.name).toBe('試験先生');
+    expect(page?.works).toEqual([
+      { workCode: 'W01', title: 'はじまり', inCount: 0, maybeCount: 0, people: [] },
+      { workCode: 'W03', title: '円をえがく', inCount: 1, maybeCount: 1, people: [
+        { name: '試験 人2', grade: '小2', status: 'maybe' },
+        { name: '試験 人1', grade: '小4', status: 'in' },
+      ] },
+    ]);
+    expect(page?.asks).toEqual([
+      { askNo: 11, title: '本番用の音源', dueOn: '2027-03-28', dueNote: null, done: false, tentativeOk: false },
+      { askNo: 8, title: 'はじまり方', dueOn: null, dueNote: 'パンフの入稿日が決まってから', done: false, tentativeOk: false },
+      { askNo: 2, title: 'Tシャツのサイズ', dueOn: '2027-01-31', dueNote: null, done: true, tentativeOk: false },
+    ]);
+    expect(page?.passedCount).toBeNull();
+  });
+
+  it('loadInstructorPage：金額・電話・メール・整理番号の文字がどこにも入らない', async () => {
+    const ev = 't-ins-page-secret';
+    const { wMine, link } = await seedPage(ev);
+    await core.execute('UPDATE recital_instructor_links SET email = ? WHERE id = ?', ['intra@example.com', link.linkId]);
+    await seedHousehold(ev, {
+      ref: 'ZQ7781', phone: '090-1234-5678', email: 'kazoku@example.com',
+      people: [{ birthday: '2016-06-01', casts: [[wMine, 'in']] }], charges: [26500], payments: [26500],
+    });
+    await seedHousehold(ev, {
+      ref: 'ZQ7782', phone: '090-8765-4321', email: 'kazoku2@example.com',
+      people: [{ birthday: '2014-06-01', casts: [[wMine, 'maybe']] }], charges: [32500],
+    });
+    const page = await db.loadInstructorPage(link.token, NOW_DEC);
+    expect(page?.works.find((w) => w.workCode === 'W03')?.people).toHaveLength(2);
+    const json = JSON.stringify(page);
+    expect(json).toContain('円をえがく'); // 作品名の「円」では落ちない
+    expect(json).not.toMatch(/\d{1,3}(,\d{3})*円/);
+    expect(json).not.toMatch(/@/);
+    expect(json).not.toMatch(/090-/);
+    expect(json).not.toContain('ZQ7781');
+    expect(json).not.toContain('ZQ7782');
+    expect(json).not.toContain('26500');
+    expect(json).not.toContain(link.token);
+  });
+
+  it('最初に開いた時だけ firstOpen=true・last_opened_at が入る', async () => {
+    const ev = 't-ins-page-first';
+    const { link } = await seedPage(ev);
+    const opened = async () => (await core.getOne('SELECT last_opened_at FROM recital_instructor_links WHERE id = ?', [link.linkId]))?.last_opened_at;
+    expect(await opened()).toBeNull();
+    const p1 = await db.loadInstructorPage(link.token, NOW_DEC);
+    expect(p1?.firstOpen).toBe(true);
+    expect(await opened()).toBe(NOW_DEC.toISOString());
+    const later = new Date('2026-12-29T03:00:00.000Z');
+    const p2 = await db.loadInstructorPage(link.token, later);
+    expect(p2?.firstOpen).toBe(false);
+    expect(await opened()).toBe(later.toISOString());
+  });
+
+  it('2/1〜2/7 だけ passedCount（自分の作品で passed_auto に入っていて、今も passed の人の数）', async () => {
+    const ev = 't-ins-page-passed';
+    const { wMine, wMine2, wOther, link } = await seedPage(ev);
+    const h = await seedHousehold(ev, { people: [
+      { birthday: '2016-06-01', casts: [[wMine, 'passed']] },
+      { birthday: '2016-07-01', casts: [[wMine2, 'passed'], [wMine, 'passed']] },
+      { birthday: '2016-08-01', casts: [[wOther, 'passed']] },
+      { birthday: '2016-09-01', casts: [[wMine2, 'in']] }, // 見送りのあとスタッフが「出る」に戻した
+      { birthday: '2016-10-01', casts: [[wMine2, 'passed']] }, // 記録の無い passed（手で直した）
+    ] });
+    const castIds = (await core.getAll('SELECT c.id FROM recital_casts c JOIN recital_people p ON p.id = c.person_id WHERE p.household_id = ? AND p.id IN (?, ?, ?, ?) ORDER BY c.id',
+      [h.householdId, h.personIds[0], h.personIds[1], h.personIds[2], h.personIds[3]])).map((r) => Number(r.id));
+    await core.execute(
+      `INSERT INTO recital_changes (event_key, household_id, action, after_json, actor, reason, created_at) VALUES (?, ?, 'passed_auto', ?, 'system', '見送り', ?)`,
+      [ev, h.householdId, JSON.stringify({ castIds }), NOW],
+    );
+    const feb3 = await db.loadInstructorPage(link.token, new Date('2027-02-03T03:00:00.000Z'));
+    expect(feb3?.passedCount).toBe(2);
+    expect(feb3?.works.flatMap((w) => w.people).map((p) => p.status)).toEqual(['in']);
+    expect((await db.loadInstructorPage(link.token, new Date('2027-01-31T03:00:00.000Z')))?.passedCount).toBeNull();
+    expect((await db.loadInstructorPage(link.token, new Date('2027-02-08T03:00:00.000Z')))?.passedCount).toBeNull();
   });
 });
