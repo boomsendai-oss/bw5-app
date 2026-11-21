@@ -1,4 +1,4 @@
-// スタッフ：BW6 発表会の「作品」（一覧・足す・直す・取りやめ）。列は設計書 04 4-4。
+// スタッフ：BW6 発表会の「作品」（一覧・足す・直す・取りやめ・合同）。列は設計書 04 4-4。
 // 申込の人数とお支払いを出すので、proxy の cookie の確認に加えてセッションを本検証する（規約4.5）。
 // ?ev= は pickStaffEventKey で決まった3つだけ。?add=1 で足す形、?edit=<id> で直す形を一覧の上に開く。
 import Link from 'next/link';
@@ -66,6 +66,12 @@ export default async function StaffBw6WorksPage({ searchParams }: { searchParams
     const xs = (links.get(w.id)?.classes ?? []).map((c) => c.label).filter(Boolean);
     return xs.length > 0 ? xs.join('・') : (w.class_label ?? '');
   };
+  const codeOf = new Map(works.map((w) => [w.id, w.work_code] as const));
+  // 合同で止めた作品は、残る作品の番号を添える
+  const statusText = (w: WorkRow) => {
+    const base = WORK_STATUS_LABEL[w.status] ?? w.status;
+    return w.status === 'dropped' && w.merged_into != null ? `${base}（${codeOf.get(w.merged_into) ?? '?'} と合同）` : base;
+  };
   const instructorText = (w: WorkRow) => (links.get(w.id)?.instructors ?? []).map((i) => i.display_name).join('・');
 
   return (
@@ -96,7 +102,7 @@ export default async function StaffBw6WorksPage({ searchParams }: { searchParams
         </div>
 
         {adding && !editing && (
-          <WorkForm key="new" ev={ev} initial={null} options={options} applied={0} nextSortOrder={nextSortOrder} listHref={listHref} />
+          <WorkForm key="new" ev={ev} initial={null} options={options} applied={0} nextSortOrder={nextSortOrder} listHref={listHref} mergeTargets={[]} />
         )}
         {editing && (
           <WorkForm
@@ -107,6 +113,7 @@ export default async function StaffBw6WorksPage({ searchParams }: { searchParams
             applied={appliedOf(editing.id)}
             nextSortOrder={nextSortOrder}
             listHref={listHref}
+            mergeTargets={sorted.filter((w) => w.status !== 'dropped' && w.id !== editing.id).map((w) => ({ id: w.id, work_code: w.work_code, title: w.title }))}
           />
         )}
 
@@ -150,7 +157,7 @@ export default async function StaffBw6WorksPage({ searchParams }: { searchParams
                           {WORK_FEE_TYPE_LABEL[w.fee_type] ?? w.fee_type}
                           {w.fee_type === 'extra' && w.extra_fee != null && `（${w.extra_fee.toLocaleString('ja-JP')}円）`}
                         </td>
-                        <td className="px-3 py-2">{WORK_STATUS_LABEL[w.status] ?? w.status}</td>
+                        <td className="px-3 py-2">{statusText(w)}</td>
                         <td className="px-3 py-2 text-right">{c.in}人</td>
                         <td className="px-3 py-2 text-right">{c.maybe}人</td>
                         <td className="px-3 py-2 whitespace-nowrap">お支払いずみ {c.paid}人・まだ {c.unpaid}人</td>
@@ -176,7 +183,7 @@ export default async function StaffBw6WorksPage({ searchParams }: { searchParams
                         <span className="mr-2 font-mono font-bold text-brand-700">{w.work_code}</span>
                         <span className="font-bold">{w.title}</span>
                       </p>
-                      <span className="shrink-0 rounded bg-sand-100 px-2 text-xs text-sand-800">{WORK_STATUS_LABEL[w.status] ?? w.status}</span>
+                      <span className="shrink-0 rounded bg-sand-100 px-2 text-xs text-sand-800">{statusText(w)}</span>
                     </div>
                     {c.snsNg && <p className="mt-1 inline-block rounded bg-sand-100 px-1.5 text-xs text-sand-800">SNS に出さない人がいる</p>}
                     <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">

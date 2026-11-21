@@ -1,9 +1,11 @@
 // BW6 発表会（段階1）の作品の画面（Task 17）の DB の試験（実 DB・試験用のファイル DB ./data/test_recital_works_staff.db）。
+// 段階2 Task 21：取りやめの返す分4番・合同（mergeWork）・返事待ちの返す分（resolveWaitingRefund）。
 // 選び肢（listWorkPickOptions）・取りやめ（dropWork）・作品ごとの数（listWorkCounts を1回の SQL にした分）・クラスと担当の読み出し（listWorkLinks）。
 // 試験ごとに自分の発表会のキー（t-works-…）の行だけを見る。名前は「試験」などの仮の字だけ。
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { RECITAL_STAFF_NAMES } from '../recital';
+import { schoolDropNotice } from '../recitalWorkChange';
 import { seedEvent, seedRules, seedWork, seedHousehold } from './recitalStaffSeed';
 
 const TEST_DB = './data/test_recital_works_staff.db';
@@ -15,6 +17,12 @@ let core: typeof import('../db');
 let db: typeof import('../recitalDb');
 let entry: typeof import('../recitalEntryDb');
 let money: typeof import('../recitalMoneyDb');
+let ops: typeof import('../recitalHouseholdOps');
+
+// 合計が変わったあとの振込のご案内の出し直しは本物の送信を呼ばない（送る口だけ mock）
+const emailMock = () => ({ isMailConfigured: () => true, sendEmailNoBcc: async () => {}, sendEmail: async () => {} });
+vi.mock('@/lib/email', () => emailMock());
+vi.mock('@/lib/email.ts', () => emailMock());
 
 beforeAll(async () => {
   for (const s of ['', '-shm', '-wal']) { try { rmSync(TEST_DB + s); } catch { /* 初回 */ } }
@@ -22,6 +30,7 @@ beforeAll(async () => {
   db = await import('../recitalDb');
   entry = await import('../recitalEntryDb');
   money = await import('../recitalMoneyDb');
+  ops = await import('../recitalHouseholdOps');
   await core.initDb();
   const dir = 'scripts/migrations';
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
@@ -49,23 +58,49 @@ describe('listWorkPickOptions', () => {
   });
 });
 
-describe('dropWork（段階1：払った世帯がいれば取りやめない）', () => {
-  it('未払いの 1人2作品（32,500）の W02 を取りやめ → 26,500。作品は dropped', async () => {
+describe('dropWork（段階2 Task 21：払った世帯には返す分4番）', () => {
+  it('未払いの 1人2作品（32,500）の W02 を取りやめ → 26,500。作品は dropped・返す分なし', async () => {
     const ev = 't-works-1'; await seedEvent(ev); await seedRules(ev);
     const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
     const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
     expect((await money.readHouseholdMoney(h.householdId)).m.total).toBe(32500);
-    expect(await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 1 });
+    expect(await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 1, refunds: [] });
     expect((await money.readHouseholdMoney(h.householdId)).m.total).toBe(26500);
     expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [w2]))?.status).toBe('dropped');
   });
-  it('払った世帯（26,500 済み）がその作品に出る → paid_household。作品も請求も変わらない', async () => {
+  it('dropWork：払った世帯に返す分4番（waiting_reply=1）・払っていない世帯は請求だけ・記録 works_drop', async () => {
     const ev = 't-works-2'; await seedEvent(ev); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const paid = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [26500] });
+    const unpaid = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
+    const r = await entry.dropWork(w1, 2, RECITAL_STAFF_NAMES[0]);
+    expect(r).toEqual({ ok: true, households: 2, refunds: [{ householdId: paid.householdId, amount: 26500 }] });
+    expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [w1]))?.status).toBe('dropped');
+    const rf = await core.getAll('SELECT * FROM recital_refunds WHERE household_id = ?', [paid.householdId]);
+    expect(rf).toHaveLength(1);
+    expect(rf[0]).toMatchObject({ amount: 26500, reason_no: 4, waiting_reply: 1, status: 'todo', reason: 'スクールの都合で作品がなくなった（W01）' });
+    const pm = (await money.readHouseholdMoney(paid.householdId)).m;
+    expect(pm.total).toBe(0);
+    expect(pm.remaining).toBe(0);
+    expect((await core.getAll('SELECT id FROM recital_refunds WHERE household_id = ?', [unpaid.householdId]))).toHaveLength(0);
+    expect((await money.readHouseholdMoney(unpaid.householdId)).m.total).toBe(26500);
+    const log = await core.getOne("SELECT * FROM recital_changes WHERE event_key = ? AND action = 'works_drop'", [ev]);
+    expect(Number(log?.work_id)).toBe(w1);
+    expect(JSON.parse(String(log?.after_json))).toEqual({
+      workId: w1, households: [paid.householdId, unpaid.householdId], refunds: [{ householdId: paid.householdId, amount: 26500 }],
+    });
+  });
+  it('dryRun：同じ計算で返す分を見せ、何も書かない', async () => {
+    const ev = 't-works-2b'; await seedEvent(ev); await seedRules(ev);
     const w1 = await seedWork(ev, 'W01');
-    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [26500] });
-    expect(await entry.dropWork(w1, 1, RECITAL_STAFF_NAMES[0])).toMatchObject({ ok: false, code: 'paid_household', count: 1, households: 1 });
+    const paid = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [26500] });
+    expect(await entry.dropWork(w1, 1, RECITAL_STAFF_NAMES[0], { dryRun: true })).toEqual({
+      ok: true, households: 1, refunds: [{ householdId: paid.householdId, amount: 26500 }],
+    });
     expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [w1]))?.status).toBe('open');
-    expect((await money.readHouseholdMoney(h.householdId)).m.total).toBe(26500);
+    expect((await core.getAll('SELECT id FROM recital_refunds WHERE household_id = ?', [paid.householdId]))).toHaveLength(0);
+    expect((await core.getAll("SELECT id FROM recital_changes WHERE event_key = ? AND action = 'works_drop'", [ev]))).toHaveLength(0);
+    expect((await money.readHouseholdMoney(paid.householdId)).m.total).toBe(26500);
   });
   it('見た時の人数とちがえば count_changed（古い画面から押した）', async () => {
     const ev = 't-works-3'; await seedEvent(ev); await seedRules(ev);
@@ -78,19 +113,143 @@ describe('dropWork（段階1：払った世帯がいれば取りやめない）'
     const ev = 't-works-4'; await seedEvent(ev); await seedRules(ev);
     const w = await seedWork(ev, 'W01');
     await expect(entry.dropWork(w, 0, '')).rejects.toThrow('staff_name');
-    expect(await entry.dropWork(w, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 0 });
+    expect(await entry.dropWork(w, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 0, refunds: [] });
     expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [w]))?.status).toBe('dropped');
   });
   it('無い作品は not_found', async () => {
     expect(await entry.dropWork(999999, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found', count: 0 });
   });
-  it('迷っている人も数える。迷っているだけの世帯は払っていても止めない（in の世帯だけ見る）', async () => {
+  it('迷っている人も数える。迷っているだけの払った世帯は合計が変わらないので返す分なし', async () => {
     const ev = 't-works-5'; await seedEvent(ev); await seedRules(ev);
     const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
     const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'maybe']] }], payments: [26500] });
     await seedHousehold(ev, { recompute: true, people: [{ casts: [[w2, 'in']] }] });
-    expect(await entry.dropWork(w2, 2, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 2 });
+    expect(await entry.dropWork(w2, 2, RECITAL_STAFF_NAMES[0])).toEqual({ ok: true, households: 2, refunds: [] });
     expect((await money.readHouseholdMoney(h.householdId)).m.total).toBe(26500);
+  });
+});
+
+describe('mergeWork（段階2 Task 21：合同）', () => {
+  it('mergeWork：両方に出ていた人は1作品へる・移した人は into に in・返す分4番・from は dropped で merged_into', async () => {
+    const ev = 't-works-m1'; await seedEvent(ev); await seedRules(ev);
+    const into = await seedWork(ev, 'W01'); const from = await seedWork(ev, 'W02');
+    const both = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }], payments: [32500] });
+    const moved = await seedHousehold(ev, { recompute: true, people: [{ casts: [[from, 'in']] }] });
+    const revived = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'out'], [from, 'maybe']] }] });
+    const r = await entry.mergeWork(from, into, 3, RECITAL_STAFF_NAMES[0]);
+    expect(r).toEqual({
+      ok: true, moved: 2,
+      doubled: [{ householdId: both.householdId, personId: both.personIds[0] }],
+      refunds: [{ householdId: both.householdId, amount: 6000 }],
+    });
+    const w = await core.getOne('SELECT status, merged_into FROM recital_works WHERE id = ?', [from]);
+    expect(w).toMatchObject({ status: 'dropped', merged_into: into });
+    const castOf = async (personId: number, workId: number) =>
+      (await core.getOne('SELECT status FROM recital_casts WHERE person_id = ? AND work_id = ?', [personId, workId]))?.status ?? null;
+    expect(await castOf(both.personIds[0], into)).toBe('in');
+    expect(await castOf(both.personIds[0], from)).toBe('out');
+    expect(await castOf(moved.personIds[0], into)).toBe('in');
+    expect(await castOf(moved.personIds[0], from)).toBeNull();
+    expect(await castOf(revived.personIds[0], into)).toBe('maybe');
+    expect(await castOf(revived.personIds[0], from)).toBe('out');
+    expect((await money.readHouseholdMoney(both.householdId)).m.total).toBe(26500);
+    expect((await money.readHouseholdMoney(moved.householdId)).m.total).toBe(26500);
+    const rf = await core.getAll('SELECT * FROM recital_refunds WHERE household_id = ?', [both.householdId]);
+    expect(rf).toHaveLength(1);
+    expect(rf[0]).toMatchObject({ amount: 6000, reason_no: 4, waiting_reply: 1, status: 'todo', reason: 'スクールの都合で作品が合同になった（W02→W01）' });
+    const log = await core.getOne("SELECT * FROM recital_changes WHERE event_key = ? AND action = 'works_merge'", [ev]);
+    expect(Number(log?.work_id)).toBe(from);
+    expect(JSON.parse(String(log?.after_json))).toEqual({
+      fromWorkId: from, intoWorkId: into,
+      households: [both.householdId, moved.householdId, revived.householdId],
+      moved: 2, doubled: [{ householdId: both.householdId, personId: both.personIds[0] }],
+      refunds: [{ householdId: both.householdId, amount: 6000 }],
+    });
+  });
+  it('mergeWork：同じ作品どうしは same・人数がちがえば count_changed', async () => {
+    const ev = 't-works-m2'; await seedEvent(ev); await seedRules(ev);
+    const into = await seedWork(ev, 'W01'); const from = await seedWork(ev, 'W02');
+    await seedHousehold(ev, { recompute: true, people: [{ casts: [[from, 'in']] }] });
+    expect(await entry.mergeWork(from, from, 1, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'same' });
+    expect(await entry.mergeWork(from, into, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'count_changed' });
+    expect((await core.getOne('SELECT status FROM recital_works WHERE id=?', [from]))?.status).toBe('open');
+  });
+  it('無い作品・取りやめた作品・ほかの発表会の作品は not_found／名前が無ければ throw', async () => {
+    const ev = 't-works-m3'; await seedEvent(ev); await seedRules(ev);
+    const into = await seedWork(ev, 'W01'); const from = await seedWork(ev, 'W02');
+    const gone = await seedWork(ev, 'W03', { status: 'dropped' });
+    const ev2 = 't-works-m3b'; await seedEvent(ev2);
+    const other = await seedWork(ev2, 'W01');
+    expect(await entry.mergeWork(from, 999999, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found' });
+    expect(await entry.mergeWork(from, gone, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found' });
+    expect(await entry.mergeWork(gone, into, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found' });
+    expect(await entry.mergeWork(from, other, 0, RECITAL_STAFF_NAMES[0])).toEqual({ ok: false, code: 'not_found' });
+    await expect(entry.mergeWork(from, into, 0, '')).rejects.toThrow('staff_name');
+  });
+  it('dryRun：同じ計算で見せ、何も書かない', async () => {
+    const ev = 't-works-m4'; await seedEvent(ev); await seedRules(ev);
+    const into = await seedWork(ev, 'W01'); const from = await seedWork(ev, 'W02');
+    const both = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }], payments: [32500] });
+    expect(await entry.mergeWork(from, into, 1, RECITAL_STAFF_NAMES[0], { dryRun: true })).toEqual({
+      ok: true, moved: 0, doubled: [{ householdId: both.householdId, personId: both.personIds[0] }],
+      refunds: [{ householdId: both.householdId, amount: 6000 }],
+    });
+    expect((await core.getOne('SELECT status, merged_into FROM recital_works WHERE id=?', [from]))).toMatchObject({ status: 'open', merged_into: null });
+    expect((await core.getAll('SELECT id FROM recital_refunds WHERE household_id = ?', [both.householdId]))).toHaveLength(0);
+    expect((await money.readHouseholdMoney(both.householdId)).m.total).toBe(32500);
+  });
+});
+
+describe('listSchoolNotices（世帯の画面の貼る文）', () => {
+  it('合同：払った世帯には返金の1行、払っていない世帯には無い。名前はクラスの名前（空なら作品の名前）。関係ない世帯は空', async () => {
+    const ev = 't-works-n1'; await seedEvent(ev); await seedRules(ev);
+    const into = await seedWork(ev, 'W01', { title: '残る作品' }); const from = await seedWork(ev, 'W02', { title: '止める作品' });
+    await core.execute("UPDATE recital_works SET class_label = 'キッズBクラス' WHERE id = ?", [into]);
+    const both = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }], payments: [32500] });
+    const moved = await seedHousehold(ev, { recompute: true, people: [{ casts: [[from, 'in']] }] });
+    const other = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in']] }] });
+    await entry.mergeWork(from, into, 2, RECITAL_STAFF_NAMES[0]);
+    const a = await entry.listSchoolNotices(both.householdId);
+    expect(a).toHaveLength(1);
+    expect(a[0].kind).toBe('merge');
+    expect(a[0].text).toBe(schoolDropNotice({ kind: 'merge', works: ['止める作品', 'キッズBクラス'], paid: true }));
+    expect((await entry.listSchoolNotices(moved.householdId))[0].text).toBe(schoolDropNotice({ kind: 'merge', works: ['止める作品', 'キッズBクラス'], paid: false }));
+    expect(await entry.listSchoolNotices(other.householdId)).toEqual([]);
+  });
+});
+
+describe('resolveWaitingRefund（返事待ちの返す分）', () => {
+  async function waitingRefund(ev: string): Promise<{ householdId: number; refundId: number }> {
+    await seedEvent(ev); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [26500] });
+    await entry.dropWork(w1, 1, RECITAL_STAFF_NAMES[0]);
+    const rf = await core.getOne('SELECT id FROM recital_refunds WHERE household_id = ?', [h.householdId]);
+    return { householdId: h.householdId, refundId: Number(rf?.id) };
+  }
+  it('resolveWaitingRefund：swap は返す分を取り消す・refund は waiting_reply を 0 に', async () => {
+    const a = await waitingRefund('t-works-r1');
+    await ops.resolveWaitingRefund(a.refundId, 'swap', RECITAL_STAFF_NAMES[0]);
+    expect(await core.getOne('SELECT status, waiting_reply FROM recital_refunds WHERE id = ?', [a.refundId])).toMatchObject({ status: 'cancelled' });
+    const log = await core.getOne("SELECT reason FROM recital_changes WHERE household_id = ? AND action = 'refund_cancelled'", [a.householdId]);
+    expect(log?.reason).toBe('入れ替えを選んだ');
+    // 取り消した分は「お支払いずみの分」として残る（家庭が選んだ作品はスタッフが「代わりに直す」で足す）
+    expect((await money.readHouseholdMoney(a.householdId)).m.overpaid).toBe(26500);
+
+    const b = await waitingRefund('t-works-r2');
+    await ops.resolveWaitingRefund(b.refundId, 'refund', RECITAL_STAFF_NAMES[0]);
+    expect(await core.getOne('SELECT status, waiting_reply FROM recital_refunds WHERE id = ?', [b.refundId])).toMatchObject({ status: 'todo', waiting_reply: 0 });
+    // 返すのは Task 7 の「返金を記録」
+    await ops.recordRefundDone(b.refundId, { paidOn: '2026-11-20', method: 'bank' }, RECITAL_STAFF_NAMES[0]);
+    expect((await core.getOne('SELECT status FROM recital_refunds WHERE id = ?', [b.refundId]))?.status).toBe('done');
+  });
+  it('返事待ちのあいだは「返金を記録」できない（先に「返金にする」）。返事待ちでない返す分・名前なしは断る', async () => {
+    const a = await waitingRefund('t-works-r3');
+    await expect(ops.recordRefundDone(a.refundId, { paidOn: '2026-11-20', method: 'bank' }, RECITAL_STAFF_NAMES[0])).rejects.toThrow('recital_ops:waiting');
+    await expect(ops.resolveWaitingRefund(a.refundId, 'refund', '')).rejects.toThrow('recital_ops:bad_input');
+    await ops.resolveWaitingRefund(a.refundId, 'refund', RECITAL_STAFF_NAMES[0]);
+    await expect(ops.resolveWaitingRefund(a.refundId, 'refund', RECITAL_STAFF_NAMES[0])).rejects.toThrow('recital_ops:not_waiting');
+    await expect(ops.resolveWaitingRefund(a.refundId, 'swap', RECITAL_STAFF_NAMES[0])).rejects.toThrow('recital_ops:not_waiting');
   });
 });
 

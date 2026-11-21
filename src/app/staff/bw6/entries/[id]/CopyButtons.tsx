@@ -227,3 +227,20 @@ function LineReplies({ refCode, remaining, payDue }: { refCode: string; remainin
     </div>
   );
 }
+
+/**
+ * スクールの都合の取りやめ・合同の一言（段階2 Task 21・schoolDropNotice）。公式LINEに貼る文を写すだけ（自動のメールは出さない）。
+ */
+export function SchoolNoticeCopy({ text }: { text: string }) {
+  const [state, setState] = useState<'' | 'copied' | 'manual'>('');
+  return (
+    <div className="space-y-2">
+      <p className="whitespace-pre-wrap break-words rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-navy-900">{text}</p>
+      <button type="button" onClick={async () => setState((await copyText(text)) ? 'copied' : 'manual')} className={BTN_SUB}>
+        貼る文を写す
+      </button>
+      {state === 'copied' && <span className="ml-2 text-sm text-brand-700">写しました。公式LINEに貼ってください</span>}
+      {state === 'manual' && <ManualCopy text={text} />}
+    </div>
+  );
+}

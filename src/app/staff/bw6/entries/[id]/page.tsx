@@ -15,6 +15,7 @@ import { isAuthorizedServer } from '@/lib/eventAuth';
 import { entryPhase, householdViewLabel, schoolGrade, type RecitalSettings } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, listWorks, loadHouseholdDetail, loadMembersLite, type HouseholdDetail, type WorkRow } from '@/lib/recitalDb';
 import { memberWarn } from '@/lib/recitalMatch';
+import { listSchoolNotices } from '@/lib/recitalEntryDb';
 import { countRecitalMailsToday } from '@/lib/recitalMail';
 import { waitState } from '@/lib/recitalHouseholdOps';
 import { disputeOpen, maybeDoubleRecord, systemWait } from '@/lib/recitalMoneyDb';
@@ -24,14 +25,15 @@ import {
   PAY_METHOD_EMPTY, PAY_METHOD_LABEL, REFUND_STATUS_LABEL, labelOf, mailStatusLabel,
 } from '../../labels';
 import CancelPaymentButton from './CancelPaymentButton';
-import CopyButtons from './CopyButtons';
+import CopyButtons, { SchoolNoticeCopy } from './CopyButtons';
 import HouseholdEditor from './HouseholdEditor';
 import type { CastValue, EditorContact, EditorPerson } from './editorModel';
 import FeeClassPanel, { type AdjustRow, type FeePanelPerson } from './FeeClassPanel';
 import MatchPanel from './MatchPanel';
 import MergePanel, { type MergePerson } from './MergePanel';
 import MoneyButtons, {
-  BankToldButton, ExceptionRefundButton, ExtendButton, RefundCancelButton, RefundDoneButton, UndoWithdrawButton, WaitButton, WithdrawPanel,
+  BankToldButton, ExceptionRefundButton, ExtendButton, RefundCancelButton, RefundDoneButton, ResolveRefundButtons, UndoWithdrawButton, WaitButton,
+  WithdrawPanel,
 } from './MoneyButtons';
 
 export const dynamic = 'force-dynamic';
@@ -221,13 +223,14 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
   const h = d.household;
   const ev = h.event_key;
 
-  const [event, settings, workList, mailsToday, mergedTo, members] = await Promise.all([
+  const [event, settings, workList, mailsToday, mergedTo, members, schoolNotices] = await Promise.all([
     getRecitalEvent(ev),
     getRecitalSettings(ev),
     listWorks(ev),
     countRecitalMailsToday(),
     h.status === 'merged' && h.merged_into != null ? loadHouseholdDetail(Number(h.merged_into)) : Promise.resolve(null),
     d.people.some((p) => p.member_id != null) ? loadMembersLite() : Promise.resolve([]),
+    listSchoolNotices(id),
   ]);
   const memberIds = new Set(d.people.map((p) => p.member_id).filter((x): x is number => x != null).map(Number));
   const warnByMember = new Map(members.filter((m) => memberIds.has(m.id)).map((m) => [m.id, memberWarn(m)] as const));
@@ -344,7 +347,9 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                   <span className="font-bold">{yen(r.amount)}</span>
                   <span className="min-w-0 break-words">{r.reason}</span>
                   <span className="text-sand-700">{labelOf(REFUND_STATUS_LABEL, r.status)}</span>
-                  {r.status === 'todo' && h.status === 'active' && <RefundDoneButton householdId={h.id} refundId={r.id} amount={Number(r.amount)} today={today} />}
+                  {r.status === 'todo' && Number(r.waiting_reply) === 1 && <span className="rounded bg-sand-100 px-2 text-xs font-bold text-sand-800">家庭の返事待ち</span>}
+                  {r.status === 'todo' && h.status === 'active' && Number(r.waiting_reply) === 1 && <ResolveRefundButtons householdId={h.id} refundId={r.id} />}
+                  {r.status === 'todo' && h.status === 'active' && Number(r.waiting_reply) !== 1 && <RefundDoneButton householdId={h.id} refundId={r.id} amount={Number(r.amount)} today={today} />}
                   {r.status === 'todo' && <RefundCancelButton householdId={h.id} refundId={r.id} />}
                 </li>
               ))}
@@ -356,6 +361,19 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
             </div>
           )}
         </Section>
+
+        {schoolNotices.length > 0 && (
+          <Section title="スクールの都合の一言（公式LINEに貼る）">
+            <ul className="space-y-4">
+              {schoolNotices.map((n) => (
+                <li key={n.changeId}>
+                  <p className="mb-1 text-xs text-sand-700">{jstAt(n.createdAt)} の{n.kind === 'merge' ? '合同' : '取りやめ'}</p>
+                  <SchoolNoticeCopy text={n.text} />
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
 
         <Section title="送ったメール">
           {d.mails.length === 0 ? (

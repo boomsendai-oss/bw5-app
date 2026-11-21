@@ -2,7 +2,8 @@
 
 // BW6 発表会のスタッフの「作品」を足す・直す（同じ形）。W番号はサーバが登録順に付け、ここでは変えない。
 // クラスと担当は行を足せる（今ある表から選ぶか、「外部（手で入れる）」で名前を打つ）。
-// 取りやめは2段階（1回目に画面に出した申込の人数をそのままサーバへ渡す）。入力欄は文字色と下地色を両方決める（CLAUDE.md 11）。
+// 取りやめ・合同（スクールの都合）は名前を選ぶ→確かめる（同じ計算で払った世帯・返す分を出す）→はい、の2段階。
+// 1回目に画面に出した申込の人数をそのままサーバへ渡す。入力欄は文字色と下地色を両方決める（CLAUDE.md 11）。
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -10,9 +11,10 @@ import StaffNamePicker from '@/components/recital/StaffNamePicker';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import type { WorkInput } from '@/lib/recitalDb';
 import { WORK_ENTRY_MODE_LABEL, WORK_FEE_TYPE_LABEL, WORK_KIND_LABEL, WORK_ROLE_LABEL, WORK_STATUS_LABEL } from '../labels';
-import { dropWorkAction, saveWorkAction } from './actions';
+import { dropWorkAction, mergeWorkAction, saveWorkAction, type WorkChangeView } from './actions';
 
 export type WorkFormValue = WorkInput & { id: number; work_code: string };
+export type MergeTarget = { id: number; work_code: string; title: string };
 export type WorkPickOptions = { classes: { id: number; label: string }[]; instructors: { id: number; name: string }[] };
 
 type Role = WorkInput['instructors'][number]['role'];
@@ -46,8 +48,10 @@ export default function WorkForm(props: {
   applied: number;
   nextSortOrder: number;
   listHref: string;
+  /** 合同の残る作品に選べる作品（取りやめでない・この作品でない） */
+  mergeTargets: MergeTarget[];
 }) {
-  const { ev, initial, options, applied, nextSortOrder, listHref } = props;
+  const { ev, initial, options, applied, nextSortOrder, listHref, mergeTargets } = props;
   const router = useRouter();
   const isDropped = initial?.status === 'dropped';
 
@@ -73,8 +77,6 @@ export default function WorkForm(props: {
   );
   const [staffName, setStaffName] = useState('');
   const [error, setError] = useState('');
-  const [dropOpen, setDropOpen] = useState(false);
-  const [dropError, setDropError] = useState('');
   const [pending, startTransition] = useTransition();
 
   // 今の表に無い（休みになった）クラス・イントラを選んでいた行も、選び肢に残す
@@ -112,17 +114,6 @@ export default function WorkForm(props: {
       if (!r.ok) { setError(r.error); return; }
       setError('');
       router.push(`${listHref}&saved=${encodeURIComponent(r.workCode)}`);
-    });
-  };
-
-  const drop = () => {
-    if (!initial) return;
-    if (!staffName) { setDropError('名前を選んでください'); return; }
-    startTransition(async () => {
-      const r = await dropWorkAction(initial.id, applied, staffName);
-      if (!r.ok) { setDropError(r.error); return; }
-      setDropError('');
-      router.push(`${listHref}&saved=${encodeURIComponent(initial.work_code)}`);
     });
   };
 
@@ -320,34 +311,142 @@ export default function WorkForm(props: {
       </div>
 
       {initial && !isDropped && (
-        <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-          {!dropOpen ? (
-            <button type="button" onClick={() => setDropOpen(true)} className="rounded-md border border-red-300 bg-white px-3 py-1 font-bold text-red-800">
-              この作品を取りやめる
-            </button>
-          ) : (
-            <div className="space-y-2">
-              <p className="font-bold">この作品に申込が {applied}人あります。取りやめますか</p>
-              <p>お支払いずみの世帯がいる作品は、今は取りやめられません（TARO に知らせてください）。家庭へのメールは出ません。</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <StaffNamePicker value={staffName} onChange={setStaffName} />
-                <button
-                  type="button"
-                  onClick={drop}
-                  disabled={pending}
-                  className="rounded-md bg-red-700 px-3 py-1 font-bold text-white disabled:opacity-50"
-                >
-                  取りやめる
-                </button>
-                <button type="button" onClick={() => { setDropOpen(false); setDropError(''); }} className="px-2 py-1 text-red-800 underline">
-                  やめる
-                </button>
-              </div>
-              {dropError && <p className="text-red-700">{dropError}</p>}
-            </div>
-          )}
-        </div>
+        <SchoolChangePanel workId={initial.id} applied={applied} mergeTargets={mergeTargets} listHref={listHref} />
       )}
     </section>
+  );
+}
+
+const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
+
+/** 確かめ・済んだあとの中身：払った世帯と返す分（返事待ち）、合同で両方に出ていた人。世帯の画面へのリンク付き */
+function ChangeSummary({ view, kind }: { view: WorkChangeView; kind: 'drop' | 'merge' }) {
+  return (
+    <div className="space-y-2 rounded-lg border border-sand-300 bg-white p-3 text-navy-700">
+      {kind === 'drop' ? (
+        <p>請求を作り直す世帯 {view.households}・払った世帯 {view.refunds.length}・返す分 {yen(view.refundTotal)}</p>
+      ) : (
+        <p>残る作品へ移す人 {view.moved}人・両方に出ていた人 {view.doubled.length}人・払った世帯 {view.refunds.length}・返す分 {yen(view.refundTotal)}</p>
+      )}
+      {view.refunds.length > 0 && (
+        <div>
+          <p className="text-sm font-bold">返す分（家庭の返事待ちで作ります。入れ替えか返金かを公式LINEで聞いてください）</p>
+          <ul className="mt-1 space-y-1 text-sm">
+            {view.refunds.map((r) => (
+              <li key={r.householdId}>
+                <a href={`/staff/bw6/entries/${r.householdId}`} className="font-mono font-bold text-brand-700 underline">{r.refCode}</a>
+                <span className="ml-2">{yen(r.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {view.doubled.length > 0 && (
+        <div>
+          <p className="text-sm font-bold">両方に申し込んでいた人（出る作品が1つへります）</p>
+          <ul className="mt-1 space-y-1 text-sm">
+            {view.doubled.map((d) => (
+              <li key={d.personId}>
+                <a href={`/staff/bw6/entries/${d.householdId}`} className="font-mono font-bold text-brand-700 underline">{d.refCode}</a>
+                <span className="ml-2 break-words">{d.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * スクールの都合で作品を取りやめる・合同にする（段階2 Task 21）。家庭へのメールは出ない。
+ * 済んだら、関係する世帯の画面の「貼る文を写す」で、公式LINEに一言を送る（自動では送らない）。
+ */
+function SchoolChangePanel(props: { workId: number; applied: number; mergeTargets: MergeTarget[]; listHref: string }) {
+  const { workId, applied, mergeTargets, listHref } = props;
+  const router = useRouter();
+  const [mode, setMode] = useState<'' | 'drop' | 'merge'>('');
+  const [intoId, setIntoId] = useState('');
+  const [name, setName] = useState('');
+  const [preview, setPreview] = useState<WorkChangeView | null>(null);
+  const [done, setDone] = useState<WorkChangeView | null>(null);
+  const [error, setError] = useState('');
+  const [pending, startTransition] = useTransition();
+  const reset = () => { setPreview(null); setError(''); };
+  const close = () => { setMode(''); setIntoId(''); reset(); };
+
+  const run = (dryRun: boolean) => {
+    if (!name) { setError('名前を選んでください'); return; }
+    if (mode === 'merge' && !intoId) { setError('残る作品を選んでください'); return; }
+    startTransition(async () => {
+      const r = mode === 'drop'
+        ? await dropWorkAction(workId, applied, name, dryRun)
+        : await mergeWorkAction(workId, Number(intoId), applied, name, dryRun);
+      if (!r.ok) { setError(r.error); setPreview(null); return; }
+      setError('');
+      if (dryRun) setPreview(r);
+      else { setPreview(null); setDone(r); }
+    });
+  };
+
+  if (done) {
+    return (
+      <div className="mt-6 space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-navy-700">
+        <p className="font-bold">{mode === 'drop' ? '取りやめました。' : '合同にしました。'}家庭へのメールは出ていません。</p>
+        <ChangeSummary view={done} kind={mode === 'merge' ? 'merge' : 'drop'} />
+        <p>関係する世帯の画面の「スクールの都合の一言」で、貼る文を写して公式LINEで送ってください。</p>
+        <button type="button" onClick={() => router.push(listHref)} className="rounded-md border border-sand-300 bg-white px-3 py-1 text-brand-700">
+          作品の一覧へ
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+      {mode === '' ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setMode('drop')} className="rounded-md border border-red-300 bg-white px-3 py-1 font-bold text-red-800">
+            この作品を取りやめる
+          </button>
+          {mergeTargets.length > 0 && (
+            <button type="button" onClick={() => setMode('merge')} className="rounded-md border border-red-300 bg-white px-3 py-1 font-bold text-red-800">
+              ほかの作品と合同にする
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="font-bold">
+            {mode === 'drop' ? `この作品に申込が ${applied}人あります。スクールの都合で取りやめますか` : `この作品（申込 ${applied}人）を止めて、残る作品へ移しますか`}
+          </p>
+          <p>払ったあとに合計が下がる世帯には、返す分（家庭の返事待ち）ができます。家庭へのメールは出ません。</p>
+          {mode === 'merge' && (
+            <label className="block text-navy-700">
+              残る作品
+              <select value={intoId} onChange={(e) => { setIntoId(e.target.value); reset(); }} className={`${RECITAL_INPUT_CLS} mt-1`}>
+                <option value="">選んでください</option>
+                {mergeTargets.map((t) => <option key={t.id} value={String(t.id)}>{t.work_code} {t.title}</option>)}
+              </select>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <StaffNamePicker value={name} onChange={(v) => { setName(v); reset(); }} />
+            {!preview ? (
+              <button type="button" onClick={() => run(true)} disabled={pending} className="rounded-md bg-red-700 px-3 py-1 font-bold text-white disabled:opacity-50">
+                確かめる
+              </button>
+            ) : (
+              <button type="button" onClick={() => run(false)} disabled={pending} className="rounded-md bg-red-700 px-3 py-1 font-bold text-white disabled:opacity-50">
+                {mode === 'drop' ? 'はい、取りやめる' : 'はい、合同にする'}
+              </button>
+            )}
+            <button type="button" onClick={close} disabled={pending} className="px-2 py-1 text-red-800 underline">やめる</button>
+          </div>
+          {preview && <ChangeSummary view={preview} kind={mode} />}
+          {error && <p className="text-red-700">{error}</p>}
+        </div>
+      )}
+    </div>
   );
 }

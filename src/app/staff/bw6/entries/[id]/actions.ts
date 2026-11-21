@@ -6,6 +6,7 @@
 // 鍵（edit_token）とメールアドレスはログに出さない。
 // あとのタスク（23・20・28）は、このファイルに足す（世帯の画面の操作はここにまとめる）。28 は「この入金を取り消す」（cancelBankPaymentAction）を足した。
 // 段階2 Task 7 は、出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長を、ファイルの終わりに足した。
+// 段階2 Task 21 は、返事待ちの返す分の「入れ替えにする」「返金にする」（resolveWaitingRefundAction）を終わりに足した。
 import { revalidatePath } from 'next/cache';
 import { isIsoDate, todayJst } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES, jstToMs, receivedAtToIso, recitalMyUrl, type FeeClass } from '@/lib/recital';
@@ -15,7 +16,7 @@ import { applyHouseholdEdits, changeHouseholdEmail, type HouseholdEdit } from '@
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 import { sendPaidMail, sendRecitalMail } from '@/lib/recitalMail';
 import {
-  createExceptionRefund, recordRefundDone, setExtendUntil, setHouseholdWait, undoWithdraw, withdrawPeople,
+  createExceptionRefund, recordRefundDone, resolveWaitingRefund, setExtendUntil, setHouseholdWait, undoWithdraw, withdrawPeople,
 } from '@/lib/recitalHouseholdOps';
 import { cancelRefund, readHouseholdMoney, recordManualPayment } from '@/lib/recitalMoneyDb';
 import { parseYenInput, reversedBankPaymentIds } from '@/lib/recitalMyPage';
@@ -470,6 +471,8 @@ function opsError(e: unknown): string {
   const m = errMsg(e);
   if (m.includes('recital_ops:not_active') || m.includes('recital_money:not_active')) return NOT_ACTIVE;
   if (m.includes('recital_ops:not_todo')) return 'この返す分は、もう済んでいるか取り消してあります。画面を開き直してください';
+  if (m.includes('recital_ops:waiting')) return '家庭の返事待ちの返す分です。先に「返金にする」を押してください';
+  if (m.includes('recital_ops:not_waiting')) return 'この返す分は、もう返事を入れてあります。画面を開き直してください';
   if (m.includes('recital_money:over_overpaid')) return 'お支払いずみの分より多くは作れません';
   if (m.includes('recital_money:negative')) return '払った額がマイナスになります。作る人に知らせてください';
   if (m.includes('recital_ops:bad_input') || m.includes('recital_money:bad_input')) return '入れた値を確かめてください';
@@ -602,6 +605,35 @@ export async function setExtendAction(householdId: number, x: { until: string | 
   try {
     await setExtendUntil(householdId, { until, reason: x.reason.trim() }, staffName);
   } catch (e) {
+    return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
+}
+
+/**
+ * 返事待ちの返す分（スクールの都合の4番）に家庭の返事を入れる（段階2 Task 21）。swap＝入れ替え（返す分を取り消す。足す作品は「代わりに直す」で）、
+ * refund＝返金（返事待ちを外す。返したら「返金を記録」）。メールは送らない。
+ */
+export async function resolveWaitingRefundAction(
+  householdId: number,
+  refundId: number,
+  choice: 'swap' | 'refund',
+  staffName: string,
+): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId) || !isId(refundId) || (choice !== 'swap' && choice !== 'refund')) return { ok: false, error: '返す分が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  const d = await loadHouseholdDetail(householdId);
+  if (!d) return { ok: false, error: '世帯が見つかりません' };
+  if (d.household.status !== 'active') return { ok: false, error: NOT_ACTIVE };
+  if (!d.refunds.some((r) => r.id === refundId && r.status === 'todo' && Number(r.waiting_reply) === 1)) {
+    return { ok: false, error: 'この返す分は、もう返事を入れてあります。画面を開き直してください' };
+  }
+  try {
+    await resolveWaitingRefund(refundId, choice, staffName);
+  } catch (e) {
+    if (errMsg(e).includes('recital_money:')) return { ok: false, error: 'この返す分は、もう済んでいるか取り消してあります。画面を開き直してください' };
     return { ok: false, error: opsError(e) };
   }
   done(householdId);

@@ -10,7 +10,7 @@ import { useRouter } from 'next/navigation';
 import StaffNamePicker from '@/components/recital/StaffNamePicker';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import {
-  cancelRefundAction, exceptionRefundAction, markBankToldByStaffAction, recordManualPaymentAction, recordRefundDoneAction,
+  cancelRefundAction, exceptionRefundAction, resolveWaitingRefundAction, markBankToldByStaffAction, recordManualPaymentAction, recordRefundDoneAction,
   setExtendAction, setWaitAction, undoWithdrawAction, withdrawAction,
 } from './actions';
 
@@ -144,6 +144,63 @@ export default function MoneyButtons(props: { householdId: number; remaining: nu
       )}
       {error && <p className="mt-2 text-sm font-bold text-red-700">{error}</p>}
       {msg && <p className="mt-2 text-sm font-bold text-navy-700">{msg}</p>}
+    </div>
+  );
+}
+
+const RESOLVE_LABEL = { swap: '入れ替えにする', refund: '返金にする' } as const;
+const RESOLVE_NOTE = {
+  swap: 'この返す分を取り消します（理由「入れ替えを選んだ」）。お金は「お支払いずみの分」として残ります。家庭が選んだ作品は「代わりに直す」で足してください。',
+  refund: '返事待ちを外します。返したあとに「返金を記録」を押してください。',
+} as const;
+
+/** 返事待ちの返す分（スクールの都合の4番）の横の「入れ替えにする」「返金にする」。名前・2段階（段階2 Task 21） */
+export function ResolveRefundButtons({ householdId, refundId }: { householdId: number; refundId: number }) {
+  const router = useRouter();
+  const [choice, setChoice] = useState<'swap' | 'refund' | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [pending, startTransition] = useTransition();
+  const close = () => { setChoice(null); setConfirming(false); setError(''); };
+  const toConfirm = () => {
+    if (!name) { setError('名前を選んでください'); return; }
+    setError('');
+    setConfirming(true);
+  };
+  const go = () => {
+    if (!choice) return;
+    startTransition(async () => {
+      const r = await resolveWaitingRefundAction(householdId, refundId, choice, name);
+      if (!r.ok) { setError(r.error); setConfirming(false); return; }
+      close();
+      router.refresh();
+    });
+  };
+  if (!choice) {
+    return (
+      <>
+        {(['swap', 'refund'] as const).map((c) => (
+          <button key={c} type="button" onClick={() => setChoice(c)} className="rounded-md border border-sand-300 bg-white px-3 py-1 text-sm text-navy-700">
+            {RESOLVE_LABEL[c]}
+          </button>
+        ))}
+      </>
+    );
+  }
+  return (
+    <div className="mt-2 w-full space-y-2 rounded-lg bg-sand-50 p-3 text-navy-700">
+      <p className="text-xs text-sand-700">{RESOLVE_NOTE[choice]}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <StaffNamePicker value={name} onChange={(v) => { setName(v); setConfirming(false); }} />
+        {!confirming ? (
+          <button type="button" onClick={toConfirm} className={BTN_MAIN}>{RESOLVE_LABEL[choice]}</button>
+        ) : (
+          <button type="button" onClick={go} disabled={pending} className={BTN_MAIN}>はい、{RESOLVE_LABEL[choice]}</button>
+        )}
+        <button type="button" onClick={close} disabled={pending} className={BTN_SUB}>やめる</button>
+      </div>
+      {error && <p className="text-sm font-bold text-red-700">{error}</p>}
     </div>
   );
 }

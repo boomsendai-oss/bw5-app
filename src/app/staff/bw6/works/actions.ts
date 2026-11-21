@@ -2,11 +2,12 @@
 
 // BW6 発表会のスタッフの「作品」の画面の Server Actions。/staff/* は proxy（cookie の有無）で覆われているが、
 // proxy は DB を見られないので requireRecitalStaff() でセッションを必ず本検証する（規約4.5）。
-// W番号は saveWork が登録順に付け、ここからは変えない。取りやめは dropWorkAction だけ（saveWork で dropped にしない）。
+// W番号は saveWork が登録順に付け、ここからは変えない。取りやめは dropWorkAction・合同は mergeWorkAction だけ（saveWork で dropped にしない）。
 import { revalidatePath } from 'next/cache';
 import { RECITAL_STAFF_NAMES, pickStaffEventKey } from '@/lib/recital';
 import { listWorkCounts, listWorks, saveWork, type WorkInput } from '@/lib/recitalDb';
-import { dropWork } from '@/lib/recitalEntryDb';
+import { getAll } from '@/lib/db';
+import { dropWork, mergeWork } from '@/lib/recitalEntryDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 import { WORK_KIND_LABEL } from '../labels';
 
@@ -106,32 +107,103 @@ export async function saveWorkAction(
   return { ok: true, workCode };
 }
 
+export type ChangeHousehold = { householdId: number; refCode: string };
+export type WorkChangeView = {
+  /** 返す分4番ができる（できた）世帯と額 */
+  refunds: (ChangeHousehold & { amount: number })[];
+  refundTotal: number;
+  /** 合同で両方に出ていた人（1作品へる人） */
+  doubled: (ChangeHousehold & { personId: number; name: string })[];
+  /** 取りやめで請求を作り直した世帯の数（合同では使わない＝0） */
+  households: number;
+  /** 合同で into へ移した人数（取りやめでは 0） */
+  moved: number;
+};
+
+/** 返す分・両方に出ていた人に、整理番号と名前を付ける（スタッフの画面に出す。ログには出さない） */
+async function describeChange(x: { refunds: { householdId: number; amount: number }[]; doubled?: { householdId: number; personId: number }[]; households: number; moved?: number }): Promise<WorkChangeView> {
+  const hids = [...new Set([...x.refunds.map((r) => r.householdId), ...(x.doubled ?? []).map((d) => d.householdId)])];
+  const refOf = new Map<number, string>();
+  if (hids.length > 0) {
+    for (const r of await getAll(`SELECT id, ref_code FROM recital_households WHERE id IN (${hids.map(() => '?').join(',')})`, hids)) {
+      refOf.set(Number(r.id), String(r.ref_code));
+    }
+  }
+  const pids = (x.doubled ?? []).map((d) => d.personId);
+  const nameOf = new Map<number, string>();
+  if (pids.length > 0) {
+    for (const r of await getAll(`SELECT id, last_name, first_name FROM recital_people WHERE id IN (${pids.map(() => '?').join(',')})`, pids)) {
+      nameOf.set(Number(r.id), `${String(r.last_name ?? '')} ${String(r.first_name ?? '')}`.trim());
+    }
+  }
+  return {
+    refunds: x.refunds.map((r) => ({ ...r, refCode: refOf.get(r.householdId) ?? '' })),
+    refundTotal: x.refunds.reduce((a, r) => a + r.amount, 0),
+    doubled: (x.doubled ?? []).map((d) => ({ ...d, refCode: refOf.get(d.householdId) ?? '', name: nameOf.get(d.personId) ?? '' })),
+    households: x.households,
+    moved: x.moved ?? 0,
+  };
+}
+
+const COUNT_CHANGED = '人数が変わりました。画面を開き直してください';
+const WORK_NOT_FOUND = '作品が見つかりません。画面を開き直してください';
+
+function changeDone(): void {
+  revalidatePath('/staff/bw6/works');
+  revalidatePath('/staff/bw6/works/print');
+  revalidatePath('/staff/bw6');
+}
+
 /**
- * 作品を取りやめる。confirmCount は1回目に画面に出した申込の人数（サーバで数え直さない。数え直すと count_changed が出なくなる）。
- * 段階1は、お支払いずみの世帯がいる作品は取りやめない（返す分4番は後の計画）。
+ * スクールの都合で作品を取りやめる。confirmCount は1回目に画面に出した申込の人数（サーバで数え直さない。数え直すと count_changed が出なくなる）。
+ * dryRun なら同じ計算で「払った世帯 ◯・返す分 ◯円」を返し、何も書かない。払った世帯には返す分4番（返事待ち）ができる。家庭へのメールは出さない。
  */
 export async function dropWorkAction(
   workId: number,
   confirmCount: number,
   staffName: string,
-): Promise<{ ok: true; households: number } | { ok: false; error: string }> {
+  dryRun = false,
+): Promise<({ ok: true } & WorkChangeView) | { ok: false; error: string }> {
   await requireRecitalStaff();
   if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: '名前を選んでください' };
   if (!Number.isInteger(workId) || !isNonNegInt(confirmCount)) return { ok: false, error: '画面を開き直してください' };
   let r: Awaited<ReturnType<typeof dropWork>>;
   try {
-    r = await dropWork(workId, confirmCount, staffName);
+    r = await dropWork(workId, confirmCount, staffName, { dryRun });
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     return { ok: false, error: msg.includes('staff_name') ? '名前を選んでください' : '取りやめられませんでした' };
   }
-  if (!r.ok) {
-    if (r.code === 'paid_household') return { ok: false, error: `お支払いずみの世帯が ${r.households ?? 0}世帯あります。今は取りやめられません。TARO に知らせてください` };
-    if (r.code === 'count_changed') return { ok: false, error: '人数が変わりました。画面を開き直してください' };
-    return { ok: false, error: '作品が見つかりません。画面を開き直してください' };
+  if (!r.ok) return { ok: false, error: r.code === 'count_changed' ? COUNT_CHANGED : WORK_NOT_FOUND };
+  if (!dryRun) changeDone();
+  return { ok: true, ...(await describeChange({ refunds: r.refunds, households: r.households })) };
+}
+
+/**
+ * スクールの都合で作品を合同にする（from を止めて into へ移す）。confirmCount は from の申込の人数（1回目に出した数）。
+ * dryRun なら同じ計算で、移す人数・両方に出ていた人・返す分を返し、何も書かない。メールは出さない。
+ */
+export async function mergeWorkAction(
+  fromWorkId: number,
+  intoWorkId: number,
+  confirmCount: number,
+  staffName: string,
+  dryRun = false,
+): Promise<({ ok: true } & WorkChangeView) | { ok: false; error: string }> {
+  await requireRecitalStaff();
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: '名前を選んでください' };
+  if (!Number.isInteger(fromWorkId) || !Number.isInteger(intoWorkId) || !isNonNegInt(confirmCount)) return { ok: false, error: '画面を開き直してください' };
+  let r: Awaited<ReturnType<typeof mergeWork>>;
+  try {
+    r = await mergeWork(fromWorkId, intoWorkId, confirmCount, staffName, { dryRun });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '';
+    return { ok: false, error: msg.includes('staff_name') ? '名前を選んでください' : '合同にできませんでした' };
   }
-  revalidatePath('/staff/bw6/works');
-  revalidatePath('/staff/bw6/works/print');
-  revalidatePath('/staff/bw6');
-  return { ok: true, households: r.households };
+  if (!r.ok) {
+    if (r.code === 'same') return { ok: false, error: 'ほかの作品を選んでください' };
+    return { ok: false, error: r.code === 'count_changed' ? COUNT_CHANGED : WORK_NOT_FOUND };
+  }
+  if (!dryRun) changeDone();
+  return { ok: true, ...(await describeChange({ refunds: r.refunds, doubled: r.doubled, households: 0, moved: r.moved })) };
 }

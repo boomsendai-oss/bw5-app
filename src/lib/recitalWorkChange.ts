@@ -1,0 +1,31 @@
+// BW6 発表会（段階2 Task 21）スクールの都合で作品をやめる・合同にする時の純関数：返す分4番の理由と、家庭への一言。
+// 返す額の式は段階1の refundForDecrease（recitalMoneyDb）が正本。ここに同じ式を書かない。
+// 家庭への一言は自動のメールにしない。世帯の画面の「貼る文を写す」で公式LINEに貼る（計画「迷って仮に決めた所」10）。
+// 合同の文は設計書 3486行・7-9（4549〜4555行）のまま。取りやめの文は設計書に「ひな形は作らない」とあるので、
+// 合同の文の形に合わせて仮に決めた（作品がなくなった1行＋入れ替えの1行。払った世帯に返金の1行）。
+
+/** 返す分4番の理由（取りやめ）。設計書 5-7 の表4番「スクールの都合の操作をした」に、作品の番号を付ける */
+export function schoolDropReason(workCode: string): string {
+  return `スクールの都合で作品がなくなった（${workCode}）`;
+}
+
+/** 返す分4番の理由（合同）。止めた作品→残る作品 */
+export function schoolMergeReason(fromCode: string, intoCode: string): string {
+  return `スクールの都合で作品が合同になった（${fromCode}→${intoCode}）`;
+}
+
+const SWAP_LINE = 'ほかの作品へ入れ替えたいときは、公式LINEでお知らせください。';
+const REFUND_LINE = '1作品分のご返金もえらべます。';
+
+/**
+ * 家庭への一言（公式LINEに貼る文）。works は見せる名前（合同は止めた作品と残る作品の2つ、取りやめは1つ）。
+ * paid は、その操作で返す分ができた世帯（払ったあとに合計が下がった）か。払った世帯には返金の1行を足す。
+ */
+export function schoolDropNotice(x: { kind: 'drop' | 'merge'; works: string[]; paid: boolean }): string {
+  const names = x.works.join('と');
+  const lines = x.kind === 'merge'
+    ? [`${names}は、合同の作品になりました。`, '両方にお申し込みの方は、出る作品が1つになります。', SWAP_LINE]
+    : [`${names}は、スクールの都合で、作品がなくなりました。`, SWAP_LINE];
+  if (x.paid) lines.push(REFUND_LINE);
+  return lines.join('\n');
+}

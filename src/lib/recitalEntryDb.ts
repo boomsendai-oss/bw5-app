@@ -30,7 +30,8 @@ import { matchFeePreset, matchMember, normalizeBirthday } from '@/lib/recitalMat
 import { pickRef } from '@/lib/recitalRef';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { sendRecitalMail } from '@/lib/recitalMail';
-import { afterMoneyChanged, readHouseholdMoneyTx } from '@/lib/recitalMoneyDb';
+import { afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
+import { schoolDropNotice, schoolDropReason, schoolMergeReason } from '@/lib/recitalWorkChange';
 
 // ---------- 型（split.md ③） ----------
 
@@ -1118,53 +1119,222 @@ export async function updateInstaHandle(token: string, personId: number, handle:
 }
 
 // =====================================================================
-// Task 17：作品の取りやめ（04 4-4「取りやめは、消さずに状態を変える」）
+// Task 17（段階1）・段階2 Task 21：作品の取りやめ・合同（04 4-4「取りやめは、消さずに状態を変える」・5-7・5-12、裁定 R-107）
 // =====================================================================
 
+export type SchoolRefund = { householdId: number; amount: number };
+
 export type DropWorkResult =
-  | { ok: true; households: number }
-  | { ok: false; code: 'not_found' | 'count_changed' | 'paid_household'; count: number; households?: number };
+  | { ok: true; households: number; refunds: SchoolRefund[] }
+  | { ok: false; code: 'not_found' | 'count_changed'; count: number };
+
+export type MergeWorkResult =
+  | { ok: true; moved: number; doubled: { householdId: number; personId: number }[]; refunds: SchoolRefund[] }
+  | { ok: false; code: 'not_found' | 'count_changed' | 'same' };
+
+/** dryRun の印（取りやめ・合同）。計算が終わったら投げて巻き戻し、外で返り値にする */
+class WorkChangeDryRun<T> extends Error {
+  constructor(readonly result: T) { super('recital_works:dry_run'); }
+}
+
+/** 作品に in／maybe で出る生きている人の出演（世帯も active）。取りやめ・合同の「申込の人数」はこの行の数 */
+async function liveCastsOfWorkTx(tx: Transaction, workId: number): Promise<{ id: number; personId: number; householdId: number; status: string }[]> {
+  return (await rowsOf(
+    tx,
+    `SELECT c.id, c.person_id, c.status, p.household_id FROM recital_casts c
+     JOIN recital_people p ON p.id = c.person_id
+     JOIN recital_households h ON h.id = p.household_id
+     WHERE c.work_id = ? AND c.status IN ('in', 'maybe') AND p.status = 'active' AND h.status = 'active'
+     ORDER BY p.household_id, c.id`,
+    [workId],
+  )).map((c) => ({ id: Number(c.id), personId: Number(c.person_id), householdId: Number(c.household_id), status: String(c.status) }));
+}
+
+/** 書きかえる前の合計と払った額（返す額の「前」） */
+async function moneyBeforeTx(tx: Transaction, householdIds: number[]): Promise<Map<number, { total: number; paid: number }>> {
+  const out = new Map<number, { total: number; paid: number }>();
+  for (const hid of householdIds) {
+    const m = (await readHouseholdMoneyTx(tx, hid)).m;
+    out.set(hid, { total: m.total, paid: m.paid });
+  }
+  return out;
+}
 
 /**
- * 作品を取りやめる（status を dropped にする）。段階1は、その作品に in で出る世帯に払った世帯（paid > 0）が
- * 1つでもあれば取りやめない（返す分4番が要り、それは後の計画）。confirmCount は画面に出した「申込の人数」
- * （in＋maybe・人 active・世帯 active）。今の数とちがえば count_changed（古い画面から押した）。
- * 取りやめたら、その作品に in／maybe で出る世帯の請求を作り直し、書き込みのあとで afterMoneyChanged を呼ぶ。
- * 家庭へのメールは出さない（作品がなくなる時の一言 7-9 は後の計画）。
+ * 請求を作り直し、合計が下がった払った世帯に返す分4番を作る（取りやめと合同が共有する。2つ書かない）。
+ * 額は段階1の refundForDecrease（5-7）、0 より大きい時だけ。家庭の返事（入れ替えか返金か）を待つので waitingReply（R-107）。
  */
-export async function dropWork(workId: number, confirmCount: number, staffName: string): Promise<DropWorkResult> {
-  if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_works:staff_name');
-  const out = await withWriteTx(async (tx): Promise<DropWorkResult & { householdIds?: number[] }> => {
-    const [w] = await rowsOf(tx, 'SELECT id FROM recital_works WHERE id = ?', [workId]);
-    if (!w) return { ok: false, code: 'not_found', count: 0 };
-    const casts = await rowsOf(
-      tx,
-      `SELECT c.status, p.household_id FROM recital_casts c
-       JOIN recital_people p ON p.id = c.person_id
-       JOIN recital_households h ON h.id = p.household_id
-       WHERE c.work_id = ? AND c.status IN ('in', 'maybe') AND p.status = 'active' AND h.status = 'active'`,
-      [workId],
-    );
-    const count = casts.length;
-    if (count !== confirmCount) return { ok: false, code: 'count_changed', count };
-    const inHouseholds = [...new Set(casts.filter((c) => c.status === 'in').map((c) => Number(c.household_id)))];
-    let paidHouseholds = 0;
-    for (const hid of inHouseholds) {
-      if ((await readHouseholdMoneyTx(tx, hid)).m.paid > 0) paidHouseholds++;
+async function recomputeAndRefundTx(
+  tx: Transaction,
+  before: Map<number, { total: number; paid: number }>,
+  reason: string,
+  staffName: string,
+): Promise<SchoolRefund[]> {
+  const refunds: SchoolRefund[] = [];
+  for (const [hid, b] of before) {
+    await recomputeChargesTx(tx, hid, staffName);
+    const after = (await readHouseholdMoneyTx(tx, hid)).m;
+    const amount = refundForDecrease({ totalBefore: b.total, paid: b.paid, totalAfter: after.total });
+    if (amount > 0) {
+      await createRefundTx(tx, { householdId: hid, amount, reasonNo: 4, reason, waitingReply: true, createdBy: 'system' });
+      refunds.push({ householdId: hid, amount });
     }
-    if (paidHouseholds > 0) return { ok: false, code: 'paid_household', count, households: paidHouseholds };
-    await tx.execute({ sql: "UPDATE recital_works SET status = 'dropped' WHERE id = ?", args: [workId] });
-    const householdIds = [...new Set(casts.map((c) => Number(c.household_id)))];
-    for (const hid of householdIds) await recomputeChargesTx(tx, hid, staffName);
-    return { ok: true, households: householdIds.length, householdIds };
-  });
-  if (!out.ok) return out;
-  for (const hid of out.householdIds ?? []) {
+  }
+  return refunds;
+}
+
+/** 書き込みのあと、合計が変わったかもしれない世帯ごとに afterMoneyChanged（失敗はログだけ） */
+async function afterWorkChange(householdIds: number[]): Promise<void> {
+  for (const hid of householdIds) {
     try {
       await afterMoneyChanged(hid, 'total');
     } catch (e) {
       console.error(`[recital] afterMoneyChanged に失敗しました household=${hid}`, errText(e));
     }
   }
-  return { ok: true, households: out.households };
+}
+
+/**
+ * スクールの都合で作品を取りやめる（status を dropped にする）。confirmCount は画面に出した「申込の人数」
+ * （in＋maybe・人 active・世帯 active）。今の数とちがえば count_changed（古い画面から押した）。
+ * 1回の書き込みで：作品を dropped → その作品に in／maybe で出る世帯の請求を作り直す → 合計が下がった払った世帯に
+ * 返す分4番（waitingReply）→ 記録 works_drop（after に { workId, households: 世帯の id, refunds }）。
+ * 書き込みのあとで afterMoneyChanged。家庭へのメールは出さない（一言は世帯の画面の貼る文。schoolDropNotice）。
+ * dryRun は同じ計算をして巻き戻す（確かめの「払った世帯 ◯・返す分 ◯円」）。
+ */
+export async function dropWork(workId: number, confirmCount: number, staffName: string, opts?: { dryRun?: boolean }): Promise<DropWorkResult> {
+  if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_works:staff_name');
+  type Out = DropWorkResult & { householdIds?: number[] };
+  let out: Out;
+  try {
+    out = await withWriteTx(async (tx): Promise<Out> => {
+      const [w] = await rowsOf(tx, 'SELECT id, event_key, work_code FROM recital_works WHERE id = ?', [workId]);
+      if (!w) return { ok: false, code: 'not_found', count: 0 };
+      const casts = await liveCastsOfWorkTx(tx, workId);
+      const count = casts.length;
+      if (count !== confirmCount) return { ok: false, code: 'count_changed', count };
+      const householdIds = [...new Set(casts.map((c) => c.householdId))];
+      const before = await moneyBeforeTx(tx, householdIds);
+      await tx.execute({ sql: "UPDATE recital_works SET status = 'dropped' WHERE id = ?", args: [workId] });
+      const refunds = await recomputeAndRefundTx(tx, before, schoolDropReason(String(w.work_code)), staffName);
+      const result: DropWorkResult = { ok: true, households: householdIds.length, refunds };
+      if (opts?.dryRun) throw new WorkChangeDryRun(result);
+      await logChangeTx(tx, {
+        eventKey: String(w.event_key), workId, action: 'works_drop', actor: staffName,
+        after: { workId, households: householdIds, refunds },
+      });
+      return { ...result, householdIds };
+    });
+  } catch (e) {
+    if (e instanceof WorkChangeDryRun) return e.result as DropWorkResult;
+    throw e;
+  }
+  if (!out.ok) return out;
+  await afterWorkChange(out.householdIds ?? []);
+  return { ok: true, households: out.households, refunds: out.refunds };
+}
+
+/**
+ * スクールの都合で、作品 from を作品 into に合同にする（5-12・R-107）。confirmCount は from の「申込の人数」（dropWork と同じ数え方）。
+ * 1回の書き込みで：from の生きている出演を into へ移す（同じ人がもう into に in／maybe で出ていれば移さずに from の方を out＝
+ * 両方に出ていた人は1作品へる。into に out などの行があればその行を from の状態にして from を out。どちらも無ければ行を into へ付けかえる）
+ * → from を dropped・merged_into=into → 請求を作り直し、合計が下がった払った世帯に返す分4番（waitingReply）→ 記録 works_merge。
+ * 書き込みのあとで afterMoneyChanged。メールは出さない。同じ作品どうしは same、無い・取りやめた・ちがう発表会の作品は not_found。
+ */
+export async function mergeWork(
+  fromWorkId: number,
+  intoWorkId: number,
+  confirmCount: number,
+  staffName: string,
+  opts?: { dryRun?: boolean },
+): Promise<MergeWorkResult> {
+  if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_works:staff_name');
+  if (fromWorkId === intoWorkId) return { ok: false, code: 'same' };
+  type Out = MergeWorkResult & { householdIds?: number[] };
+  let out: Out;
+  try {
+    out = await withWriteTx(async (tx): Promise<Out> => {
+      const [from] = await rowsOf(tx, 'SELECT id, event_key, work_code, status FROM recital_works WHERE id = ?', [fromWorkId]);
+      const [into] = await rowsOf(tx, 'SELECT id, event_key, work_code, status FROM recital_works WHERE id = ?', [intoWorkId]);
+      if (!from || !into || String(from.status) === 'dropped' || String(into.status) === 'dropped' || String(from.event_key) !== String(into.event_key)) {
+        return { ok: false, code: 'not_found' };
+      }
+      const casts = await liveCastsOfWorkTx(tx, fromWorkId);
+      if (casts.length !== confirmCount) return { ok: false, code: 'count_changed' };
+      const householdIds = [...new Set(casts.map((c) => c.householdId))];
+      const before = await moneyBeforeTx(tx, householdIds);
+      const now = nowUtcIso();
+      let moved = 0;
+      const doubled: { householdId: number; personId: number }[] = [];
+      for (const c of casts) {
+        const [there] = await rowsOf(tx, 'SELECT id, status FROM recital_casts WHERE person_id = ? AND work_id = ?', [c.personId, intoWorkId]);
+        if (there && (String(there.status) === 'in' || String(there.status) === 'maybe')) {
+          await tx.execute({ sql: "UPDATE recital_casts SET status = 'out', withdrawn_at = ? WHERE id = ?", args: [now, c.id] });
+          doubled.push({ householdId: c.householdId, personId: c.personId });
+          continue;
+        }
+        if (there) {
+          await tx.execute({
+            sql: `UPDATE recital_casts SET status = ?, withdrawn_at = NULL, withdraw_reason = NULL${c.status === 'in' ? ', decided_at = ?' : ''} WHERE id = ?`,
+            args: c.status === 'in' ? [c.status, now, Number(there.id)] : [c.status, Number(there.id)],
+          });
+          await tx.execute({ sql: "UPDATE recital_casts SET status = 'out', withdrawn_at = ? WHERE id = ?", args: [now, c.id] });
+        } else {
+          await tx.execute({ sql: 'UPDATE recital_casts SET work_id = ? WHERE id = ?', args: [intoWorkId, c.id] });
+        }
+        moved++;
+      }
+      await tx.execute({ sql: "UPDATE recital_works SET status = 'dropped', merged_into = ? WHERE id = ?", args: [intoWorkId, fromWorkId] });
+      const refunds = await recomputeAndRefundTx(tx, before, schoolMergeReason(String(from.work_code), String(into.work_code)), staffName);
+      const result: MergeWorkResult = { ok: true, moved, doubled, refunds };
+      if (opts?.dryRun) throw new WorkChangeDryRun(result);
+      await logChangeTx(tx, {
+        eventKey: String(from.event_key), workId: fromWorkId, action: 'works_merge', actor: staffName,
+        after: { fromWorkId, intoWorkId, households: householdIds, moved, doubled, refunds },
+      });
+      return { ...result, householdIds };
+    });
+  } catch (e) {
+    if (e instanceof WorkChangeDryRun) return e.result as MergeWorkResult;
+    throw e;
+  }
+  if (!out.ok) return out;
+  await afterWorkChange(out.householdIds ?? []);
+  return { ok: true, moved: out.moved, doubled: out.doubled, refunds: out.refunds };
+}
+
+export type SchoolNotice = { changeId: number; createdAt: string; kind: 'drop' | 'merge'; text: string };
+
+/**
+ * 世帯の画面の「貼る文を写す」（スクールの都合の取りやめ・合同の一言。schoolDropNotice）。記録 works_drop／works_merge の
+ * after.households にこの世帯が入っている物を、新しい順に。作品の見せる名前はクラスの名前（空なら作品の名前）。
+ * 払った世帯（その操作で返す分ができた世帯＝after.refunds に入っている）には返金の1行が付く。
+ */
+export async function listSchoolNotices(householdId: number): Promise<SchoolNotice[]> {
+  const rows = await getAll(
+    `SELECT c.id, c.action, c.after_json, c.created_at FROM recital_changes c
+     WHERE c.action IN ('works_drop', 'works_merge') AND c.event_key = (SELECT event_key FROM recital_households WHERE id = ?)
+       AND EXISTS (SELECT 1 FROM json_each(c.after_json, '$.households') j WHERE j.value = ?)
+     ORDER BY c.id DESC`,
+    [householdId, householdId],
+  );
+  const out: SchoolNotice[] = [];
+  for (const r of rows) {
+    let a: { workId?: unknown; fromWorkId?: unknown; intoWorkId?: unknown; refunds?: unknown };
+    try { a = JSON.parse(String(r.after_json)); } catch { continue; }
+    const kind = String(r.action) === 'works_merge' ? 'merge' : 'drop';
+    const ids = (kind === 'merge' ? [a.fromWorkId, a.intoWorkId] : [a.workId]).map(Number);
+    if (!ids.every((n) => Number.isInteger(n))) continue;
+    const works: string[] = [];
+    for (const id of ids) {
+      const w = await getOne('SELECT title, class_label FROM recital_works WHERE id = ?', [id]);
+      if (!w) continue;
+      const cls = w.class_label == null ? '' : String(w.class_label).trim();
+      works.push(cls !== '' ? cls : String(w.title));
+    }
+    if (works.length !== ids.length) continue;
+    const paid = Array.isArray(a.refunds) && a.refunds.some((x) => Number((x as { householdId?: unknown })?.householdId) === householdId);
+    out.push({ changeId: Number(r.id), createdAt: String(r.created_at), kind, text: schoolDropNotice({ kind, works, paid }) });
+  }
+  return out;
 }
