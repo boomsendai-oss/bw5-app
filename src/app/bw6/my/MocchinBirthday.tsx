@@ -1,0 +1,64 @@
+'use client';
+
+// BW6 発表会のマイページの「生年月日」（段階2 Task 22・「作る前に止まって聞く物」7 の案 (b)）。
+// MOCCHIN から読んだ人（生年月日が空）にだけ出す。1回入れたら、ここでは変えられない（直しは公式LINEへ）。
+// 受け取るのは鍵・人の id と名前だけ（R-66）。文は仮（12/8 にまとめて聞く）。
+import { useState, useTransition } from 'react';
+import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { setMocchinBirthdayAction } from './actions';
+
+const btnCls = 'shrink-0 rounded-lg bg-navy-700 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
+
+function PersonRow({ token, p }: { token: string; p: { id: number; name: string } }) {
+  const [value, setValue] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const save = () => {
+    setMsg(null);
+    startTransition(async () => {
+      let ok = false;
+      try {
+        ok = (await setMocchinBirthdayAction(token, p.id, value)).ok;
+      } catch {
+        ok = false;
+      }
+      if (ok) setSaved(true);
+      setMsg(ok ? { ok: true, text: '保存しました' } : { ok: false, text: '保存できませんでした。生年月日を確かめて、もう一度お試しください。' });
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <p className="text-base font-bold">{p.name}さん</p>
+      {!saved && (
+        <div className="flex gap-2">
+          <input
+            type="date"
+            className={RECITAL_INPUT_CLS}
+            value={value}
+            aria-label={`${p.name}さんの生年月日`}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <button type="button" className={btnCls} onClick={save} disabled={pending || value === ''}>
+            保存
+          </button>
+        </div>
+      )}
+      {msg && <p className={`text-sm font-bold ${msg.ok ? 'text-brand-700' : 'text-red-700'}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
+export function MocchinBirthday({ token, people }: { token: string; people: { id: number; name: string }[] }) {
+  return (
+    <section className="space-y-4 rounded-xl border border-sand-200 bg-white p-4 text-navy-700">
+      <h2 className="text-base font-bold">生年月日</h2>
+      <p className="text-sm leading-relaxed">発表会の準備に使います。生年月日を入れてください。</p>
+      {people.map((p) => (
+        <PersonRow key={p.id} token={token} p={p} />
+      ))}
+    </section>
+  );
+}

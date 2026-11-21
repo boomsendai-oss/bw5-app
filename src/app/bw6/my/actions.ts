@@ -7,6 +7,7 @@ import {
   applyFamilyAdd, applyFamilyWorkEdits, previewFamilyAdd, previewHouseholdEdits, withdrawAllByFamily, type FamilyAddPerson, type FamilyEdit,
 } from '@/lib/recitalFamilyDb';
 import { isTokenShape, requireHouseholdByToken } from '@/lib/recitalGuard';
+import { setMocchinBirthday } from '@/lib/recitalMocchinDb';
 import { parseYenInput } from '@/lib/recitalMyPage';
 import {
   BANK_TOLD_NAME_MAX, CARD_CHECKING_TEXT, RecitalPayError, chooseBankTransfer, markBankTold, startCardPayment, type BankChooseResult, type CardPayResult,
@@ -199,5 +200,18 @@ export async function withdrawAllAction(token: string, dryRun: boolean): Promise
   } catch (e) {
     console.error('[recital] 全部やめるに失敗しました', e instanceof Error ? e.message : String(e));
     return { ok: false, message: 'もう一度押してください' };
+  }
+}
+
+/**
+ * MOCCHIN から読んだ人の生年月日を入れる（段階2 Task 22）。決まり（鍵・その世帯の MOCCHIN の人か・空の人だけ・先の日でない）は setMocchinBirthday の中。
+ */
+export async function setMocchinBirthdayAction(token: string, personId: number, birthday: string): Promise<{ ok: boolean }> {
+  if (typeof token !== 'string' || !Number.isInteger(personId) || typeof birthday !== 'string' || birthday.length > 20) return { ok: false };
+  try {
+    return { ok: (await setMocchinBirthday(token, personId, birthday)).ok };
+  } catch (e) {
+    console.error('[recital] 生年月日を入れられませんでした', e instanceof Error ? e.message.slice(0, 60) : 'unknown');
+    return { ok: false };
   }
 }

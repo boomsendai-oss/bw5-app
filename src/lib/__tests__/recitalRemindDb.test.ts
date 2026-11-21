@@ -361,6 +361,22 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     expect(m.text).toContain('\n　作品B（W02）は、決まらなかったので、入っていません。\n■ 金額　26,500円\n');
   });
 
+  it('MOCCHIN にも出る世帯（source=mocchin の「出る」）の pay_request にだけ「MOCCHIN のレッスン代とは、別のお支払いです。」（段階2 Task 22）', async () => {
+    const ek = await newEvent();
+    const both = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    const only = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    const castId = await addCast(both, 'W12', 'in');
+    await core.execute("UPDATE recital_casts SET source = 'mocchin' WHERE id = ?", [castId]);
+    expect((await queueRemindMails(ek, FEB1, ALL)).queued).toBe(2);
+    expect(await flushWaitingMails(ek, FEB1, 20)).toEqual({ sent: 2, failed: 0 });
+    const mailTo = async (hid: number) => String((await core.getOne('SELECT email FROM recital_households WHERE id = ?', [hid])).email);
+    const calls = sendEmailNoBcc.mock.calls.map((c) => c[0]);
+    const bothTo = await mailTo(both);
+    const onlyTo = await mailTo(only);
+    expect(calls.find((m) => m.to === bothTo)?.text).toContain('\n■ 金額　26,500円\n　MOCCHIN のレッスン代とは、別のお支払いです。\n');
+    expect(calls.find((m) => m.to === onlyTo)?.text).not.toContain('MOCCHIN');
+  });
+
   it('払い終わった世帯（in と maybe・残り0）にも maybe_notice が1通行き、見送りで total_changed は出ない', async () => {
     const { applyPassedAuto, queueMaybeNotices } = await import('../recitalRemindDb');
     const ek = await newEvent();

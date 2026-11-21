@@ -310,8 +310,9 @@ export async function withdrawAllByFamily(token: string, opts: { dryRun?: boolea
   if (!canFamilyEdit(settings, now.getTime(), d.household.extend_until)) return { ok: false, code: 'closed' };
   if (d.money.paid > 0) return { ok: false, code: 'paid' };
 
-  // やめる出演：生きている人の、取りやめでない作品の「出る」「迷っている」（取りやめた作品は 8 が受けないので入れない）
-  const dropped = new Set((await getAll("SELECT id FROM recital_works WHERE event_key = ? AND status = 'dropped'", [eventKey])).map((r) => Number(r.id)));
+  // やめる出演：生きている人の、取りやめでない作品の「出る」「迷っている」（取りやめた作品は 8 が受けないので入れない）。
+  // MOCCHIN（別建て）の作品の出演は家庭からは変えないので入れない（段階2 Task 22）
+  const dropped = new Set((await getAll("SELECT id FROM recital_works WHERE event_key = ? AND (status = 'dropped' OR fee_type = 'separate')", [eventKey])).map((r) => Number(r.id)));
   const activeIds = new Set(d.people.filter((p) => p.status === 'active').map((p) => Number(p.id)));
   const edits: HouseholdEdit[] = d.casts
     .filter((c) => activeIds.has(Number(c.person_id)) && !dropped.has(Number(c.work_id)) && (c.status === 'in' || c.status === 'maybe'))

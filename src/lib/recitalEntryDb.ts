@@ -304,11 +304,11 @@ export type NewPersonInput = Omit<EntryPersonInput, 'tempId' | 'isContact'>;
  * 人1人と、その人の出演を入れる（書き込みの中で呼ぶ）。人の seq は発表会の中の次の番号（seq を渡せばそれを使う：
  * 何人も続けて入れる submitEntry が1回だけ読んで連番を渡し、往復を減らす）。確かめはしない（呼ぶ側が済ませる）。
  * 会員の照合（match_status は pending のまま）は、呼ぶ側が書き込みのあとにする。feeClass は事前登録の特別な料金
- * （呼ぶ側が書き込みの前に matchFeePreset で出した物。無ければ null）。
+ * （呼ぶ側が書き込みの前に matchFeePreset で出した物。無ければ null）。生年月日は MOCCHIN から読んだ人だけ null（段階2 Task 22）。
  */
 export async function insertPersonTx(
   tx: Transaction,
-  x: { eventKey: string; householdId: number; person: NewPersonInput; source: 'form' | 'mypage' | 'staff' | 'mocchin'; now: Date; feeClass?: FeeClass; seq?: number },
+  x: { eventKey: string; householdId: number; person: Omit<NewPersonInput, 'birthday'> & { birthday: string | null }; source: 'form' | 'mypage' | 'staff' | 'mocchin'; now: Date; feeClass?: FeeClass; seq?: number },
 ): Promise<{ personId: number }> {
   const p = x.person;
   const at = nowUtcIso(x.now);
@@ -763,7 +763,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
       if (ctx.unpaidOnly && paid > 0) throw new EditFail('last_work');
 
       const people = new Map((await rowsOf(tx, "SELECT * FROM recital_people WHERE household_id = ? AND status = 'active'", [householdId])).map((r) => [Number(r.id), r]));
-      const works = new Map((await rowsOf(tx, 'SELECT id, entry_mode, status FROM recital_works WHERE event_key = ?', [eventKey])).map((r) => [Number(r.id), r]));
+      const works = new Map((await rowsOf(tx, 'SELECT id, entry_mode, status, fee_type FROM recital_works WHERE event_key = ?', [eventKey])).map((r) => [Number(r.id), r]));
       const castRows = await rowsOf(
         tx,
         "SELECT c.id, c.person_id, c.work_id, c.status FROM recital_casts c JOIN recital_people p ON p.id = c.person_id WHERE p.household_id = ? AND p.status = 'active' ORDER BY c.id",
@@ -774,12 +774,13 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
         const k = `${Number(c.person_id)}:${Number(c.work_id)}`;
         if (!casts.has(k)) casts.set(k, { id: Number(c.id), personId: Number(c.person_id), workId: Number(c.work_id), status: String(c.status) });
       }
-      /** その人の、取りやめでない作品の出演で status が sts のどれかの数（except の作品は除く） */
+      /** その人の、取りやめでない作品の出演で status が sts のどれかの数（except の作品は除く）。MOCCHIN（別建て）の作品は数えない（段階2 Task 22） */
       const countOf = (personId: number, sts: string[], exceptWorkId: number) => {
         let n = 0;
         for (const c of casts.values()) {
           if (c.personId !== personId || c.workId === exceptWorkId || !sts.includes(c.status)) continue;
-          if (works.get(c.workId)?.status !== 'dropped') n++;
+          const cw = works.get(c.workId);
+          if (cw?.status !== 'dropped' && cw?.fee_type !== 'separate') n++;
         }
         return n;
       };
@@ -795,6 +796,8 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
           if (!people.has(personId)) throw new EditFail('invalid');
           const w = works.get(workId);
           if (!w || w.status === 'dropped') throw new EditFail('invalid');
+          // MOCCHIN（別建て）の出演は、家庭からは変えられない（マイページでは見るだけ。段階2 Task 22）
+          if (ctx.by === 'family' && w.fee_type === 'separate') throw new EditFail('invalid');
           if (next !== 'in' && next !== 'maybe' && next !== 'out') throw new EditFail('invalid');
           const k = `${personId}:${workId}`;
           const cur = casts.get(k) ?? null;

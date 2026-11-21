@@ -741,7 +741,7 @@ export type CountsFacts = {
 /**
  * 人数の画面（段階2 Task 15）の数。counts は countRecitalPeople（試しの発表会は0）。byWork は dropped でない作品を並び順で
  * （in・maybe は listWorkCounts＝人 active・世帯 active）。ages は「舞台に出る人」（人 active・世帯 active で、dropped でない作品に
- * 「出る」が1つ以上ある人。fee_type は問わない）の本番の日の学年。MOCCHIN の分は Task 22 のあとに足す（今は0）。
+ * 「出る」が1つ以上ある人。fee_type は問わない）の本番の日の学年。MOCCHIN の分は、読み込んだ出演（Task 22）がそのまま入る。
  * seat は設定の seat_* と「出る人」から。countedAt は counts.countedAt（now）。
  */
 export async function loadCountsFacts(eventKey: string, now: Date): Promise<CountsFacts> {

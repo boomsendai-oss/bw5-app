@@ -20,6 +20,7 @@ import {
 } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, loadHouseholdDetail, type HouseholdDetail } from '@/lib/recitalDb';
 import { readHouseholdMoney } from '@/lib/recitalMoneyDb';
+import { hasMocchinCast } from '@/lib/recitalMocchin';
 import { isMailConfigured, sendEmail, sendEmailNoBcc } from '@/lib/email';
 import { notifyTaro } from '@/lib/notify';
 import { RECITAL_MAIL_DAILY_WARN, buildRecitalMail, type MailKind, type MailVia, type RecitalMailData } from '@/lib/recitalEmail';
@@ -365,8 +366,10 @@ async function buildMailData(
           passedOnLabel: dateLabel(shiftDays(changeClose.slice(0, 10), 1), { weekday: true }),
         }
       : {}),
-    // MOCCHIN の1行は Task 22 の印ができてから（それまで出さない）
-    ...(kind === 'pay_request' || kind === 'pay_remind' ? { mocchinLine: false } : {}),
+    // MOCCHIN の1行：「MOCCHIN にも出る世帯」（生きている人に source='mocchin' の「出る」がある。段階2 Task 22）
+    ...(kind === 'pay_request' || kind === 'pay_remind'
+      ? { mocchinLine: hasMocchinCast(detail.casts, new Set(detail.people.filter((p) => p.status === 'active').map((p) => Number(p.id)))) }
+      : {}),
   };
 }
 

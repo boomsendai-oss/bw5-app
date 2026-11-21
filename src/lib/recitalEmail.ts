@@ -42,7 +42,7 @@ export type RecitalMailData = {
   // 段階2 Task 19（迷っている作品の知らせ）
   maybeList?: string[]; // 「（出る人の名前）：（作品の名前）」の行（1人1行・作品は「、」でつなぐ）
   passedOnLabel?: string; // 決めないと出ない扱いになる日（締切の日の次の日）'2月1日（月）'
-  mocchinLine?: boolean; // MOCCHIN にも出る世帯（Task 22 の印ができるまで false）
+  mocchinLine?: boolean; // MOCCHIN にも出る世帯（段階2 Task 22 の印＝生きている人に source='mocchin' の「出る」）
 };
 
 const SUBJECT_HEAD = '【BOOM】BW6';

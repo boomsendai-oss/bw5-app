@@ -5,6 +5,7 @@
 // 文の正本は設計書 04 4-2「マイページ」。「払う」（PaySection・Task 21）は payState が show の時だけ MoneyBox の children に入れる。
 // 「お振込みのご案内」（Task 23）の金額・期限・振込先・名義の1行・年末年始の1行・振込の進みは、ここで今の値から作って渡す。
 // 開いている支払い（カードの決済の画面）がある世帯は、描く前に Stripe に聞いて合わせる。聞けなければ「ご入金を確認しています」で「払う」を出さない（R-98）。
+// MOCCHIN（別建て fee_type='separate'）の作品は見るだけの1行（段階2 Task 22）。作品を足す・やめる・全部やめるには入れない。MOCCHIN から読んだ生年月日の空の人には生年月日の欄。
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -19,10 +20,12 @@ import { CARD_CHECKING_TEXT, CARD_PAID_RETURN_TEXT, syncCardCheckout } from '@/l
 import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, longJpDate, myTopLines, nextTodos, payAreaText } from '@/lib/recitalMyPage';
 import { fiveLines } from '@/lib/recitalPublic';
 import { workEditOptions, type EditWorkLite } from '@/lib/recitalWorkEdit';
+import { MOCCHIN_MY_LINE, hasMocchinCast } from '@/lib/recitalMocchin';
 import { FiveLines } from '@/components/recital/FiveLines';
 import { MoneyBox } from '@/components/recital/MoneyBox';
 import { FamilyAddForm } from './FamilyAddForm';
 import { InstaEditor } from './InstaEditor';
+import { MocchinBirthday } from './MocchinBirthday';
 import type { BankGuideData } from './BankGuide';
 import { PaySection } from './PaySection';
 import { WithdrawAll } from './WithdrawAll';
@@ -141,7 +144,7 @@ function bankViewOf(d: HouseholdDetail, bankText: string, payDue: string, restFr
 /** 作品を足す・やめる（Task 15）に渡す人ごとの行と足せる作品。準備中（form かつ draft）の作品は、まだ足せる人にだけ見せる（選べない） */
 function workEditorPeople(d: HouseholdDetail, people: PersonRow[], works: WorkRow[], maxWorks: number): WorkEditorPerson[] {
   // works は listWorks の並び（sort_order, id）。行も足せる作品もこの並びで出す
-  const editWorks: EditWorkLite[] = works.map((w) => ({
+  const editWorks: EditWorkLite[] = works.filter((w) => w.fee_type !== 'separate').map((w) => ({
     id: Number(w.id), title: w.title, status: w.status, selectable: w.entry_mode === 'form' && w.status === 'open',
   }));
   const order = new Map(editWorks.map((w, i) => [w.id, i]));
@@ -245,6 +248,20 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
   ];
   const lastPayment = [...d.payments].reverse().find((p) => Number(p.amount) > 0) ?? null;
 
+  // MOCCHIN（別建て）の出演：見るだけの1行。家庭の操作（足す・やめる・全部やめる）には入れない
+  const separateIds = new Set(works.filter((w) => w.fee_type === 'separate').map((w) => Number(w.id)));
+  const activeIdSet = new Set(people.map((p) => Number(p.id)));
+  const mocchinRows = hasMocchinCast(d.casts, activeIdSet)
+    ? d.casts
+      .filter((c) => c.source === 'mocchin' && c.status === 'in' && activeIdSet.has(Number(c.person_id)) && workById.get(Number(c.work_id))?.status !== 'dropped')
+      .map((c) => ({ id: Number(c.id), who: nameById.get(Number(c.person_id)) ?? '', title: workById.get(Number(c.work_id))?.title ?? '' }))
+    : [];
+  const regularLive = d.casts.some((c) => activeIdSet.has(Number(c.person_id)) && !separateIds.has(Number(c.work_id))
+    && workById.get(Number(c.work_id))?.status !== 'dropped' && (c.status === 'in' || c.status === 'maybe'));
+  const birthdayPeople = people
+    .filter((p) => p.birthday == null && d.casts.some((c) => Number(c.person_id) === Number(p.id) && c.source === 'mocchin'))
+    .map((p) => ({ id: Number(p.id), name: personName(p) }));
+
   const lineUrl = settings.line_url;
   const lineButton = lineUrl ? (
     <a href={lineUrl} target="_blank" rel="noreferrer noopener" className={linkBtnCls}>
@@ -312,10 +329,10 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
           />
         )}
         {/* 全部やめる（段階2 Task 9・K11）：払う前の世帯だけ。払ったあとは、その人の最後の「出る」の行に公式LINEの文（WorkEditor の lineOnly・K222） */}
-        {canEditWorks && (hasIn || hasMaybe) && d.money.paid <= 0 && <WithdrawAll token={h.edit_token} />}
+        {canEditWorks && (hasIn || hasMaybe) && regularLive && d.money.paid <= 0 && <WithdrawAll token={h.edit_token} />}
         {!canEditWorks && people.map((p) => {
           const casts = d.casts
-            .filter((c) => Number(c.person_id) === Number(p.id) && workById.has(Number(c.work_id)))
+            .filter((c) => Number(c.person_id) === Number(p.id) && workById.has(Number(c.work_id)) && !separateIds.has(Number(c.work_id)))
             .sort((a, b) => {
               const wa = workById.get(Number(a.work_id))!;
               const wb = workById.get(Number(b.work_id))!;
@@ -340,7 +357,20 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             </div>
           );
         })}
+        {mocchinRows.length > 0 && (
+          <div className="space-y-1 rounded-xl border border-sand-200 px-4 py-3 text-sm">
+            {mocchinRows.map((r) => (
+              <p key={r.id} className="flex justify-between gap-3">
+                <span>{r.who}さん　{r.title}</span>
+                <span className="shrink-0 font-bold">{CAST_LABEL.in}</span>
+              </p>
+            ))}
+            <p className="font-bold">{MOCCHIN_MY_LINE}</p>
+          </div>
+        )}
       </section>
+
+      {birthdayPeople.length > 0 && <MocchinBirthday token={h.edit_token} people={birthdayPeople} />}
 
       {canEditWorks && (
         <section className={`${boxCls} space-y-4`}>
