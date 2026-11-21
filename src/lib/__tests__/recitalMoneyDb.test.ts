@@ -244,9 +244,20 @@ describe('disputeOpen・systemWait（純）', () => {
     expect(disputeOpen([card(1, 26500), card(2, -26500, MEMO_DISPUTE), card(3, 26500, MEMO_REINSTATED), card(4, -26500, MEMO_DISPUTE)])).toBe(true);
     // 並びは id で見る（渡された順ではない）
     expect(disputeOpen([card(3, 26500, MEMO_REINSTATED), card(2, -26500, MEMO_DISPUTE)])).toBe(false);
-    // 戻りのメモでも、マイナスの行は戻りに数えない・異議のメモでもプラスの行は異議に数えない
+    // マイナスの行は閉じない・異議のメモでもプラスの行は異議に数えない
     expect(disputeOpen([card(2, -26500, MEMO_DISPUTE), card(3, -100, MEMO_REINSTATED)])).toBe(true);
     expect(disputeOpen([card(2, 26500, MEMO_DISPUTE)])).toBe(false);
+    // 正本 K220 (イ)：マイナスのあとに、どのプラスの入金の行ができても閉じる（メモの無いカードの行も）
+    expect(disputeOpen([card(1, 26500), card(2, -26500, MEMO_DISPUTE), card(3, 1000)])).toBe(false);
+  });
+  it('disputeOpen：異議のあと振込で払い直したら閉じる・「移した」の調整の行では閉じない', () => {
+    const disputed = [card(1, 26500), card(2, -26500, MEMO_DISPUTE)];
+    expect(disputeOpen([...disputed, { id: 3, amount: 26500, method: 'bank', memo: null }])).toBe(false);
+    expect(disputeOpen([...disputed, { id: 3, amount: 26500, method: 'cash', memo: null }])).toBe(false);
+    expect(disputeOpen([...disputed, { id: 3, amount: 26500, method: 'adjust', memo: money.MEMO_MOVED }])).toBe(true);
+    expect(disputeOpen([...disputed, { id: 3, amount: 26500, method: 'adjust', memo: ` ${money.MEMO_MOVED} ` }])).toBe(true);
+    // 「移した」でない調整（手の調整）は払い直しとして閉じる
+    expect(disputeOpen([...disputed, { id: 3, amount: 500, method: 'adjust', memo: '振込手数料の分' }])).toBe(false);
   });
   it('systemWait：返す分 todo ≧ 残り → refund・異議 → dispute・両方なし → null・残り 0 で返す分 0 → null', () => {
     const m = (remaining: number) => ({ total: 32500, paid: 32500 - remaining, remaining, overpaid: 0 });

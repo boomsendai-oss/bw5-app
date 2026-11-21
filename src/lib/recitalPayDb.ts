@@ -3,6 +3,7 @@
 // 04 4-2 の「払う」の表、決まり K55・K172・K194・K204・K207・K224、裁定 R-43・R-98。
 // 金額はいつもサーバで、その時の今の残り（印があれば 残り−印の金額）から出す。家庭から金額を受けない。
 // 22（Stripe の知らせ）・23（銀行振込を選ぶ・「振り込みました」）がこのファイルに足した。ログに名前・メールは出さない。金額は 22 の「額がちがう」の1行だけ（計画どおり）。
+import type { Transaction } from '@libsql/client';
 import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso, todayJst } from '@/lib/dateJst';
 import { payableAmount, payButtonState, payGate, recitalMyUrl } from '@/lib/recital';
@@ -10,7 +11,7 @@ import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { maybeResendBankGuide, sendPaidMail } from '@/lib/recitalMail';
 import { notifyTaro } from '@/lib/notify';
-import { afterMoneyChanged, insertPaymentTx, MEMO_DISPUTE, MEMO_REINSTATED, readHouseholdMoney, readHouseholdMoneyTx } from '@/lib/recitalMoneyDb';
+import { afterMoneyChanged, disputeOpen, insertPaymentTx, MEMO_DISPUTE, MEMO_REINSTATED, readHouseholdMoney, readHouseholdMoneyTx } from '@/lib/recitalMoneyDb';
 import {
   buildRecitalCheckoutParams,
   createRecitalCheckout,
@@ -630,6 +631,8 @@ export async function applyRecitalWebhookEvent(ev: RecitalWebhookEvent): Promise
  * charge.refunded（Stripe の画面で人が返した。行は「返金を記録」で入れる）とほかの charge.dispute.* は受けるだけ。
  * 試し・本番が設定とちがう知らせは受けるだけ（K130）。まとめた世帯の入金なら、まとめ先に当てる（22 の完了の知らせと同じ）。
  * 返す分 todo があってマイナスの行が recital_money:negative で落ちる時は、行を作らずに 'acked'（500 にすると Stripe が送り直し続ける）。
+ * 戻りは、異議が開いている（disputeOpen）世帯だけに入れる。行を作れなかった時の記録と知らせは、知らせの番号ごとに1回（settings 表の鍵）。
+ * まとめ先を active の世帯までたどれない時は、たどれた所に記録して知らせる。
  * 自動では取り下げない。催促は systemWait、世帯の画面の印は disputeOpen が、入金の行から見る。
  */
 export async function applyRecitalDispute(
@@ -642,8 +645,13 @@ export async function applyRecitalDispute(
     return 'acked';
   }
   let householdId = paymentRow.householdId;
+  let mergeBroken = false;
   const h = await getOne('SELECT status FROM recital_households WHERE id = ?', [householdId]);
-  if (h && String(h.status) === 'merged') householdId = (await resolveMergedTarget(householdId, paymentRow.eventKey)).id;
+  if (h && String(h.status) === 'merged') {
+    const t = await resolveMergedTarget(householdId, paymentRow.eventKey);
+    householdId = t.id;
+    mergeBroken = !t.reachedActive;
+  }
   const refLine = async () => {
     const r = await getOne('SELECT ref_code FROM recital_households WHERE id = ?', [householdId]);
     return `整理番号 ${r ? String(r.ref_code) : '不明'}・知らせの番号 ${ev.eventId}`;
@@ -657,11 +665,28 @@ export async function applyRecitalDispute(
   const amount = ev.amount;
   if (typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0) throw new Error('recital_pay:no_amount');
 
-  let result: 'recorded' | 'duplicate' | 'negative';
+  /** 行を作れなかった知らせの記録と知らせを、知らせの番号ごとに1回だけにする（送り直しで重ねない）。鍵は今ある settings 表 */
+  const firstTime = async (tx: Transaction, kind: 'negative' | 'unpaired') => {
+    const r = await tx.execute({
+      sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING',
+      args: [`recital_notify:dispute_${kind}:${ev.eventId}`, nowUtcIso()],
+    });
+    return r.rowsAffected > 0;
+  };
+
+  let result: 'recorded' | 'duplicate' | 'negative' | 'unpaired' | 'again';
   try {
     result = await withWriteTx(async (tx) => {
       const dup = await tx.execute({ sql: 'SELECT id FROM recital_payments WHERE stripe_event_id = ? LIMIT 1', args: [ev.eventId] });
       if (dup.rows.length > 0) return 'duplicate' as const;
+      if (sign > 0) {
+        // 戻りは、異議のマイナスの行が開いている世帯だけ（対になる行が無いのにプラスを入れると払った額が水増しされ、偽の返す分もできる）
+        const pays = await tx.execute({ sql: 'SELECT id, amount, method, memo FROM recital_payments WHERE household_id = ?', args: [householdId] });
+        const open = disputeOpen(pays.rows.map((x) => ({
+          id: Number(x.id), amount: Number(x.amount), method: String(x.method), memo: x.memo == null ? null : String(x.memo),
+        })));
+        if (!open) return (await firstTime(tx, 'unpaired')) ? ('unpaired' as const) : ('again' as const);
+      }
       try {
         // stripe_pi_id は入れない（ux_recital_payments_pi が一意。もとの入金の行が持っている）
         await insertPaymentTx(
@@ -675,7 +700,8 @@ export async function applyRecitalDispute(
         return 'recorded' as const;
       } catch (e) {
         if (!(e instanceof Error) || e.message !== 'recital_money:negative') throw e;
-        // insertPaymentTx の守り（払った額が0未満にならない）は変えない。行を作らずに記録だけ残す
+        // insertPaymentTx の守り（払った額が0未満にならない）は変えない。行を作らずに記録だけ残す（同じ知らせは1回だけ）
+        if (!(await firstTime(tx, 'negative'))) return 'again' as const;
         await logChangeTx(tx, { eventKey: paymentRow.eventKey, householdId, action: 'dispute', actor: 'system', after: { result: 'negative' } });
         return 'negative' as const;
       }
@@ -685,12 +711,22 @@ export async function applyRecitalDispute(
     throw e;
   }
   if (result === 'duplicate') return 'duplicate';
+  if (result === 'again') return 'acked';
   if (result === 'negative') {
     console.error(`[recital] カードの異議を記録できませんでした（返す分があり払った額が0未満になる） household=${householdId} event=${ev.eventId}`);
     await tellTaro('カードの異議を記録できませんでした', `${await refLine()}・返す分を見直してください`, ev.eventId);
     return 'acked';
   }
+  if (result === 'unpaired') {
+    console.error(`[recital] カードの異議の戻りを記録できませんでした（開いている異議が無い） household=${householdId} event=${ev.eventId}`);
+    await tellTaro('カードの異議の戻りを記録できませんでした', await refLine(), ev.eventId);
+    return 'acked';
+  }
   await afterMoneyChanged(householdId, 'payment');
+  // まとめ先を active の世帯までたどれない時は、たどれた所に記録したうえで知らせる（22 の完了の知らせと同じ。記録のあとなので送り直しで重ならない）
+  if (mergeBroken) {
+    await tellTaro('まとめた世帯のまとめ先をたどれませんでした（カードの異議はたどれた所の世帯に記録）', `${await refLine()}・記録した世帯の番号 ${householdId}`, ev.eventId);
+  }
   await tellTaro('カードの異議の知らせがありました', await refLine(), ev.eventId);
   return 'recorded';
 }
@@ -713,8 +749,9 @@ async function handleRecitalChargeEvent(
     const r = await applyRecitalDispute(ev, row);
     return { handled: true, httpStatus: 200, result: `recital_dispute_${r}` };
   } catch (e) {
-    console.error(`[recital] カードの異議の知らせを記録できませんでした event=${ev.eventId}`, e instanceof Error ? e.message : String(e));
-    await tellTaro('カードの異議の記録に失敗しました', 'Stripe が送り直します。知らせの番号 ' + ev.eventId, ev.eventId);
+    console.error(`[recital] 印の無い Stripe の知らせを処理できませんでした event=${ev.eventId}`, e instanceof Error ? e.message : String(e));
+    // pi を引く読みで落ちた時は、発表会の知らせかもまだ分からないので、異議に限らない言い方にする
+    await tellTaro('Stripe の知らせの処理に失敗しました', 'Stripe が送り直します。知らせの番号 ' + ev.eventId, ev.eventId);
     return { handled: true, httpStatus: 500, result: 'recital_apply_failed' };
   }
 }

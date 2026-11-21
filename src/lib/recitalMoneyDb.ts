@@ -70,13 +70,16 @@ export const MEMO_REINSTATED = 'カードの異議の分が戻った';
 
 /**
  * 「入金が取り消された（カードの異議）」のあいだか（K220 の (イ)）。列は持たず、入金の行から見る。
- * いちばん新しい（id が大きい）memo=MEMO_DISPUTE のマイナスの行のあとに、memo=MEMO_REINSTATED のプラスの行が無ければ true。
+ * いちばん新しい（id が大きい）memo=MEMO_DISPUTE のマイナスの行のあとに、プラスの入金の行が1つも無ければ true（正本 K220：
+ * 「マイナスの入金の行があり、そのあとに、プラスの入金の行ができていない」。戻り・振込やカードでの払い直し・現金のどれでも閉じる）。
+ * 世帯をまとめた時の「移した」の調整の行（method=adjust・memo=MEMO_MOVED）は払い直しではないので数えない。
  */
 export function disputeOpen(payments: { amount: number; method: string; memo: string | null; id: number }[]): boolean {
   let lastDispute = -Infinity;
   for (const p of payments) if (p.amount < 0 && p.memo === MEMO_DISPUTE && p.id > lastDispute) lastDispute = p.id;
   if (lastDispute === -Infinity) return false;
-  return !payments.some((p) => p.amount > 0 && p.memo === MEMO_REINSTATED && p.id > lastDispute);
+  const isMoved = (p: { method: string; memo: string | null }) => p.method === 'adjust' && (p.memo ?? '').trim() === MEMO_MOVED;
+  return !payments.some((p) => p.amount > 0 && p.id > lastDispute && !isMoved(p));
 }
 
 /**
