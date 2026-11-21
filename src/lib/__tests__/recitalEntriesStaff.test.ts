@@ -341,3 +341,44 @@ describe('世帯の画面のお金のボタンの Server Action（段階2 Task 7
     expect(await core.getOne("SELECT COUNT(*) AS n FROM recital_changes WHERE household_id IN (?, ?) AND action IN ('refund_done', 'withdraw_undo')", [mine.householdId, other.householdId])).toMatchObject({ n: 0 });
   });
 });
+
+describe('代わりに申し込むの Server Action（段階2 Task 20）', () => {
+  const input = (w: number, over: Record<string, unknown> = {}) => ({
+    submitKey: 'a'.repeat(31) + String(Math.floor(Math.random() * 10)),
+    contact: { lastName: 'テスト', firstName: 'ハハ', lastKana: 'テスト', firstKana: 'ハハ', email: '', phone: '090-1234-5678' },
+    people: [{ tempId: 'p1', lastName: 'テスト', firstName: 'コ', lastKana: 'テスト', firstKana: 'コ', birthday: '2015-04-02', isContact: false, category: 'student' as const, tshirtSize: null, instaHandle: null, works: [{ workId: w, status: 'in' as const }] }],
+    confirmNotFamily: false, confirmSamePerson: false, consentChecked: true, reason: '教室で受けた', receivedAtJst: '2027-02-01T18:30', staffName: 'TARO',
+    ...over,
+  });
+
+  it('requireRecitalStaff を呼ぶ（ログインしていなければ throw・書かない）／名前が違えば拒む', async () => {
+    const ev = 'bw6-test';
+    const w = await seedWork(ev, 'W-T20A');
+    const a = await import('../../app/staff/bw6/entries/new/actions');
+    const before = await core.getOne("SELECT COUNT(*) AS n FROM recital_households WHERE event_key = ?", [ev]);
+    auth.ok = false;
+    try {
+      await expect(a.submitStaffEntryAction(ev, input(w))).rejects.toThrow('Unauthorized');
+    } finally {
+      auth.ok = true;
+    }
+    expect(await a.submitStaffEntryAction(ev, input(w, { staffName: '知らない人' }))).toMatchObject({ ok: false, fieldErrors: { staffName: '名前を選んでください' } });
+    expect(await a.submitStaffEntryAction('t-知らない', input(w))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await core.getOne("SELECT COUNT(*) AS n FROM recital_households WHERE event_key = ?", [ev])).toEqual(before);
+  });
+
+  it('家庭から聞いた日時は JST → UTC で記録・メールが空なら email は NULL', async () => {
+    const ev = 'bw6-test';
+    await core.execute("INSERT INTO recital_settings (event_key, key, value, created_at) VALUES (?, 'suspended', '0', ?) ON CONFLICT(event_key, key) DO UPDATE SET value = '0'", [ev, new Date().toISOString()]);
+    const w = await seedWork(ev, 'W-T20B');
+    const a = await import('../../app/staff/bw6/entries/new/actions');
+    const k = 'b'.repeat(32);
+    const r = await a.submitStaffEntryAction(ev, input(w, { submitKey: k, confirmNotFamily: true, confirmSamePerson: true }));
+    expect(r).toMatchObject({ ok: true, replay: false });
+    if (!r.ok) return;
+    expect(await core.getOne('SELECT email, source FROM recital_households WHERE id = ?', [r.householdId])).toMatchObject({ email: null, source: 'staff' });
+    expect(await core.getOne("SELECT received_at, actor FROM recital_changes WHERE household_id = ? AND action = 'staff_entry'", [r.householdId]))
+      .toMatchObject({ received_at: '2027-02-01T09:30:00.000Z', actor: 'TARO' });
+    expect(await a.submitStaffEntryAction(ev, input(w, { submitKey: k }))).toMatchObject({ ok: true, householdId: r.householdId, replay: true });
+  });
+});

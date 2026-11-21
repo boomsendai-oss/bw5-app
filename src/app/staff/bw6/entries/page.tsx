@@ -3,7 +3,7 @@
 // 人ごとは「特別な料金の人」「会員の確認待ち」のしぼりこみも。CSV は /staff/bw6/entries/csv（見方ごと・しぼりこみは効かない）。
 // 個人情報を出すので、proxy の cookie の確認に加えてセッションを本検証する（規約4.5）。
 // ?ev= は pickStaffEventKey で決まった3つだけ。スマホ（md 未満）は1世帯1カード、広い画面は表。
-// 「期限を過ぎた」のしぼりこみは総点検のあと（後の計画）。
+// 「期限を過ぎた」のしぼりこみは総点検のあと（後の計画）。右上の「代わりに申し込む」は /staff/bw6/entries/new（段階2 Task 20）。
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
@@ -297,7 +297,17 @@ export default async function StaffBw6EntriesPage({ searchParams }: { searchPara
 
   return (
     <div>
-      <StaffPageHeader title="申込の一覧" description="BW6 発表会" backHref={`/staff/bw6?ev=${encodeURIComponent(ev)}`} backLabel="BW6 発表会" />
+      <StaffPageHeader
+        title="申込の一覧"
+        description="BW6 発表会"
+        backHref={`/staff/bw6?ev=${encodeURIComponent(ev)}`}
+        backLabel="BW6 発表会"
+        rightExtra={
+          <Link href={`/staff/bw6/entries/new?ev=${encodeURIComponent(ev)}`} className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-bold text-white">
+            代わりに申し込む
+          </Link>
+        }
+      />
       <div className="mx-auto max-w-5xl space-y-5 p-4">
         {!isLive && (
           <p className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-700">

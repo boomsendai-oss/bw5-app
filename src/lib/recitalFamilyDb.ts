@@ -119,7 +119,8 @@ export async function markMyPageOpened(householdId: number, fromMail: boolean, n
 
 export type FamilyEdit = { personId: number; workId: number; status: 'in' | 'out' };
 
-type FamilyEditFail = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'invalid';
+// same_person は 8 の型をそのまま通すために並べるだけ（スタッフの person_add だけが出す。家庭の cast_set では出ない）
+type FamilyEditFail = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'same_person' | 'invalid';
 
 /** 家庭の変更を 8 の形（cast_set）にする。家庭から来た物の type などは持ち込まない（3つの欄だけを写す） */
 const toCastSets = (edits: FamilyEdit[]): HouseholdEdit[] =>

@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import type { Transaction } from '@libsql/client';
 import { batch, getAll, getOne, withWriteTx } from '@/lib/db';
 import { normalizeKana } from '@/lib/csvUtil';
-import { isIsoDate, nowUtcIso, todayJst, weekdayJst } from '@/lib/dateJst';
+import { isIsoDate, nowUtcIso, shiftDays, todayJst, weekdayJst } from '@/lib/dateJst';
 import {
   ageOn,
   canFamilyEdit,
@@ -96,31 +96,54 @@ function checkKana(errors: Record<string, string>, key: string, v: string): void
   else if (!KANA_RE.test(v.trim())) errors[key] = 'カタカナで入力してください';
 }
 
-function validate(s: EntrySubmission, settings: RecitalSettings, works: Map<number, WorkRow>, today: string): Record<string, string> {
+/**
+ * 申込の中身の確かめ。家庭のフォーム（by='family'）とスタッフの代わりの申込（by='staff'）が通る。
+ * スタッフの時：メールは空でもよい（空でなければ形を見る）・同意は「口で確かめた印」（consentChecked。欄の名前も consentChecked）・
+ * 作品はスタッフの縛り（isSelectable の by）・名前・理由・家庭から聞いた日時も見る。
+ */
+function validate(
+  s: Omit<EntrySubmission, 'consentAccepted' | 'contact'> & { contact: Omit<EntrySubmission['contact'], 'email'> & { email: string | null } }, settings: RecitalSettings, works: Map<number, WorkRow>, today: string,
+  mode: EntryMode,
+): Record<string, string> {
   const e: Record<string, string> = {};
   const c = s.contact;
   checkName(e, 'contact.lastName', c.lastName);
   checkName(e, 'contact.firstName', c.firstName);
   checkKana(e, 'contact.lastKana', c.lastKana);
   checkKana(e, 'contact.firstKana', c.firstKana);
-  if (!EMAIL_RE.test(normalizeEmail(c.email ?? ''))) e['contact.email'] = 'メールアドレスの形で入力してください';
+  const emailBlank = mode.by === 'staff' && isBlankEmail(c.email);
+  if (!emailBlank && !EMAIL_RE.test(normalizeEmail(c.email ?? ''))) e['contact.email'] = 'メールアドレスの形で入力してください';
   const phone = normalizePhone(c.phone ?? '');
   if (phone.length < 10 || phone.length > 11) e['contact.phone'] = '電話番号は10〜11けたで入力してください';
-  if (!s.consentAccepted) e.consentAccepted = '同意が必要です';
+  if (mode.by === 'family') {
+    if (!mode.consentAccepted) e.consentAccepted = '同意が必要です';
+  } else {
+    if (mode.consentChecked !== true) e.consentChecked = '家庭の方に同意の文を見せて、確かめてください';
+    if (!RECITAL_STAFF_NAMES.includes(mode.staffName)) e.staffName = '名前を選んでください';
+    if (typeof mode.reason !== 'string' || mode.reason.trim() === '') e.reason = '理由を入れてください';
+    if (mode.receivedAt !== null && !(typeof mode.receivedAt === 'string' && ISO_UTC_RE.test(mode.receivedAt) && !Number.isNaN(Date.parse(mode.receivedAt)))) {
+      e.receivedAt = '日時を確かめてください';
+    }
+  }
 
   const people = Array.isArray(s.people) ? s.people : [];
   if (people.length < 1 || people.length > MAX_PEOPLE) e.people = `出る人は1〜${MAX_PEOPLE}人で入力してください`;
-  people.slice(0, MAX_PEOPLE).forEach((p, i) => validatePerson(e, `people.${i}.`, p, settings, works, today));
+  people.slice(0, MAX_PEOPLE).forEach((p, i) => validatePerson(e, `people.${i}.`, p, settings, works, today, mode.by));
   return e;
 }
 
+/** スタッフの申込のメールが空（null か空白だけ。全角の空白も） */
+const isBlankEmail = (v: unknown) => v == null || (typeof v === 'string' && v.replace(/[\s\u3000]/g, '') === '');
+/** 家庭から聞いた日時（UTC ISO。画面の Server Action が JST から直して渡す） */
+const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
+
 /**
  * 出る人1人の確かめ（申込フォームの画面2〜4と、マイページの「家族を足す」が通る）。欄の名前は prefix＋欄（'people.0.birthday'・'birthday'）。
- * isContact は申込の時だけ（家族を足す人は連絡する人にならない）。
+ * isContact は申込の時だけ（家族を足す人は連絡する人にならない）。選べる作品は by で変わる（isSelectable）。
  */
 function validatePerson(
   e: Record<string, string>, prefix: string, p: NewPersonInput & { isContact?: boolean }, settings: RecitalSettings,
-  works: Map<number, { entry_mode: string; status: string }>, today: string,
+  works: Map<number, { entry_mode: string; status: string }>, today: string, by: 'family' | 'staff' = 'family',
 ): void {
   const k = (f: string) => `${prefix}${f}`;
   checkName(e, k('lastName'), p.lastName);
@@ -138,11 +161,18 @@ function validatePerson(
   if (ws.length < 1) e[k('works')] = '作品を1つ以上選んでください';
   else if (ws.length > settings.max_works_per_person) e[k('works')] = `作品は1人${settings.max_works_per_person}つまでです（迷っている作品も数えます）`;
   else if (new Set(ws.map((w) => w.workId)).size !== ws.length) e[k('works')] = '同じ作品が2回選ばれています';
-  else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId)))) e[k('works')] = '選べない作品があります';
+  else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId), by))) e[k('works')] = '選べない作品があります';
 }
 
-function isSelectable(w: { entry_mode: string; status: string } | undefined): boolean {
-  return !!w && w.entry_mode === 'form' && w.status === 'open';
+/**
+ * 選べる作品。家庭（フォーム・マイページ）は entry_mode='form' かつ open だけ。
+ * スタッフ（代わりに申し込む・代わりに家族を足す）は entry_mode が form か staff、status が open か fixed（段階2 Task 20。
+ * スタッフしか入れられない作品のため）。準備中（draft）・受けない（none）・取りやめ（dropped）はどちらも選べない。
+ */
+export function isSelectable(w: { entry_mode: string; status: string } | undefined, by: 'family' | 'staff' = 'family'): boolean {
+  if (!w) return false;
+  if (by === 'family') return w.entry_mode === 'form' && w.status === 'open';
+  return (w.entry_mode === 'form' || w.entry_mode === 'staff') && (w.status === 'open' || w.status === 'fixed');
 }
 
 // ---------- 同じ電話・同じメール・同じ人 ----------
@@ -163,14 +193,20 @@ async function sameEmailExists(eventKey: string, emailRaw: string): Promise<bool
 
 export const personKey = (lastKana: string | null, firstKana: string | null) => normalizeKana(`${lastKana ?? ''}${firstKana ?? ''}`);
 
-/** 「normalizeKana(セイ＋メイ)＋生年月日」が同じ active の人（発表会の中の全部の世帯。自分の世帯の人も当たる）がいる入力の番号 */
-export async function samePersonIdx(eventKey: string, people: { lastKana: string; firstKana: string; birthday: string }[]): Promise<number[]> {
+/**
+ * 「normalizeKana(セイ＋メイ)＋生年月日」が同じ active の人（発表会の中の全部の世帯。自分の世帯の人も当たる）がいる入力の番号。
+ * exceptHouseholdId を渡すと、その世帯の人は数えない（スタッフの person_add：同じ世帯の人は書き込みの中で別に断る）。
+ */
+export async function samePersonIdx(
+  eventKey: string, people: { lastKana: string; firstKana: string; birthday: string }[], exceptHouseholdId?: number,
+): Promise<number[]> {
   const bds = [...new Set(people.map((p) => p.birthday).filter((b) => isIsoDate(b)))];
   if (bds.length === 0) return [];
+  const except = exceptHouseholdId === undefined ? '' : ' AND (household_id IS NULL OR household_id <> ?)';
   const rows = await getAll(
     `SELECT last_kana, first_kana, birthday FROM recital_people
-     WHERE event_key = ? AND status = 'active' AND birthday IN (${bds.map(() => '?').join(',')})`,
-    [eventKey, ...bds],
+     WHERE event_key = ? AND status = 'active' AND birthday IN (${bds.map(() => '?').join(',')})${except}`,
+    exceptHouseholdId === undefined ? [eventKey, ...bds] : [eventKey, ...bds, exceptHouseholdId],
   );
   const have = new Set(rows.map((r) => `${personKey(r.last_kana, r.first_kana)}|${r.birthday}`));
   const out: number[] = [];
@@ -316,25 +352,64 @@ type TxOutcome =
   | { kind: 'same_email'; householdId: number }
   | { kind: 'created'; householdId: number; token: string; refCode: string; total: number; view: HouseholdView; personIds: number[] };
 
+/**
+ * 申込の入口の違い。家庭のフォーム（submitEntry）とスタッフの代わりの申込（submitEntryByStaff）は、
+ * 確かめ・金額（buildEntryFeePeople と expectedCharges）・整理番号・人の入れ方（insertPersonTx）・請求の入れ方を同じ道（createEntry）で通る。
+ */
+type EntryMode =
+  | { by: 'family'; consentAccepted: boolean }
+  | { by: 'staff'; staffName: string; reason: string; receivedAt: string | null; consentChecked: boolean };
+
+/** スタッフが代わりに申し込んだ世帯の期限：支払いの期限（pay_due）を過ぎてから作った時は、今日から7日後（仮に決めた。「迷って仮に決めた所」9） */
+export const STAFF_ENTRY_LATE_DUE_DAYS = 7;
+
 export async function submitEntry(s: EntrySubmission, now: Date = new Date()): Promise<SubmitResult> {
+  return createEntry(s, { by: 'family', consentAccepted: s.consentAccepted }, now);
+}
+
+/**
+ * スタッフが代わりに申し込む（段階2 Task 20。設計書 608・612・1906・2385・2387行、K74・K93、裁定 R-125・H8）。
+ * 締切のあと・受付前でも作れる（止めている＝suspended の間だけ断る）。受付が開いていない時の記録は is_exception=1。
+ * 世帯・人・出演は source='staff'。メールは空でもよい（空なら email 列は NULL・同じメールの確かめも控えのメールも無し）。
+ * 同意は、家庭の人に同意の文を見せて口で確かめた印（consentChecked）が要る。記録は staff_entry（reason・receivedAt）。
+ * 支払いの期限（pay_due）を過ぎてから作った世帯は、pay_due_override に今日から7日後を入れる。
+ * 同じメールの世帯があれば same_email で断る（フォームと違い、もとの世帯へ URL のメールは送らない。スタッフが一覧で探す）。
+ */
+export async function submitEntryByStaff(
+  s: Omit<EntrySubmission, 'consentAccepted' | 'contact'> & { contact: Omit<EntrySubmission['contact'], 'email'> & { email: string | null } },
+  x: { staffName: string; reason: string; receivedAt: string | null; consentChecked: boolean },
+  now: Date = new Date(),
+): Promise<SubmitResult> {
+  return createEntry(s, { by: 'staff', staffName: x?.staffName, reason: x?.reason, receivedAt: x?.receivedAt ?? null, consentChecked: x?.consentChecked === true }, now);
+}
+
+async function createEntry(
+  s: Omit<EntrySubmission, 'consentAccepted' | 'contact'> & { contact: Omit<EntrySubmission['contact'], 'email'> & { email: string | null } },
+  mode: EntryMode,
+  now: Date,
+): Promise<SubmitResult> {
   if (typeof s.submitKey !== 'string' || !SUBMIT_KEY_RE.test(s.submitKey)) return fail('invalid');
   // 同じ submit_key の2回目は、受付の状態・中身・同じ電話の確かめより先に1回目の結果を返す
   // （締切のあとや作品の状態が変わったあとの押し直し、1回目の世帯に当たる same_phone で止めないため）
   const prior = await getOne('SELECT id FROM recital_households WHERE submit_key = ?', [s.submitKey]);
   if (prior) return replayResult(Number(prior.id));
 
-  // 1. 受付の状態
+  // 1. 受付の状態（スタッフは suspended の時だけ断る）
   const event = await getRecitalEvent(s.eventKey);
   if (!event) return fail('invalid');
   const settings = await getRecitalSettings(s.eventKey);
   const phase = entryPhase(settings, now.getTime());
-  if (phase === 'before') return { ok: false, code: 'before', message: beforeMessage(settings.entry_open_at) };
-  if (phase !== 'open') return fail(phase);
+  if (mode.by === 'family') {
+    if (phase === 'before') return { ok: false, code: 'before', message: beforeMessage(settings.entry_open_at) };
+    if (phase !== 'open') return fail(phase);
+  } else if (phase === 'suspended') {
+    return fail('suspended');
+  }
 
   // 2. 中身
   const today = todayJst(now);
   const works = new Map((await listWorks(s.eventKey)).map((w) => [Number(w.id), w]));
-  const errors = validate(s, settings, works, today);
+  const errors = validate(s, settings, works, today, mode);
   if (Object.keys(errors).length > 0) return fail('invalid', errors);
 
   // 3. 同じ電話・同じ人
@@ -345,24 +420,29 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
   const { rules, feePeople, presetClasses } = await buildEntryFeePeople(s.eventKey, s.people);
   const charges = expectedCharges(rules, feePeople, null);
 
-  const email = normalizeEmail(s.contact.email);
+  // スタッフの申込でメールが空なら NULL（normalizeEmail に渡さない・同じメールの確かめもしない）
+  const email = mode.by === 'staff' && isBlankEmail(s.contact.email) ? null : normalizeEmail(s.contact.email ?? '');
   const phone = normalizePhone(s.contact.phone);
   const at = nowUtcIso(now);
   const hasIn = s.people.some((p) => p.works.some((w) => w.status === 'in'));
   const hasMaybe = s.people.some((p) => p.works.some((w) => w.status === 'maybe'));
   const view = householdView({ hasIn, hasMaybe, paid: 0, remaining: charges.total });
   const castCount = s.people.reduce((a, p) => a + p.works.length, 0);
+  const source = mode.by === 'family' ? 'form' : 'staff';
+  const payDueOverride = mode.by === 'staff' && isIsoDate(settings.pay_due) && today > settings.pay_due ? shiftDays(today, STAFF_ENTRY_LATE_DUE_DAYS) : null;
 
   // 5. 1回の書き込み
   let out: TxOutcome;
   try {
     out = await withWriteTx(async (tx): Promise<TxOutcome> => {
-      // (あ)(い) 読む1回目：同じ submit_key／同じメールの active 世帯
-      const r1 = await tx.execute({
-        sql: `SELECT id, submit_key FROM recital_households
-              WHERE submit_key = ? OR (event_key = ? AND email = ? AND status = 'active') ORDER BY id`,
-        args: [s.submitKey, s.eventKey, email],
-      });
+      // (あ)(い) 読む1回目：同じ submit_key／同じメールの active 世帯（メールが空なら submit_key だけ）
+      const r1 = email === null
+        ? await tx.execute({ sql: 'SELECT id, submit_key FROM recital_households WHERE submit_key = ?', args: [s.submitKey] })
+        : await tx.execute({
+          sql: `SELECT id, submit_key FROM recital_households
+                WHERE submit_key = ? OR (event_key = ? AND email = ? AND status = 'active') ORDER BY id`,
+          args: [s.submitKey, s.eventKey, email],
+        });
       const again = r1.rows.find((r) => r.submit_key === s.submitKey);
       if (again) return { kind: 'replay', householdId: Number(again.id) };
       if (r1.rows.length > 0) return { kind: 'same_email', householdId: Number(r1.rows[0].id) };
@@ -390,11 +470,11 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
         try {
           const r = await tx.execute({
             sql: `INSERT INTO recital_households (event_key, seq, ref_code, contact_last_name, contact_first_name, contact_last_kana, contact_first_kana,
-                  email, phone, edit_token, submit_key, source, status, applied_at, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'form', 'active', ?, ?)`,
+                  email, phone, edit_token, submit_key, source, pay_due_override, status, applied_at, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
             args: [
               s.eventKey, seq, pick, s.contact.lastName.trim(), s.contact.firstName.trim(), s.contact.lastKana.trim(), s.contact.firstKana.trim(),
-              email, phone, token, s.submitKey, at, at,
+              email, phone, token, s.submitKey, source, payDueOverride, at, at,
             ],
           });
           householdId = Number(r.lastInsertRowid);
@@ -417,7 +497,7 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
       const personIds: number[] = [];
       for (const [i, p] of s.people.entries()) {
         const { personId } = await insertPersonTx(tx, {
-          eventKey: s.eventKey, householdId, person: p, source: 'form', now, feeClass: presetClasses[i], seq: personSeq0 + i + 1,
+          eventKey: s.eventKey, householdId, person: p, source, now, feeClass: presetClasses[i], seq: personSeq0 + i + 1,
         });
         personIds.push(personId);
       }
@@ -432,10 +512,15 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
         ],
       }));
       if (chargeStmts.length > 0) await tx.batch(chargeStmts);
-      await logChangeTx(tx, {
-        eventKey: s.eventKey, householdId, action: 'apply', actor: 'family',
-        after: { people: s.people.length, casts: castCount, total: charges.total },
-      });
+      const counts = { people: s.people.length, casts: castCount, total: charges.total };
+      if (mode.by === 'family') {
+        await logChangeTx(tx, { eventKey: s.eventKey, householdId, action: 'apply', actor: 'family', after: counts });
+      } else {
+        await logChangeTx(tx, {
+          eventKey: s.eventKey, householdId, action: 'staff_entry', actor: mode.staffName, reason: mode.reason.trim(), receivedAt: mode.receivedAt,
+          isException: phase !== 'open', after: { ...counts, consentChecked: true },
+        });
+      }
       return { kind: 'created', householdId, token, refCode, total: charges.total, view, personIds };
     });
   } catch (e) {
@@ -446,10 +531,12 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
   if (out.kind === 'replay') return replayResult(out.householdId);
 
   if (out.kind === 'same_email') {
-    try {
-      await sendRecitalMail({ kind: 'resend_url', householdId: out.householdId });
-    } catch (e) {
-      console.error(`[recital] URLのメールを送れませんでした household=${out.householdId}`, errText(e));
+    if (mode.by === 'family') {
+      try {
+        await sendRecitalMail({ kind: 'resend_url', householdId: out.householdId });
+      } catch (e) {
+        console.error(`[recital] URLのメールを送れませんでした household=${out.householdId}`, errText(e));
+      }
     }
     return fail('same_email');
   }
@@ -465,12 +552,14 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
     console.error(`[recital] 照合に失敗しました household=${out.householdId}`, errText(e));
   }
 
-  // 7. メール（失敗しても ok: true）
-  try {
-    if (out.view === 'complete') await sendRecitalMail({ kind: 'complete', householdId: out.householdId, dedupeKey: `complete:${out.householdId}` });
-    else await sendRecitalMail({ kind: 'receipt', householdId: out.householdId });
-  } catch (e) {
-    console.error(`[recital] 控えのメールを送れませんでした household=${out.householdId}`, errText(e));
+  // 7. メール（失敗しても ok: true。メールの無い世帯には出さない：スタッフが紙か LINE でマイページの URL を渡す）
+  if (email !== null) {
+    try {
+      if (out.view === 'complete') await sendRecitalMail({ kind: 'complete', householdId: out.householdId, dedupeKey: `complete:${out.householdId}` });
+      else await sendRecitalMail({ kind: 'receipt', householdId: out.householdId });
+    } catch (e) {
+      console.error(`[recital] 控えのメールを送れませんでした household=${out.householdId}`, errText(e));
+    }
   }
 
   return { ok: true, householdId: out.householdId, token: out.token, refCode: out.refCode, view: out.view, total: out.total, replay: false };
@@ -493,8 +582,13 @@ export type EditCtx = {
   unpaidOnly?: boolean;
   /** 同じ書き込みの中で、変更のあとに書く追加の記録1行（段階2 Task 9 の all_out_family）。actor・reason などは ctx と同じ */
   alsoLog?: { action: string; after?: unknown };
+  /**
+   * スタッフの person_add で、ほかの世帯に同じ人（カナ＋生年月日）がいても足す（段階2 Task 20。フォームの「それでも進む」と同じ）。
+   * 無い時に当たれば same_person で断る。家庭の person_add は呼ぶ側（recitalFamilyDb の runFamilyAdd）が確かめるので見ない。
+   */
+  confirmSamePerson?: boolean;
 };
-type EditFailCode = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'invalid';
+type EditFailCode = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'same_person' | 'invalid';
 export type EditResult =
   | { ok: true; totalBefore: number; totalAfter: number }
   | { ok: true; totalBefore: number; totalAfter: number; remainingBefore: number; remainingAfter: number }
@@ -508,6 +602,7 @@ function editFailMessage(code: EditFailCode, maxWorks: number): string {
     case 'max_works': return `1人${maxWorks}作品までです。`;
     case 'paid_no_maybe': return 'お支払いのあとは、『まだ迷っている』に戻せません。';
     case 'last_work': return '出演を全部やめるときは、公式LINEでお知らせください。';
+    case 'same_person': return ENTRY_MESSAGES.same_person;
     case 'invalid': return ENTRY_MESSAGES.invalid;
   }
 }
@@ -634,6 +729,10 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
   if (adds.some((a) => a === null)) return fail('invalid');
   const addPeople = adds as NewPersonInput[];
   const addClasses = addPeople.length > 0 ? (await buildEntryFeePeople(eventKey, addPeople)).presetClasses : [];
+  // スタッフが足す人：ほかの世帯に同じ人がいれば、確かめ（confirmSamePerson）が無い限り断る（フォームと同じ。同じ世帯の人は書き込みの中で断る）
+  if (ctx.by === 'staff' && addPeople.length > 0 && ctx.confirmSamePerson !== true) {
+    if ((await samePersonIdx(eventKey, addPeople, householdId)).length > 0) return fail('same_person');
+  }
   let addIdx = 0;
   const added: { personId: number; person: NewPersonInput }[] = [];
   let out: { totalBefore: number; totalAfter: number; changed: Set<string> };
@@ -765,7 +864,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
           const feeClass = addClasses[addIdx] ?? null;
           addIdx++;
           const errs: Record<string, string> = {};
-          validatePerson(errs, '', person, settings, works as Map<number, { entry_mode: string; status: string }>, today);
+          validatePerson(errs, '', person, settings, works as Map<number, { entry_mode: string; status: string }>, today, ctx.by);
           if (person.works.length > settings.max_works_per_person) throw new EditFail('max_works', errs);
           if (Object.keys(errs).length > 0) throw new EditFail('invalid', errs);
           // 同じ世帯に同じ人（カナ＋生年月日）がもういる時は足さない（二度押しの守りは呼ぶ側の replay。ここは書き込みの中の最後の守り）

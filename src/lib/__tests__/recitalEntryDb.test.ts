@@ -696,3 +696,158 @@ describe('person_add（家族を足す）', () => {
     expect(c).toMatchObject({ work_id: W.W02, status: 'maybe', source: 'mocchin', decided_at: null });
   });
 });
+
+// =====================================================================
+// 段階2 Task 20：スタッフが代わりに申し込む（設計書 608・612・1906・2385・2387行、K74・K93、裁定 R-125・H8）
+// =====================================================================
+
+describe('submitEntryByStaff（スタッフが代わりに申し込む）', async () => {
+  const EV = 't-entry-staff';
+  const { workIds: S } = await seedRecitalTestEvent(EV);
+  await core.execute("UPDATE recital_works SET status='fixed' WHERE event_key=? AND work_code='W07'", [EV]);
+  const recital = await import('../recital');
+  const guard = await import('../recitalGuard');
+  const AFTER = new Date('2027-02-02T03:00:00+09:00'); // 締切（1/31 23:59）のあと
+  const X = { staffName: 'TARO', reason: '公式LINEで相談', receivedAt: '2027-02-01T03:00:00.000Z', consentChecked: true };
+  const skid = (over = {}) => kid({ works: [{ workId: S.W01, status: 'in' as const }], ...over });
+  const ssub = (over: Record<string, unknown> = {}) => {
+    const s = sub({ eventKey: EV, people: [skid()], ...over });
+    const { consentAccepted: _c, ...rest } = s; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return rest as Omit<typeof s, 'consentAccepted' | 'contact'> & { contact: Omit<typeof s.contact, 'email'> & { email: string | null } };
+  };
+  const withEmail = (email: string | null) => { const s = ssub(); return { ...s, contact: { ...s.contact, email } }; };
+
+  it('締切のあと（2/2）でも作れる・source=staff・is_exception=1・控えは出る', async () => {
+    sendRecitalMail.mockClear();
+    const r = await entry.submitEntryByStaff(ssub(), X, AFTER);
+    expect(r).toMatchObject({ ok: true, total: 26500, view: 'tentative', replay: false });
+    if (!r.ok) return;
+    const h = await core.getOne('SELECT source, email, pay_due_override, submit_key FROM recital_households WHERE id=?', [r.householdId]);
+    expect(h).toMatchObject({ source: 'staff', pay_due_override: null });
+    expect(String(h.email)).toMatch(/@example\.com$/);
+    const casts = await core.getAll('SELECT c.source FROM recital_casts c JOIN recital_people p ON p.id=c.person_id WHERE p.household_id=?', [r.householdId]);
+    expect(casts.map((c) => c.source)).toEqual(['staff']);
+    const lines = await core.getAll("SELECT item_code, amount, due_on FROM recital_charges WHERE household_id=? AND status='active' ORDER BY id", [r.householdId]);
+    expect(lines.map((l) => [l.item_code, Number(l.amount), l.due_on])).toEqual([['base', 16000, '2027-02-10'], ['tshirt', 3000, '2027-02-10'], ['coop_ticket', 7500, '2027-02-10']]);
+    const logs = await core.getAll('SELECT action, actor, reason, received_at, is_exception, after_json FROM recital_changes WHERE household_id=? ORDER BY id', [r.householdId]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ action: 'staff_entry', actor: 'TARO', reason: '公式LINEで相談', received_at: '2027-02-01T03:00:00.000Z', is_exception: 1 });
+    expect(JSON.parse(String(logs[0].after_json))).toEqual({ people: 1, casts: 1, total: 26500, consentChecked: true });
+    expect(mailCalls().filter((c) => c.householdId === r.householdId).map((c) => c.kind)).toEqual(['receipt']);
+    // 同じ submit_key の2回目は1回目の結果
+    const again = await entry.submitEntryByStaff({ ...ssub(), submitKey: String(h.submit_key) }, X, AFTER);
+    expect(again).toMatchObject({ ok: true, householdId: r.householdId, replay: true });
+  });
+
+  it('受付が開いている間に作ると is_exception=0', async () => {
+    const r = await entry.submitEntryByStaff(ssub(), X, NOW);
+    expect(r.ok).toBe(true);
+    const log = await core.getOne("SELECT is_exception FROM recital_changes WHERE household_id=? AND action='staff_entry'", [r.ok && r.householdId]);
+    expect(log).toMatchObject({ is_exception: 0 });
+  });
+
+  it('メールが空でも作れる・email 列は NULL・控えのメールは出ない', async () => {
+    for (const email of [null, '　']) {
+      sendRecitalMail.mockClear();
+      const r = await entry.submitEntryByStaff(withEmail(email), X, AFTER);
+      expect(r).toMatchObject({ ok: true, total: 26500 });
+      if (!r.ok) return;
+      expect(await core.getOne('SELECT email FROM recital_households WHERE id=?', [r.householdId])).toMatchObject({ email: null });
+      expect(mailCalls()).toEqual([]);
+    }
+  });
+
+  it('メールの形がちがえば invalid（空でなければ形を見る）', async () => {
+    expect(await entry.submitEntryByStaff(withEmail('abc'), X, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'contact.email': 'メールアドレスの形で入力してください' } });
+  });
+
+  it('同じメールの世帯があれば same_email（URL のメールは送らない）', async () => {
+    const first = withEmail('same-staff@example.com');
+    expect((await entry.submitEntryByStaff(first, X, AFTER)).ok).toBe(true);
+    sendRecitalMail.mockClear();
+    const r = await entry.submitEntryByStaff({ ...withEmail(' Same-Staff@example.com '), submitKey: key() }, X, AFTER);
+    expect(r).toMatchObject({ ok: false, code: 'same_email' });
+    expect(mailCalls()).toEqual([]);
+  });
+
+  it('suspended の間は suspended で拒む', async () => {
+    const { workIds: T } = await seedRecitalTestEvent('t-entry-staff-sus', { settings: { suspended: '1' } });
+    const s = { ...ssub(), eventKey: 't-entry-staff-sus', people: [skid({ works: [{ workId: T.W01, status: 'in' }] })] };
+    expect(await entry.submitEntryByStaff(s, X, AFTER)).toMatchObject({ ok: false, code: 'suspended' });
+    expect(await core.getOne("SELECT COUNT(*) n FROM recital_households WHERE event_key='t-entry-staff-sus'")).toMatchObject({ n: 0 });
+  });
+
+  it('2/11 に作った世帯の pay_due_override は 2/18（2/10 に作った世帯は空）', async () => {
+    const r1 = await entry.submitEntryByStaff(ssub(), X, new Date('2027-02-11T12:00:00+09:00'));
+    expect(await core.getOne('SELECT pay_due_override FROM recital_households WHERE id=?', [r1.ok && r1.householdId])).toMatchObject({ pay_due_override: '2027-02-18' });
+    const r2 = await entry.submitEntryByStaff(ssub(), X, new Date('2027-02-10T23:59:00+09:00'));
+    expect(await core.getOne('SELECT pay_due_override FROM recital_households WHERE id=?', [r2.ok && r2.householdId])).toMatchObject({ pay_due_override: null });
+  });
+
+  it('同意の印が無ければ invalid（理由・名前・日時も確かめる）', async () => {
+    const before = await core.getOne('SELECT COUNT(*) n FROM recital_households WHERE event_key=?', [EV]);
+    expect(await entry.submitEntryByStaff(ssub(), { ...X, consentChecked: false }, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { consentChecked: '家庭の方に同意の文を見せて、確かめてください' } });
+    expect(await entry.submitEntryByStaff(ssub(), { ...X, reason: '  ' }, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { reason: '理由を入れてください' } });
+    expect(await entry.submitEntryByStaff(ssub(), { ...X, staffName: '知らない人' }, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { staffName: '名前を選んでください' } });
+    expect(await entry.submitEntryByStaff(ssub(), { ...X, receivedAt: 'きのう' }, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { receivedAt: '日時を確かめてください' } });
+    expect(await core.getOne('SELECT COUNT(*) n FROM recital_households WHERE event_key=?', [EV])).toEqual(before);
+  });
+
+  it('作品は entry_mode が form・staff、status が open・fixed の物（draft・none は選べない）', async () => {
+    const r = await entry.submitEntryByStaff(ssub({ people: [skid({ works: [{ workId: S.W10, status: 'in' }, { workId: S.W07, status: 'in' }] })] }), X, AFTER);
+    expect(r).toMatchObject({ ok: true, total: 32500 });
+    for (const c of ['W09', 'W12']) {
+      expect(await entry.submitEntryByStaff(ssub({ people: [skid({ works: [{ workId: S[c], status: 'in' }] })] }), X, AFTER))
+        .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '選べない作品があります' } });
+    }
+    // 家庭のフォームは今までどおり form かつ open だけ
+    expect(await entry.submitEntry(sub({ eventKey: EV, people: [kid({ works: [{ workId: S.W10, status: 'in' }] })] }), NOW)).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('同じ電話・同じ人の確かめはフォームと同じ（チェックで通す）', async () => {
+    const a = ssub({ people: [skid({ lastKana: 'オナジ', firstKana: 'ヒト', birthday: '2014-05-05' })] });
+    expect((await entry.submitEntryByStaff(a, X, AFTER)).ok).toBe(true);
+    const phoneSame = { ...ssub(), submitKey: key(), contact: { ...ssub().contact, phone: a.contact.phone } };
+    expect(await entry.submitEntryByStaff(phoneSame, X, AFTER)).toMatchObject({ ok: false, code: 'same_phone' });
+    expect((await entry.submitEntryByStaff({ ...phoneSame, confirmNotFamily: true }, X, AFTER)).ok).toBe(true);
+    const personSame = ssub({ confirmSamePerson: false, people: [skid({ lastKana: 'オナジ', firstKana: 'ヒト', birthday: '2014-05-05' })] });
+    expect(await entry.submitEntryByStaff(personSame, X, AFTER)).toMatchObject({ ok: false, code: 'same_person' });
+    expect((await entry.submitEntryByStaff({ ...personSame, confirmSamePerson: true }, X, AFTER)).ok).toBe(true);
+  });
+
+  it('できた世帯のマイページで payButtonState が show（支払いが開いている時）', async () => {
+    const r = await entry.submitEntryByStaff(withEmail(null), X, AFTER);
+    if (!r.ok) throw new Error('作れていない');
+    const d = await guard.requireHouseholdByToken(r.token);
+    expect(d).not.toBeNull();
+    const settings = await recitalDb.getRecitalSettings(EV);
+    const gate = recital.payGate(settings, AFTER.getTime());
+    expect(gate).toBe('open');
+    expect(recital.payButtonState({ gate, view: d!.view, m: d!.money, refundTodo: d!.refundTodo })).toBe('show');
+    expect(d!.money).toMatchObject({ total: 26500, remaining: 26500 });
+  });
+
+  // Task 8 の見直しの持ち越し：スタッフの person_add も、作品の縛りはスタッフの申込と同じ・ほかの世帯の同じ人は確かめる
+  it('スタッフの person_add：スタッフだけの作品・fixed の作品を選べる（家庭は選べない）', async () => {
+    const r = await entry.submitEntryByStaff(ssub(), X, AFTER);
+    if (!r.ok) throw new Error('作れていない');
+    const p = { lastName: 'テスト', firstName: 'スタ', lastKana: 'テスト', firstKana: 'スタフタス', birthday: '2017-01-01', category: 'student' as const, tshirtSize: null, instaHandle: null, works: [{ workId: S.W10, status: 'in' as const }, { workId: S.W07, status: 'in' as const }] };
+    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: p }], { actor: 'family', by: 'family', now: NOW, dryRun: true }))
+      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選べない作品があります' } });
+    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: p }], { actor: 'TARO', by: 'staff', reason: 'LINE', now: AFTER }))
+      .toMatchObject({ ok: true, totalBefore: 26500, totalAfter: 37500 });
+  });
+
+  it('スタッフの person_add：ほかの世帯に同じ人がいれば same_person・確かめれば通る・同じ世帯にいれば invalid', async () => {
+    const other = await entry.submitEntryByStaff(ssub({ people: [skid({ lastKana: 'ベツノ', firstKana: 'セタイ', birthday: '2013-03-03' })] }), X, AFTER);
+    const mine = await entry.submitEntryByStaff(ssub(), X, AFTER);
+    if (!other.ok || !mine.ok) throw new Error('作れていない');
+    const p = { lastName: 'テスト', firstName: 'ベツ', lastKana: 'ベツノ', firstKana: 'セタイ', birthday: '2013-03-03', category: 'student' as const, tshirtSize: null, instaHandle: null, works: [{ workId: S.W02, status: 'in' as const }] };
+    const ctx = { actor: 'TARO', by: 'staff' as const, reason: 'LINE', now: AFTER };
+    expect(await entry.applyHouseholdEdits(mine.householdId, [{ type: 'person_add', person: p }], ctx)).toMatchObject({ ok: false, code: 'same_person', message: entry.ENTRY_MESSAGES.same_person });
+    expect(await core.getOne("SELECT COUNT(*) n FROM recital_people WHERE household_id=?", [mine.householdId])).toMatchObject({ n: 1 });
+    expect((await entry.applyHouseholdEdits(mine.householdId, [{ type: 'person_add', person: p }], { ...ctx, confirmSamePerson: true })).ok).toBe(true);
+    // 同じ世帯にもういる人は、確かめても足さない（書き込みの中の守り）
+    expect(await entry.applyHouseholdEdits(other.householdId, [{ type: 'person_add', person: { ...p, firstName: 'ニド' } }], { ...ctx, confirmSamePerson: true })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+});
