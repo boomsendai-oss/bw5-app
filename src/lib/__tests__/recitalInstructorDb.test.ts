@@ -463,16 +463,21 @@ describe('イントラへの自動メール（queueInstructorMails・flushWaitin
     const ev = 't-ins-weekly';
     const { w1, a } = await seedMailEvent(ev, { isTest: false });
     const h = await seedHousehold(ev, { people: [
-      { casts: [[w1, 'in']] }, { casts: [[w1, 'in']] }, { casts: [[w1, 'maybe']] }, { casts: [[w1, 'out']] }, { casts: [[w1, 'in']] },
+      { casts: [[w1, 'in']] }, { casts: [[w1, 'in']] }, { casts: [[w1, 'maybe']] }, { casts: [[w1, 'out']] },
+      { casts: [[w1, 'in']] }, { casts: [[w1, 'out']] }, { casts: [[w1, 'in']] },
     ] });
     const casts = (await core.getAll('SELECT id, person_id FROM recital_casts WHERE event_key = ? ORDER BY id', [ev])).map((r) => Number(r.id));
     const ago = (days: number) => new Date(MON.getTime() - days * 86_400_000).toISOString();
-    // 出る：3日前・10日前・1日前の申込（7日で +2）／やめた：20日前の申込を2日前にやめた（−1）→ 先週から +1
-    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(3), casts[0]]);
-    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(10), casts[1]]);
-    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(10), casts[2]]);
-    await core.execute('UPDATE recital_casts SET applied_at = ?, withdrawn_at = ? WHERE id = ?', [ago(20), ago(2), casts[3]]);
-    await core.execute('UPDATE recital_casts SET applied_at = ? WHERE id = ?', [ago(1), casts[4]]);
+    const setCast = (id: number, applied: string, decided: string | null, withdrawn: string | null = null) =>
+      core.execute('UPDATE recital_casts SET applied_at = ?, decided_at = ?, withdrawn_at = ? WHERE id = ?', [applied, decided, withdrawn, id]);
+    // 増減は decided_at と withdrawn_at の7日（名簿の「出る」と合わせる）
+    await setCast(casts[0], ago(3), ago(3));            // 3日前に申し込んで出る：+1
+    await setCast(casts[1], ago(10), ago(10));          // 前から出る：0
+    await setCast(casts[2], ago(10), null);             // 迷っている：0
+    await setCast(casts[3], ago(20), ago(20), ago(2));  // 出るから取りやめ（2日前）：−1
+    await setCast(casts[4], ago(20), ago(2));           // 迷っている→出る（2日前に決めた）：+1
+    await setCast(casts[5], ago(20), null, ago(2));     // 迷っているまま取りやめ：0（−1 にならない）
+    await setCast(casts[6], ago(1), ago(1));            // 1日前に申し込んで出る：+1
     void h;
 
     expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 1 });
@@ -487,7 +492,7 @@ describe('イントラへの自動メール（queueInstructorMails・flushWaitin
     expect(sent.calls[0].to).toBe('teacher-a@example.com');
     expect(sent.calls[0].subject).toBe('【BOOM】BW6 今週の人数');
     expect(sent.calls[0].text).toContain('試験先生さん　おつかれさまです。');
-    expect(sent.calls[0].text).toContain('はじまり（W01）　出る 3人（先週から +1）／迷っている 1人');
+    expect(sent.calls[0].text).toContain('はじまり（W01）　出る 4人（先週から +2）／迷っている 1人');
     expect(sent.calls[0].text).not.toContain('ほかの作品');
     expect(sent.calls[0].text).toContain(`/bw6/i?t=${a.token}`);
     expect((await mailRows(ev))[0].status).toBe('sent');

@@ -404,14 +404,15 @@ async function mailAsksOf(link: LinkLite, workIds: number[], showDate: string): 
 
 /**
  * 自分の作品ごとの人数（名簿と同じ：in・maybe で人も世帯も active）と、先週からの「出る」の増減。
- * 増減は recital_casts の applied_at・withdrawn_at から7日で数える（記録の行は使わない）：
- * ＋＝今「出る」で、この7日に申し込んだ出演／−＝この7日にやめた（out・withdrawn_at）出演で、申し込んだのはそれより前の物。
+ * 増減は recital_casts の decided_at・withdrawn_at から7日で数える（記録の行は使わない。名簿の「出る」の数と合わせる。直しの1回目の裁定）：
+ * ＋＝今「出る」（in）で、この7日に「出る」になった（decided_at）出演＝迷っている→出るも＋1／
+ * −＝この7日にやめた（out・withdrawn_at）出演で、「出る」になったのがそれより前の物（迷っていたままやめた人は数えない）。
  */
 async function workCounts(eventKey: string, works: { workId: number; workCode: string; title: string }[], now: Date): Promise<InstructorMailData['works']> {
   if (works.length === 0) return [];
   const ids = works.map((w) => w.workId);
   const rows = await getAll(
-    `SELECT c.work_id, c.status, c.applied_at, c.withdrawn_at, h.id AS household_id, h.status AS household_status, p.status AS person_status
+    `SELECT c.work_id, c.status, c.decided_at, c.withdrawn_at, h.id AS household_id, h.status AS household_status, p.status AS person_status
      FROM recital_casts c JOIN recital_people p ON p.id = c.person_id LEFT JOIN recital_households h ON h.id = p.household_id
      WHERE c.event_key = ? AND c.work_id IN (${ids.map(() => '?').join(', ')})`,
     [eventKey, ...ids],
@@ -425,9 +426,11 @@ async function workCounts(eventKey: string, works: { workId: number; workCode: s
     for (const r of rows) {
       if (Number(r.work_id) !== w.workId) continue;
       const shown = (r.household_id == null || r.household_status === 'active') && r.person_status === 'active';
-      if (shown && r.status === 'in') { inCount++; if (inWeek(r.applied_at)) inDelta++; }
+      if (shown && r.status === 'in') { inCount++; if (inWeek(r.decided_at)) inDelta++; }
       else if (shown && r.status === 'maybe') maybeCount++;
-      if (r.status === 'out' && inWeek(r.withdrawn_at) && !(msOf(r.applied_at) >= sinceMs)) inDelta--;
+      // 迷っていたままやめた人（decided_at が空）は「出る」に入っていなかったので数えない
+      const decidedMs = msOf(r.decided_at);
+      if (r.status === 'out' && inWeek(r.withdrawn_at) && Number.isFinite(decidedMs) && decidedMs < sinceMs) inDelta--;
     }
     return { label: `${w.title}（${w.workCode}）`, inCount, inDelta, maybeCount };
   });
