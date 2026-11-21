@@ -12,6 +12,7 @@ import {
   checkSettingValue,
   countPeople,
   householdView,
+  gradeRank,
   isCountedCast,
   moneySummary,
   normalizePhone,
@@ -1029,12 +1030,6 @@ export async function listEntryRows(eventKey: string): Promise<EntryListRow[]> {
 const personCodeOf = (seq: unknown) => `P${String(Number(seq)).padStart(3, '0')}`;
 const fullName = (a: unknown, b: unknown) => `${str(a)} ${str(b)}`.trim();
 
-/** 学年の並び（小さい方から）。学年が分からない（生年月日が無い）人は後ろ */
-const GRADE_ORDER = ['未就学', '年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人'];
-const gradeRank = (g: string) => {
-  const i = GRADE_ORDER.indexOf(g);
-  return i < 0 ? GRADE_ORDER.length : i;
-};
 
 /** 人ごとの一覧の1行。メール・電話・生年月日・インスタは持たない（学年だけ） */
 export type PersonListRow = {

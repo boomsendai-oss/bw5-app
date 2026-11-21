@@ -321,6 +321,20 @@ describe('loadInstructorPage', () => {
       { askNo: 2, title: 'Tシャツのサイズ', dueOn: '2027-01-31', dueNote: null, done: true, tentativeOk: false },
     ]);
     expect(page?.passedCount).toBeNull();
+    // 合計は人で数える（人1は自分の作品1つ・人2は迷っている。ほかの人の作品 W02 は数えない）
+    expect(page?.totals).toEqual({ inCount: 1, maybeCount: 1 });
+  });
+
+  it('同じ人が自分の作品2つに出ても合計は1人・世帯の無い人も出る（LEFT JOIN）', async () => {
+    const ev = 't-ins-page-totals';
+    const { wMine, wMine2, link } = await seedPage(ev);
+    await seedHousehold(ev, { people: [{ birthday: '2016-06-01', casts: [[wMine, 'in'], [wMine2, 'in']] }] });
+    const p = await core.execute(
+      `INSERT INTO recital_people (event_key, seq, household_id, category, last_name, first_name, status, created_at) VALUES (?, 99, NULL, 'guest', '世帯なし', '人', 'active', ?)`, [ev, NOW]);
+    await core.execute(`INSERT INTO recital_casts (event_key, person_id, work_id, status, source, created_at) VALUES (?, ?, ?, 'in', 'staff', ?)`, [ev, Number(p.lastInsertRowid), wMine2, NOW]);
+    const page = await db.loadInstructorPage(link.token, NOW_DEC, { record: true });
+    expect(page?.totals).toEqual({ inCount: 2, maybeCount: 0 });
+    expect(page?.works.find((w) => w.workCode === 'W01')?.people.map((x) => x.name)).toContain('世帯なし 人');
   });
 
   it('loadInstructorPage：金額・電話・メール・整理番号の文字がどこにも入らない', async () => {
@@ -346,6 +360,8 @@ describe('loadInstructorPage', () => {
     expect(json).not.toContain('ZQ7782');
     expect(json).not.toContain('26500');
     expect(json).not.toContain(link.token);
+    expect(json).not.toContain('2016-06-01');
+    expect(json).not.toContain('2014-06-01');
   });
 
   it('最初に開いた時だけ firstOpen=true・last_opened_at が入る', async () => {
@@ -360,6 +376,20 @@ describe('loadInstructorPage', () => {
     const p2 = await db.loadInstructorPage(link.token, later);
     expect(p2?.firstOpen).toBe(false);
     expect(await opened()).toBe(later.toISOString());
+  });
+
+  it('record:false（URL のプレビューの係）は last_opened_at を入れず firstOpen も false', async () => {
+    const ev = 't-ins-page-preview';
+    const { link } = await seedPage(ev);
+    const opened = async () => (await core.getOne('SELECT last_opened_at FROM recital_instructor_links WHERE id = ?', [link.linkId]))?.last_opened_at;
+    const pv = await db.loadInstructorPage(link.token, NOW_DEC, { record: false });
+    expect(pv).not.toBeNull();
+    expect(pv?.firstOpen).toBe(false);
+    expect(await opened()).toBeNull();
+    // そのあと本人が開くと、初めての扱い
+    const p1 = await db.loadInstructorPage(link.token, NOW_DEC, { record: true });
+    expect(p1?.firstOpen).toBe(true);
+    expect(await opened()).toBe(NOW_DEC.toISOString());
   });
 
   it('2/1〜2/7 だけ passedCount（自分の作品で passed_auto に入っていて、今も passed の人の数）', async () => {

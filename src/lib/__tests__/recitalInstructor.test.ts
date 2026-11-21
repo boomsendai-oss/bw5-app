@@ -2,7 +2,7 @@
 // URL・頼みごとの期限・貼る文3（設計書 7-10）・担当の並び・鍵の種類。名前は架空の字だけ。
 import { describe, it, expect } from 'vitest';
 import {
-  askAnswerKey, askDueOn, askListOf, askNowCount, dueLabel, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, sortInstructorRows,
+  askAnswerKey, askDueOn, askListOf, askNowCount, dueLabel, isLinkPreviewAgent, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals, sortInstructorRows,
   type InstructorRow, type RosterCastRow,
 } from '../recitalInstructor';
 
@@ -72,8 +72,9 @@ describe('askAnswerKey', () => {
 
 // ---------- Task 14：イントラのページ ----------
 
+let pid = 0;
 const cast = (workId: number, o: Partial<RosterCastRow> & { lastName: string }): RosterCastRow => ({
-  workId, castStatus: 'in', castSort: null, householdStatus: 'active', personStatus: 'active',
+  personId: ++pid, workId, castStatus: 'in', castSort: null, householdStatus: 'active', personStatus: 'active',
   firstName: null, displayName: null, lastKana: null, firstKana: null, birthday: null, ...o,
 });
 
@@ -151,9 +152,15 @@ describe('askListOf', () => {
 });
 
 describe('askNowCount', () => {
-  it('期限が来ていて（今日か、過ぎた）すんでいない数', () => {
+  it('すんでいない物のうち、いちばん近い期限のくくりの数（期限を過ぎた物もふくむ）', () => {
     const a = (dueOn: string | null, done: boolean) => ({ askNo: 1, title: 'x', dueOn, dueNote: null, done, tentativeOk: false });
-    expect(askNowCount([a('2027-01-31', false), a('2027-02-01', false), a('2027-01-10', true), a(null, false), a('2026-12-07', false)], '2027-01-31')).toBe(2);
+    // 1/31 のくくり2つ＋過ぎた 12/7 の1つ。2/21 は次のくくり・すんだ物・期限の無い物は数えない
+    expect(askNowCount([a('2027-01-31', false), a('2027-01-31', false), a('2027-02-21', false), a('2027-01-10', true), a(null, false), a('2026-12-07', false)], '2026-12-28')).toBe(3);
+    // 今日が期限の物も、いちばん近いくくり
+    expect(askNowCount([a('2027-01-31', false), a('2027-02-21', false)], '2027-01-31')).toBe(1);
+    // 先の期限が無く、過ぎた物だけ
+    expect(askNowCount([a('2026-12-07', false), a('2026-12-20', false), a(null, false)], '2027-01-05')).toBe(2);
+    expect(askNowCount([a(null, false), a('2027-01-31', true)], '2027-01-05')).toBe(0);
     expect(askNowCount([], '2027-01-31')).toBe(0);
   });
 });
@@ -174,5 +181,40 @@ describe('passedNoticeOf', () => {
     expect(passedNoticeOf(close, '2027-02-07', 0)).toBe(0);
     expect(passedNoticeOf(close, '2027-02-08', 3)).toBeNull();
     expect(passedNoticeOf('', '2027-02-01', 3)).toBeNull();
+  });
+});
+
+describe('rosterTotals', () => {
+  it('人の id で数える（2作品に出ても1人）・出る作品が1つでもあれば「出る」・出ない人は数えない', () => {
+    const c = (personId: number, workId: number, castStatus: string, householdStatus = 'active') =>
+      ({ personId, workId, castStatus, castSort: null, householdStatus, personStatus: 'active', lastName: '試験', firstName: null, displayName: null, lastKana: null, firstKana: null, birthday: null });
+    expect(rosterTotals([
+      c(1, 10, 'in'), c(1, 11, 'in'),
+      c(2, 10, 'maybe'), c(2, 11, 'in'),
+      c(3, 10, 'maybe'), c(3, 11, 'maybe'),
+      c(4, 10, 'out'), c(5, 10, 'in', 'merged'), c(6, 10, 'passed'),
+    ], [10, 11])).toEqual({ inCount: 2, maybeCount: 1 });
+    expect(rosterTotals([c(1, 12, 'in')], [10])).toEqual({ inCount: 0, maybeCount: 0 });
+  });
+});
+
+describe('isLinkPreviewAgent', () => {
+  it('URL のプレビューを作りに来る係は true・ふつうのブラウザ・空は false', () => {
+    for (const ua of [
+      'facebookexternalhit/1.1;line-poker/1.0',
+      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+      'line-poker/1.0',
+      'Mozilla/5.0 (compatible; Twitterbot/1.0)',
+      'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+      'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+      'WhatsApp/2.23.20.0',
+      'TelegramBot (like TwitterBot)',
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    ]) expect(isLinkPreviewAgent(ua)).toBe(true);
+    for (const ua of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.0.0',
+      '', null,
+    ]) expect(isLinkPreviewAgent(ua)).toBe(false);
   });
 });

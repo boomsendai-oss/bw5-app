@@ -2,7 +2,7 @@
 // URL（RECITAL_PUBLIC_ORIGIN）・頼みごとの期限・スタッフの画面の並び・貼る文3（設計書 7-10）。
 // Task 14：イントラのページ（/bw6/i）の名簿・頼みごとの並び・「迷っていた ◯人が外れました」の出す期間。
 import { isIsoDate, shiftDays, weekdayJst } from '@/lib/dateJst';
-import { RECITAL_PUBLIC_ORIGIN, schoolGrade } from '@/lib/recital';
+import { RECITAL_PUBLIC_ORIGIN, gradeRank, schoolGrade } from '@/lib/recital';
 import { normalizeKana } from '@/lib/csvUtil';
 
 export type InstructorLinkKind = 'instructor' | 'guest' | 'club';
@@ -80,12 +80,15 @@ export type InstructorPage = {
   name: string;
   works: { workCode: string; title: string; inCount: number; maybeCount: number; people: { name: string; grade: string; status: 'in' | 'maybe' }[] }[];
   asks: { askNo: number; title: string; dueOn: string | null; dueNote: string | null; done: boolean; tentativeOk: boolean }[];
+  /** 名簿の上の合計。人で数える（同じ人が自分の作品2つに出ても1人。出る作品が1つでもあれば「出る」） */
+  totals: { inCount: number; maybeCount: number };
   passedCount: number | null;
   firstOpen: boolean;
 };
 
 /** 名簿のもとの1行（出演1つ）。DB から読んだまま渡す。ここで出さない人を外す */
 export type RosterCastRow = {
+  personId: number;
   workId: number;
   castStatus: string;
   castSort: number | null;
@@ -99,12 +102,22 @@ export type RosterCastRow = {
   birthday: string | null;
 };
 
-/** 学年の並び（小さい方から）。学年が分からない（生年月日が無い）人は後ろ（申込の一覧の作品ごとと同じ） */
-const GRADE_ORDER = ['未就学', '年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人'];
-const gradeRank = (g: string) => {
-  const i = GRADE_ORDER.indexOf(g);
-  return i < 0 ? GRADE_ORDER.length : i;
-};
+
+/** 名簿に出る出演か：in・maybe で、人も世帯も active（世帯の無い人は呼ぶ側で 'active' にして渡す） */
+const shownOnRoster = (c: RosterCastRow) =>
+  (c.castStatus === 'in' || c.castStatus === 'maybe') && c.householdStatus === 'active' && c.personStatus === 'active';
+
+/** 名簿の上の合計（自分の作品だけ）。人の id で数え、出る作品が1つでもあれば「出る」、無ければ「迷っている」 */
+export function rosterTotals(casts: RosterCastRow[], workIds: number[]): InstructorPage['totals'] {
+  const mine = new Set(workIds);
+  const byPerson = new Map<number, boolean>();
+  for (const c of casts) {
+    if (!mine.has(c.workId) || !shownOnRoster(c)) continue;
+    byPerson.set(c.personId, (byPerson.get(c.personId) ?? false) || c.castStatus === 'in');
+  }
+  const ins = [...byPerson.values()].filter(Boolean).length;
+  return { inCount: ins, maybeCount: byPerson.size - ins };
+}
 
 /**
  * 自分の作品の名簿。出るのは「出る（in）」「迷っている（maybe）」で、人も世帯も active の人だけ
@@ -115,7 +128,7 @@ export function rosterOf(x: { works: { workId: number; workCode: string; title: 
   const works = [...x.works].sort((a, b) => a.workCode.localeCompare(b.workCode) || a.workId - b.workId);
   return works.map((w) => {
     const items = x.casts
-      .filter((c) => c.workId === w.workId && (c.castStatus === 'in' || c.castStatus === 'maybe') && c.householdStatus === 'active' && c.personStatus === 'active')
+      .filter((c) => c.workId === w.workId && shownOnRoster(c))
       .map((c) => {
         const grade = c.birthday ? schoolGrade(c.birthday, x.showDate) : '';
         const shown = (c.displayName ?? '').trim();
@@ -167,9 +180,22 @@ export function askListOf(x: {
     || a.askNo - b.askNo);
 }
 
-/** 「いまお願いしたいのは ◯つ です」の ◯：期限が来ていて（今日か、過ぎた）、すんでいない頼みごとの数（「迷って仮に決めた所」6） */
+/**
+ * 「いまお願いしたいのは ◯つ です」の ◯（正本 1711・1720行の読み。「迷って仮に決めた所」6）：
+ * すんでいない物のうち、いちばん近い期限のくくり（今日か、先の期限でいちばん近い日）の数に、期限を過ぎた物の数を足す。期限の無い物は数えない。
+ */
 export function askNowCount(asks: InstructorPage['asks'], today: string): number {
-  return asks.filter((a) => !a.done && a.dueOn != null && a.dueOn <= today).length;
+  const open = asks.filter((a) => !a.done && a.dueOn != null) as (InstructorPage['asks'][number] & { dueOn: string })[];
+  const upcoming = open.map((a) => a.dueOn).filter((d) => d >= today).sort();
+  const next = upcoming[0];
+  return open.filter((a) => a.dueOn < today || a.dueOn === next).length;
+}
+
+/** URL のプレビューを作りに来る係（LINE・SNS・検索）。これらが開いた時は「開いた」にしない（初めて開いた時だけの文を本人に残す） */
+const LINK_PREVIEW_AGENTS = /facebookexternalhit|line-poker|twitterbot|slackbot|discordbot|whatsapp|telegrambot|googlebot|bingbot|linkedinbot|skypeuripreview|applebot|embedly|bot\b|crawler|spider/i;
+
+export function isLinkPreviewAgent(userAgent: string | null | undefined): boolean {
+  return typeof userAgent === 'string' && userAgent !== '' && LINK_PREVIEW_AGENTS.test(userAgent);
 }
 
 const WEEKDAY_JA = ['日', '月', '火', '水', '木', '金', '土'];

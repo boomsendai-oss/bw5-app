@@ -537,6 +537,15 @@ export function schoolGrade(birthday: string, onDate: string): string {
   return GRADE_LABELS[k];
 }
 
+/** 学年の並び（小さい方から）。申込の一覧の作品ごと（recitalDb）とイントラのページ（recitalInstructor）で使う */
+export const GRADE_ORDER: readonly string[] = ['未就学', '年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人'];
+
+/** 学年の並びの順位。学年が分からない（生年月日が無い）人は後ろ */
+export function gradeRank(g: string): number {
+  const i = GRADE_ORDER.indexOf(g);
+  return i < 0 ? GRADE_ORDER.length : i;
+}
+
 /** 満年齢（誕生日の当日に1つ上がる）。 */
 export function ageOn(birthday: string, onDate: string): number {
   if (!isIsoDate(birthday) || !isIsoDate(onDate)) return NaN;

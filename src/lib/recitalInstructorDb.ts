@@ -11,7 +11,7 @@ import { RECITAL_STAFF_NAMES } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { isTokenShape } from '@/lib/recitalGuard';
 import {
-  askDueOn, askListOf, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, sortInstructorRows,
+  askDueOn, askListOf, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals, sortInstructorRows,
   type InstructorLinkKind, type InstructorPage, type InstructorRow, type RosterCastRow,
 } from '@/lib/recitalInstructor';
 
@@ -249,10 +249,11 @@ export async function listAskAnswers(eventKey: string): Promise<AskAnswerView[]>
  * イントラのページの中身。鍵の形がちがう時は DB を読まずに null。無い鍵・止めた鍵（revoked_at が入った鍵）も null。
  * 鍵から人を引く所は必ず revoked_at IS NULL を条件に入れる（作り直した古い URL は開かない）。
  * 開いたら last_opened_at を入れる。firstOpen は入れる前が空だったか。
+ * opts.record=false（LINE などが URL のプレビューを作りに来た時）は last_opened_at を入れず、firstOpen も false（本人が開いた時に初めての文を残す）。
  * 担当の作品は listInstructorRows と同じ決め方（instructor_id があれば id で、無ければ名前で）。取りやめた作品は出さない。
  * 電話・メール・金額・入金・お支払いの状態・整理番号は読まない（SELECT に入れない）。
  */
-export async function loadInstructorPage(token: string, now: Date): Promise<InstructorPage | null> {
+export async function loadInstructorPage(token: string, now: Date, opts: { record: boolean } = { record: true }): Promise<InstructorPage | null> {
   if (!isTokenShape(token)) return null;
   const link = await getOne(
     'SELECT id, event_key, instructor_id, display_name, last_opened_at FROM recital_instructor_links WHERE access_token = ? AND revoked_at IS NULL',
@@ -263,8 +264,8 @@ export async function loadInstructorPage(token: string, now: Date): Promise<Inst
   const eventKey = String(link.event_key);
   const instructorId = numOrNull(link.instructor_id);
   const displayName = String(link.display_name ?? '').trim();
-  const firstOpen = link.last_opened_at == null;
-  await execute('UPDATE recital_instructor_links SET last_opened_at = ? WHERE id = ? AND revoked_at IS NULL', [now.toISOString(), linkId]);
+  const firstOpen = opts.record && link.last_opened_at == null;
+  if (opts.record) await execute('UPDATE recital_instructor_links SET last_opened_at = ? WHERE id = ? AND revoked_at IS NULL', [now.toISOString(), linkId]);
 
   const [event, settings] = await Promise.all([getRecitalEvent(eventKey), getRecitalSettings(eventKey)]);
   const showDate = event?.show_date ?? '';
@@ -282,16 +283,17 @@ export async function loadInstructorPage(token: string, now: Date): Promise<Inst
   const marks = workIds.map(() => '?').join(', ');
 
   const casts: RosterCastRow[] = workIds.length === 0 ? [] : (await getAll(
-    `SELECT c.work_id, c.status AS cast_status, c.sort_order AS cast_sort, h.status AS household_status, p.status AS person_status,
+    `SELECT c.person_id, c.work_id, c.status AS cast_status, c.sort_order AS cast_sort, h.id AS household_id, h.status AS household_status, p.status AS person_status,
        p.last_name, p.first_name, p.display_name, p.last_kana, p.first_kana, p.birthday
      FROM recital_casts c
      JOIN recital_people p ON p.id = c.person_id
-     JOIN recital_households h ON h.id = p.household_id
+     LEFT JOIN recital_households h ON h.id = p.household_id
      WHERE c.event_key = ? AND c.status IN ('in', 'maybe') AND c.work_id IN (${marks})`,
     [eventKey, ...workIds],
   )).map((r) => ({
-    workId: Number(r.work_id), castStatus: String(r.cast_status), castSort: numOrNull(r.cast_sort),
-    householdStatus: String(r.household_status), personStatus: String(r.person_status),
+    personId: Number(r.person_id), workId: Number(r.work_id), castStatus: String(r.cast_status), castSort: numOrNull(r.cast_sort),
+    // 世帯の無い人（スタッフが入れたゲストなど）は active として扱う
+    householdStatus: r.household_id == null ? 'active' : String(r.household_status), personStatus: String(r.person_status),
     lastName: String(r.last_name), firstName: strOrNull(r.first_name), displayName: strOrNull(r.display_name),
     lastKana: strOrNull(r.last_kana), firstKana: strOrNull(r.first_kana), birthday: strOrNull(r.birthday),
   }));
@@ -311,6 +313,7 @@ export async function loadInstructorPage(token: string, now: Date): Promise<Inst
   return {
     name: displayName,
     works: rosterOf({ works, casts, showDate }),
+    totals: rosterTotals(casts, workIds),
     asks: askListOf({ asks, answers, workIds, linkId }),
     passedCount,
     firstOpen,

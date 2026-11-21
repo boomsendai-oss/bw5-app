@@ -4,8 +4,9 @@
 // 電話・メール・金額・入金・お支払いの状態・整理番号は出さない（読まない）。ボタンは置かない。名簿の並べ直しは段階3。
 // 外へのリンクに元の URL（鍵）を渡さないよう Referrer-Policy は no-referrer。検索にも出さない。
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { todayJst } from '@/lib/dateJst';
-import { askNowCount, dueLabel, type InstructorPage } from '@/lib/recitalInstructor';
+import { askNowCount, dueLabel, isLinkPreviewAgent, type InstructorPage } from '@/lib/recitalInstructor';
 import { loadInstructorPage } from '@/lib/recitalInstructorDb';
 
 export const dynamic = 'force-dynamic';
@@ -55,7 +56,9 @@ function AskItem({ a }: { a: Ask }) {
 export default async function Bw6InstructorPage({ searchParams }: { searchParams: Promise<{ t?: string | string[] }> }) {
   const sp = await searchParams;
   const now = new Date();
-  const page = await loadInstructorPage(one(sp.t), now);
+  // LINE などが URL のプレビューを作りに来た時は「開いた」にしない（初めて開いた時だけの文を本人に残す・スタッフ画面の「開いたか」をずらさない）
+  const record = !isLinkPreviewAgent((await headers()).get('user-agent'));
+  const page = await loadInstructorPage(one(sp.t), now, { record });
   if (!page) {
     // 鍵が合わない・止めた鍵：中身は何も出さない（名前も出さない）
     return (
@@ -66,8 +69,6 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
   }
 
   const nowCount = askNowCount(page.asks, todayJst(now));
-  const inTotal = page.works.reduce((n, w) => n + w.inCount, 0);
-  const maybeTotal = page.works.reduce((n, w) => n + w.maybeCount, 0);
 
   return (
     <main className="space-y-6 text-navy-700">
@@ -83,7 +84,7 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
       <section className="space-y-3">
         <h2 className="text-lg font-bold">自分の作品の名簿</h2>
         {page.passedCount != null && page.passedCount > 0 && <p className={noticeCls}>迷っていた {page.passedCount}人が外れました</p>}
-        <p className="font-bold">出る {inTotal}人／迷っている {maybeTotal}人。1/31（日）までは、人数が動きます。</p>
+        <p className="font-bold">出る {page.totals.inCount}人／迷っている {page.totals.maybeCount}人。1/31（日）までは、人数が動きます。</p>
         <p className="text-sm leading-relaxed">
           1/31（日）までは、人数が動きます。名簿に無い人も、振り入れに入れてください。本人への確認は、こちらでします。気になる人がいたら、TARO・KEIKO に直接（口か LINE で）知らせてください。
         </p>
