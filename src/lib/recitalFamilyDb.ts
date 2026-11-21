@@ -2,10 +2,10 @@
 // client の部品からは型だけ（import type）を読む。
 // 金額は「送る」（recitalEntryDb.ts の submitEntry）と同じ材料・同じ関数で出す（計算を2か所に書かない）。
 // URL の送り直しは、申込があるかを返り値の数でしか返さない（宛先も世帯の番号も返さない。画面には出さない）。
-import { execute, getAll, getOne } from '@/lib/db';
+import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import { nowUtcIso } from '@/lib/dateJst';
 import { canFamilyEdit, normalizeEmail, normalizePhone } from '@/lib/recital';
-import { getRecitalSettings, readMoneyViewTx } from '@/lib/recitalDb';
+import { getRecitalSettings, logChangeTx, readMoneyViewTx } from '@/lib/recitalDb';
 import { ENTRY_MESSAGES, applyHouseholdEdits, buildEntryFeePeople, personKey, samePersonIdx, type HouseholdEdit, type NewPersonInput } from '@/lib/recitalEntryDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { expectedCharges, type ChargeLine } from '@/lib/recitalFee';
@@ -284,4 +284,47 @@ export async function previewFamilyAdd(token: string, person: FamilyAddPerson, o
 /** 「決定する」。1回で人と出演を入れ、変更の控えのメール1通（8 の中）。同じ中身の2回目は足さずに前の結果を返す */
 export async function applyFamilyAdd(token: string, person: FamilyAddPerson, opts: FamilyAddOpts): Promise<FamilyAddResult> {
   return (await runFamilyAdd(token, person, opts, false)) as FamilyAddResult;
+}
+
+// ---------- マイページの「全部やめる」（段階2 Task 9。設計書 1544・1550・2433行、K11） ----------
+
+export type WithdrawAllResult = { ok: true; totalBefore: number; totalAfter: number } | { ok: false; code: 'paid' | 'closed' | 'invalid' | 'nothing' };
+
+/**
+ * 世帯の全員の「出る」「まだ迷っている」を、1回の applyHouseholdEdits（cast_set → out・by:'family'）でやめる。行は消さない。
+ * 出すのは払った額が 0 の世帯だけ（払ったあとは paid。公式LINEで受ける＝K11）。確かめの順：
+ *   鍵の世帯（見つからない・まとめた世帯は invalid）→ 変えてよい時か（closed）→ 払った額（paid）→ やめる出演が無い（nothing）。
+ * 出演の記録 cast_out・合計の記録・変更の控えのメール1通・afterMoneyChanged は applyHouseholdEdits の中。
+ * 決定のときは、そのあとに記録 all_out_family を1行（やめた出演の数だけ。名前は入れない）。dryRun は書かずに前後の合計だけ。
+ */
+export async function withdrawAllByFamily(token: string, opts: { dryRun?: boolean; now?: Date }): Promise<WithdrawAllResult> {
+  const now = opts?.now ?? new Date();
+  const dryRun = opts?.dryRun === true;
+  const d = await requireHouseholdByToken(token);
+  if (!d || d.household.status !== 'active') return { ok: false, code: 'invalid' };
+  const householdId = Number(d.household.id);
+  const eventKey = d.household.event_key;
+  const settings = await getRecitalSettings(eventKey);
+  if (!canFamilyEdit(settings, now.getTime(), d.household.extend_until)) return { ok: false, code: 'closed' };
+  if (d.money.paid > 0) return { ok: false, code: 'paid' };
+
+  // やめる出演：生きている人の、取りやめでない作品の「出る」「迷っている」（取りやめた作品は 8 が受けないので入れない）
+  const dropped = new Set((await getAll("SELECT id FROM recital_works WHERE event_key = ? AND status = 'dropped'", [eventKey])).map((r) => Number(r.id)));
+  const activeIds = new Set(d.people.filter((p) => p.status === 'active').map((p) => Number(p.id)));
+  const edits: HouseholdEdit[] = d.casts
+    .filter((c) => activeIds.has(Number(c.person_id)) && !dropped.has(Number(c.work_id)) && (c.status === 'in' || c.status === 'maybe'))
+    .map((c) => ({ type: 'cast_set' as const, personId: Number(c.person_id), workId: Number(c.work_id), status: 'out' as const }));
+  if (edits.length === 0) return { ok: false, code: 'nothing' };
+
+  const r = await applyHouseholdEdits(householdId, edits, { actor: 'family', by: 'family', now, dryRun });
+  if (!r.ok) return { ok: false, code: r.code === 'closed' ? 'closed' : r.code === 'last_work' ? 'paid' : 'invalid' };
+  if (!dryRun) {
+    try {
+      await withWriteTx((tx) => logChangeTx(tx, { eventKey, householdId, action: 'all_out_family', actor: 'family', after: { casts: edits.length } }));
+    } catch (e) {
+      // 出演はもうやめてある（記録の1行だけが書けなかった）。ログに個人の情報は出さない
+      console.error(`[recital] 全部やめるの記録を書けませんでした household=${householdId}`, e instanceof Error ? e.message : String(e));
+    }
+  }
+  return { ok: true, totalBefore: r.totalBefore, totalAfter: r.totalAfter };
 }

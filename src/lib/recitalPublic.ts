@@ -98,8 +98,8 @@ export function publicPhase(real: EntryPhase, preview: boolean, nowMs: number, s
   return real;
 }
 
-/** R-38。段階1は「家族を足す」が無いので、いつも出す */
-export const FAMILY_ADD_LINE = 'ご家族を足したいときは、12月22日（火）から、マイページでできます。お急ぎのときは、公式LINEへ。';
+/** R-38。段階2（Task 9）で切りかえた文（仮。家庭に見える文なので TARO が見る）。段階2のマイページ・申込フォームには出さない（家族を足すの欄があるため） */
+export const FAMILY_ADD_LINE = 'ご家族を足したいときは、マイページの「ご家族を足す」からできます。1月31日（日）まで。';
 
 /** 連打よけと混んだ時の文（R-33） */
 export const RECITAL_MSG: { rate: string; busy: string } = {

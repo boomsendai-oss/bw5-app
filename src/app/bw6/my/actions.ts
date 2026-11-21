@@ -3,7 +3,9 @@
 // ⚠️ 公開Server Actions(認証なし)。理由: 家庭のマイページ（鍵つきURL）から呼ぶため。edit_token の完全一致の1世帯だけを相手にする。
 // ほかの世帯の人・中身は返さない。（21・23・15 がこのファイルに足す。23＝銀行振込を選ぶ・「振り込みました」）
 import { updateInstaHandle } from '@/lib/recitalEntryDb';
-import { applyFamilyAdd, applyFamilyWorkEdits, previewFamilyAdd, previewHouseholdEdits, type FamilyAddPerson, type FamilyEdit } from '@/lib/recitalFamilyDb';
+import {
+  applyFamilyAdd, applyFamilyWorkEdits, previewFamilyAdd, previewHouseholdEdits, withdrawAllByFamily, type FamilyAddPerson, type FamilyEdit,
+} from '@/lib/recitalFamilyDb';
 import { isTokenShape, requireHouseholdByToken } from '@/lib/recitalGuard';
 import { parseYenInput } from '@/lib/recitalMyPage';
 import {
@@ -175,4 +177,27 @@ export async function saveFamilyAddAction(token: string, person: FamilyAddInput,
   const clean = cleanAddPerson(person);
   if (!clean) return ADD_BAD;
   return applyFamilyAdd(token, clean, { confirmSamePerson: confirmSamePerson === true });
+}
+
+// ---------- 全部やめる（段階2 Task 9） ----------
+
+// 家庭の画面に出す失敗の文（仮。家庭に見える文なので TARO が見る）
+const WITHDRAW_ALL_ERRORS = {
+  paid: '出演を全部やめるときは、公式LINEでお知らせください。',
+  closed: 'いまは、マイページから変えられません。公式LINEでお知らせください。',
+  nothing: '出演は、もうありません。',
+  invalid: 'お申し込みが見つかりません',
+} as const;
+
+/** 「出演を全部やめる」。dryRun=true は書かずに前後の合計だけ。確かめ（鍵・締切・払った額）は withdrawAllByFamily の中 */
+export async function withdrawAllAction(token: string, dryRun: boolean): Promise<{ ok: true; totalBefore: number; totalAfter: number } | { ok: false; message: string }> {
+  if (!isTokenShape(token)) return { ok: false, message: WITHDRAW_ALL_ERRORS.invalid };
+  try {
+    const r = await withdrawAllByFamily(token, { dryRun: dryRun === true });
+    if (r.ok) return r;
+    return { ok: false, message: WITHDRAW_ALL_ERRORS[r.code] };
+  } catch (e) {
+    console.error('[recital] 全部やめるに失敗しました', e instanceof Error ? e.message : String(e));
+    return { ok: false, message: 'もう一度押してください' };
+  }
 }

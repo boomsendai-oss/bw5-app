@@ -17,7 +17,7 @@ import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { recitalPreviewKey } from '@/lib/recitalPreview';
 import { CARD_CHECKING_TEXT, CARD_PAID_RETURN_TEXT, syncCardCheckout } from '@/lib/recitalPayDb';
 import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, longJpDate, myTopLines, nextTodos, payAreaText } from '@/lib/recitalMyPage';
-import { FAMILY_ADD_LINE, fiveLines } from '@/lib/recitalPublic';
+import { fiveLines } from '@/lib/recitalPublic';
 import { workEditOptions, type EditWorkLite } from '@/lib/recitalWorkEdit';
 import { FiveLines } from '@/components/recital/FiveLines';
 import { MoneyBox } from '@/components/recital/MoneyBox';
@@ -25,6 +25,7 @@ import { FamilyAddForm } from './FamilyAddForm';
 import { InstaEditor } from './InstaEditor';
 import type { BankGuideData } from './BankGuide';
 import { PaySection } from './PaySection';
+import { WithdrawAll } from './WithdrawAll';
 import { WorkEditor, type WorkEditorPerson } from './WorkEditor';
 
 export const dynamic = 'force-dynamic';
@@ -108,7 +109,7 @@ async function loadMyPageState(d: HouseholdDetail, x: { checking: boolean }) {
   const todos = nextTodos({ payState: payShown ? 'show' : 'hidden', remaining: d.money.remaining, payDue, hasMaybe, canEditWorks, changeClose: settings.change_close_at });
   const closed = closedNotice({ afterChangeClose, remaining: d.money.remaining, payDue, changeClose: settings.change_close_at });
 
-  return { settings, works, workById, people, hasMaybe, phase, payState, payDue, lines, todos, closed, canEditWorks };
+  return { settings, works, workById, people, hasIn, hasMaybe, phase, payState, payDue, lines, todos, closed, canEditWorks };
 }
 
 /** 「お振込みのご案内」の中身と振込の進み（Task 23・D5 2-20・2-24）。bank_text が空なら案内は null（銀行振込は選べない） */
@@ -216,7 +217,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
   }
   const d = reread ?? first;
   const h = d.household;
-  const { settings, works, workById, people, hasMaybe, phase, payState, payDue, lines, todos, closed, canEditWorks } = await loadMyPageState(d, { checking });
+  const { settings, works, workById, people, hasIn, hasMaybe, phase, payState, payDue, lines, todos, closed, canEditWorks } = await loadMyPageState(d, { checking });
   const bankView = bankViewOf(d, settings.bank_text, payDue, settings.bank_rest_from, settings.bank_rest_to);
   // ご家族を足す（段階2 Task 8）は、作品を足す・やめると同じ時だけ出す（canFamilyEdit。締切のあとは出さない。延長の世帯は延長の日まで）
   const addWorks = canEditWorks ? await listPublicWorks(h.event_key) : [];
@@ -310,6 +311,12 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             remaining={d.money.remaining}
           />
         )}
+        {/* 全部やめる（段階2 Task 9・K11）：払う前の世帯だけボタン。払ったあとは公式LINEで受ける1行 */}
+        {canEditWorks && (hasIn || hasMaybe) && (
+          d.money.paid <= 0
+            ? <WithdrawAll token={h.edit_token} />
+            : <p className="text-sm leading-relaxed">出演を全部やめるときは、公式LINEでお知らせください。</p>
+        )}
         {!canEditWorks && people.map((p) => {
           const casts = d.casts
             .filter((c) => Number(c.person_id) === Number(p.id) && workById.has(Number(c.work_id)))
@@ -351,9 +358,6 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
           />
         </section>
       )}
-
-      {/* 「ご家族を足したいときは…」の行は、家族を足す欄が出ていない時だけ（設計書 1253・1532行） */}
-      {!canEditWorks && <p className="text-sm leading-relaxed">{FAMILY_ADD_LINE}</p>}
 
       <InstaEditor
         token={h.edit_token}

@@ -224,3 +224,93 @@ describe('家族を足す（previewFamilyAdd・applyFamilyAdd）', () => {
     expect(cs).toEqual([{ source: 'mypage', status: 'in' }]);
   });
 });
+
+// ---------- 段階2 Task 9：マイページの「全部やめる」（withdrawAllByFamily） ----------
+// 試験ごとに自分の世帯を submitEntry で作る（前の describe の世帯には頼らない）。
+
+describe('全部やめる（withdrawAllByFamily）', () => {
+  let wId: Record<string, number> = {};
+  let hseq = 0;
+  beforeAll(async () => {
+    wId = Object.fromEntries((await core.getAll('SELECT id, work_code FROM recital_works WHERE event_key = ?', [EV])).map((r) => [String(r.work_code), Number(r.id)]));
+  });
+  /** 2人の世帯（1人目 W01 出る・W02 迷っている、2人目 W03 出る）。カナは世帯ごとにちがう */
+  async function newHousehold() {
+    hseq++;
+    const k = 'アイウエオカキクケコ'[hseq % 10];
+    const r = await entry.submitEntry(seed.entryFor(EV, (0xfb000 + hseq).toString(16).padStart(32, '0'), [
+      { firstName: '一', firstKana: `ゼンイチ${k}`, birthday: '2012-02-02', works: [{ workId: wId.W01, status: 'in' }, { workId: wId.W02, status: 'maybe' }] },
+      { firstName: '二', firstKana: `ゼンニ${k}`, birthday: '2014-03-03', works: [{ workId: wId.W03, status: 'in' }] },
+    ], { email: `wa${hseq}@example.com`, phone: `0908${String(hseq).padStart(7, '0')}` }), NOW);
+    if (!r.ok) throw new Error(r.message);
+    return { hid: r.householdId, token: r.token };
+  }
+  const castsOf = async (h: number) => core.getAll(
+    'SELECT c.status FROM recital_casts c JOIN recital_people p ON p.id = c.person_id WHERE p.household_id = ? ORDER BY c.id', [h]);
+  const changeMails = async (h: number) => core.getAll("SELECT id FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'change'", [h]);
+  const totalOf = async (h: number) => Number((await core.getOne("SELECT COALESCE(SUM(amount), 0) AS t FROM recital_charges WHERE household_id = ? AND status = 'active'", [h]))!.t);
+
+  it('払う前の世帯：全員 out・合計0・見え方 none・控え1通・all_out_family の記録', async () => {
+    const a = await newHousehold();
+    const before = await totalOf(a.hid);
+    expect(before).toBeGreaterThan(0);
+    const r = await fam.withdrawAllByFamily(a.token, { now: NOW });
+    expect(r).toEqual({ ok: true, totalBefore: before, totalAfter: 0 });
+    expect((await castsOf(a.hid)).map((c) => c.status)).toEqual(['out', 'out', 'out']);
+    expect(await totalOf(a.hid)).toBe(0);
+    expect((await guard.requireHouseholdByToken(a.token))!.view).toBe('none');
+    expect(await changeMails(a.hid)).toHaveLength(1);
+    // 行は消さない（人も出演も残る）
+    expect(await core.getAll("SELECT id FROM recital_people WHERE household_id = ? AND status = 'active'", [a.hid])).toHaveLength(2);
+    const outs = await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'cast_out'", [a.hid]);
+    expect(outs).toHaveLength(3);
+    const all = await core.getAll("SELECT actor, after_json FROM recital_changes WHERE household_id = ? AND action = 'all_out_family'", [a.hid]);
+    expect(all).toHaveLength(1);
+    expect(all[0].actor).toBe('family');
+    // 2回目は出演が無いので nothing（控えも増えない）
+    expect(await fam.withdrawAllByFamily(a.token, { now: NOW })).toEqual({ ok: false, code: 'nothing' });
+    expect(await changeMails(a.hid)).toHaveLength(1);
+  });
+
+  it('払ったあとの世帯は paid（何も変わらない）', async () => {
+    const a = await newHousehold();
+    await core.execute(
+      "INSERT INTO recital_payments (event_key, household_id, method, amount, paid_on, source, created_at) VALUES (?, ?, 'cash', 1000, '2026-12-20', 'manual', ?)",
+      [EV, a.hid, new Date().toISOString()],
+    );
+    const before = await totalOf(a.hid);
+    expect(await fam.withdrawAllByFamily(a.token, { now: NOW })).toEqual({ ok: false, code: 'paid' });
+    expect(await fam.withdrawAllByFamily(a.token, { dryRun: true, now: NOW })).toEqual({ ok: false, code: 'paid' });
+    expect((await castsOf(a.hid)).map((c) => c.status)).toEqual(['in', 'maybe', 'in']);
+    expect(await totalOf(a.hid)).toBe(before);
+    expect(await changeMails(a.hid)).toHaveLength(0);
+  });
+
+  it('締切のあとは closed・出演が1つも無い世帯は nothing・鍵が合わない／まとめた世帯は invalid', async () => {
+    const a = await newHousehold();
+    const late = new Date('2027-02-01T00:00:00+09:00');
+    expect(await fam.withdrawAllByFamily(a.token, { now: late })).toEqual({ ok: false, code: 'closed' });
+    expect((await castsOf(a.hid)).map((c) => c.status)).toEqual(['in', 'maybe', 'in']);
+
+    const b = await newHousehold();
+    await core.execute(
+      "UPDATE recital_casts SET status = 'out' WHERE person_id IN (SELECT id FROM recital_people WHERE household_id = ?)", [b.hid]);
+    expect(await fam.withdrawAllByFamily(b.token, { now: NOW })).toEqual({ ok: false, code: 'nothing' });
+
+    expect(await fam.withdrawAllByFamily('0'.repeat(48), { now: NOW })).toEqual({ ok: false, code: 'invalid' });
+    const m = await newHousehold();
+    await core.execute("UPDATE recital_households SET status = 'merged', merged_into = ? WHERE id = ?", [a.hid, m.hid]);
+    expect(await fam.withdrawAllByFamily(m.token, { now: NOW })).toEqual({ ok: false, code: 'invalid' });
+    expect((await castsOf(m.hid)).map((c) => c.status)).toEqual(['in', 'maybe', 'in']);
+  });
+
+  it('dryRun は書かずに合計だけ返す', async () => {
+    const a = await newHousehold();
+    const before = await totalOf(a.hid);
+    expect(await fam.withdrawAllByFamily(a.token, { dryRun: true, now: NOW })).toEqual({ ok: true, totalBefore: before, totalAfter: 0 });
+    expect((await castsOf(a.hid)).map((c) => c.status)).toEqual(['in', 'maybe', 'in']);
+    expect(await totalOf(a.hid)).toBe(before);
+    expect(await changeMails(a.hid)).toHaveLength(0);
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action IN ('cast_out', 'all_out_family')", [a.hid])).toHaveLength(0);
+  });
+});
