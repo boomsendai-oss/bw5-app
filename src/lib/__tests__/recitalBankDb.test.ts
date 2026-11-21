@@ -947,6 +947,23 @@ describe('getBankAskFacts', () => {
     // 次の日（JST）の晩には、前の日の 17:01 の束は数えない
     expect((await getBankAskFacts(ev2, new Date('2027-01-15T10:00:00Z'))).okBatchSince17).toBe(false);
   });
+  it('okBatchSince17 の線は pay_remind_stop_hours から（12時間なら 20:00 より後・直しの1回目）', async () => {
+    const ev3 = 't-ask20';
+    await seedEvent(ev3);
+    await saveRecitalSetting(ev3, 'pay_remind_stop_hours', '12', 'test');
+    const add = (importedAt: string) =>
+      execute(
+        `INSERT INTO recital_imports (event_key, created_at, kind, imported_by, imported_at, shot_on, source, check_result) VALUES (?, ?, 'statement', 'test', ?, '2027-01-14', 'chat', 'ok')`,
+        [ev3, importedAt, importedAt],
+      );
+    const at2030 = new Date('2027-01-14T11:30:00Z');   // 1/14 20:30 JST
+    await add('2027-01-14T08:01:00.000Z');              // 17:01 JST：15時間なら数えるが、12時間では数えない
+    expect((await getBankAskFacts(ev3, at2030)).okBatchSince17).toBe(false);
+    await add('2027-01-14T11:00:00.000Z');              // ちょうど 20:00 は数えない
+    expect((await getBankAskFacts(ev3, at2030)).okBatchSince17).toBe(false);
+    await add('2027-01-14T11:01:00.000Z');              // 20:01 JST
+    expect((await getBankAskFacts(ev3, at2030)).okBatchSince17).toBe(true);
+  });
 });
 
 // ---------- Task 29：見てほしい入金と、入金の取り込みの画面が読む2つ ----------

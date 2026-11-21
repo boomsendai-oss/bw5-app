@@ -6,7 +6,7 @@
 // Authorization: Bearer か x-cron-secret で受け取り、一致しなければ 401 で弾く(下の cronAuthorized)。鍵の設定が無ければ全部 401。
 //
 // 出すかどうかは recitalAsk の shouldAskTaro が決める（「払う」が開いている・振込先の文がある・休みの外・総点検の日より前・
-// 今日の合った束が無い。催促の前の晩は 17:00 より後の束が無い）。開始日などの事実は recitalBankDb の getBankAskFacts（ここで計算し直さない）。
+// 今日の合った束が無い。催促の前の晩はあしたの催促の線（初めの値で 17:00）より後の束が無い）。開始日などの事実は recitalBankDb の getBankAskFacts（ここで計算し直さない）。
 // 先に設定だけで決め（okBatchToday・okBatchSince17=false で）、出す日の時だけ事実を読んで、本当の値で決め直す
 // （出さない夜に listReviewRows の書きもどしを走らせないため）。1つの発表会が落ちても、ほかは続ける。
 // 試しの発表会（is_test=1）には出さない（SQL とコードの両方で外す）。知らせの相手は TARO だけ。

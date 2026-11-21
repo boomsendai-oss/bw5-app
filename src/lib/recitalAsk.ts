@@ -39,8 +39,9 @@ export function isRemindEveAsk(x: { nowJst: string; slot: string; s: RecitalSett
  * 共通：「払う」が開いている（gate='open'）・振込先の文（bank_text）が空でない。
  * 朝：bank_rest_to の次の日だけ。
  * 昼：noonAskDates の日だけ（bank_ask_at に無くても）・休みの外・総点検の日より前・今日の合った束が無い。
- * 夜：bank_ask_at にある時刻・休みの外・総点検の日より前。催促の前の晩（remindEveDates）は今日の 17:00 より後の合った束が無い
- * （okBatchSince17。17:00 より前に送った日でも、もう一度出す・K211）。ほかの晩は今日の合った束が無い。
+ * 夜：bank_ask_at にある時刻・休みの外・総点検の日より前。催促の前の晩（remindEveDates）は、あしたの催促の線
+ * （recitalRemind の remindLineMs。初めの値で今日の 17:00）より後の合った束が無い（okBatchSince17。線より前に送った日でも、もう一度出す・K211）。
+ * ほかの晩は今日の合った束が無い。
  */
 export function shouldAskTaro(x: {
   nowJst: string; slot: string; s: RecitalSettings; gate: PayGate; okBatchToday: boolean; okBatchSince17: boolean;

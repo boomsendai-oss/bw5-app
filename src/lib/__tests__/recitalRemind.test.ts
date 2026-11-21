@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { jstToMs, parseRecitalSettings } from '../recital';
 import {
-  PAY_GUIDE_DAYS_BEFORE_DUE, isStaleMorning, noonAskDates, remindDedupeKey, remindEveDates, remindPlan, remindSkipReason,
+  PAY_GUIDE_DAYS_BEFORE_DUE, isStaleMorning, remindLineMs, noonAskDates, remindDedupeKey, remindEveDates, remindPlan, remindSkipReason,
   remindToday, reviewHitsHousehold, unconfirmedDue, type HouseholdRemindFacts, type RemindKind,
 } from '../recitalRemind';
 
@@ -49,6 +49,19 @@ describe('remindEveDates・noonAskDates', () => {
   it('remindEveDates：1/14・1/31・2/4・2/8・2/9／noonAskDates：2/8・2/9・2/10', () => {
     expect(remindEveDates(s)).toEqual(['2027-01-14', '2027-01-31', '2027-02-04', '2027-02-08', '2027-02-09']);
     expect(noonAskDates(s)).toEqual(['2027-02-08', '2027-02-09', '2027-02-10']);
+  });
+});
+
+describe('remindLineMs（催促の線・Task 18 直しの1回目）', () => {
+  it('初めの値15時間で前の日の 17:00・12時間にすると前の日の 20:00', () => {
+    expect(s.pay_remind_stop_hours).toBe(15);
+    expect(remindLineMs('2027-01-15', s)).toBe(jstToMs('2027-01-14 17:00'));
+    expect(remindLineMs('2027-01-15', { ...s, pay_remind_stop_hours: 12 })).toBe(jstToMs('2027-01-14 20:00'));
+  });
+  it('isStaleMorning も同じ線：12時間なら前の日 19:59 の束は stale・20:01 は stale でない', () => {
+    const s12 = { ...s, pay_remind_stop_hours: 12 };
+    expect(isStaleMorning({ lastOkImportedAtUtc: new Date(jstToMs('2027-01-14 19:59')).toISOString(), now: at('2027-01-15 08:00'), s: s12 }).stale).toBe(true);
+    expect(isStaleMorning({ lastOkImportedAtUtc: new Date(jstToMs('2027-01-14 20:01')).toISOString(), now: at('2027-01-15 08:00'), s: s12 }).stale).toBe(false);
   });
 });
 

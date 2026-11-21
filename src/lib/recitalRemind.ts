@@ -68,6 +68,14 @@ function payOpenedDay(s: RecitalSettings): string | null {
 }
 
 /**
+ * 催促の線（JST のミリ秒）：その朝（morningDay）の 8:00 から pay_remind_stop_hours 時間前。初めの値 15 時間で前の日の 17:00。
+ * この時刻より後（>）に合った束があれば、その朝の催促は止めない。isStaleMorning（朝）と getBankAskFacts の okBatchSince17（前の晩）が使う。
+ */
+export function remindLineMs(morningDay: string, s: Pick<RecitalSettings, 'pay_remind_stop_hours'>): number {
+  return jstToMs(`${morningDay} ${STALE_CHECK_TIME}`) - s.pay_remind_stop_hours * 3_600_000;
+}
+
+/**
  * 取り込みが古い朝か（K155・K156）。今が 8:00 の前でも後でも「今日の 8:00 の時点」で見る：
  * 今日の 8:00 から pay_remind_stop_hours 時間前（初めの値で前の日の 17:00）より後に合った束が無ければ stale（ちょうど 17:00 の束は数えない）。
  * inWindow＝「払う」を開けた日の次の日〜bank_audit_on。窓の外は stale=false。
@@ -79,7 +87,7 @@ export function isStaleMorning(x: { lastOkImportedAtUtc: string | null; now: Dat
   const opened = payOpenedDay(s);
   const inWindow = opened !== null && today > opened && isIsoDate(s.bank_audit_on) && today <= s.bank_audit_on;
   if (!inWindow) return { stale: false, inWindow: false, notify: false };
-  const threshold = jstToMs(`${today} ${STALE_CHECK_TIME}`) - s.pay_remind_stop_hours * 3_600_000;
+  const threshold = remindLineMs(today, s);
   const last = x.lastOkImportedAtUtc === null ? NaN : Date.parse(x.lastOkImportedAtUtc);
   const stale = !(last > threshold);
   const restMorning = isIsoDate(s.bank_rest_from) && isIsoDate(s.bank_rest_to)

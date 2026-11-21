@@ -9,6 +9,7 @@
 import type { Transaction } from '@libsql/client';
 import { batch, getAll, getOne, withWriteTx } from '@/lib/db';
 import { nowUtcIso, shiftDays, todayJst } from '@/lib/dateJst';
+import { remindLineMs } from '@/lib/recitalRemind';
 import { FIRST5_LIMIT, bankToldWaitDue, householdView, jstToMs, moneySummary, payOpenDay, type MoneySummary, type RecitalSettings } from '@/lib/recital';
 import { checkBatch, flagRows, normalizeBatch, type BankBatchIn, type LedgerRowLite, type NormRow } from '@/lib/recitalBankBatch';
 import { candidatesFor, decideRow, surnameMatches, type Candidate, type MatchHousehold, type MatchRow, type ReviewKind } from '@/lib/recitalBankMatch';
@@ -110,7 +111,8 @@ async function lastOkDate(eventKey: string): Promise<string | null> {
  * startDate＝bankStartDate（正本。ここで計算し直さない）。
  * lastShotOn・okBatchToday＝合った束（kind='statement'・check_result='ok'・source が chat か file）のいちばん新しい1行から。
  * 手で打った束（manual）と合わなかった束は数えない（K211）。今日＝JST の今日の 0:00 以後（imported_at は UTC ISO の文字のまま比べる）。
- * okBatchSince17＝同じ合った束が、今日（JST）の 17:00 より後（ちょうど 17:00 は数えない＝isStaleMorning と同じ「より後」）。
+ * okBatchSince17＝同じ合った束が、あしたの朝の催促の線（remindLineMs。初めの値で今日の 17:00）より後（ちょうどは数えない＝isStaleMorning と同じ線と「より後」）。
+ * 名前の 17 は初めの値のこと。pay_remind_stop_hours を変えれば線も動く。
  * 催促の前の晩の声かけが見る（段階2 Task 18・K211）。
  * reviewCount＝見てほしい入金の件数（listReviewRows のうち、片づいた closed を数えない）。
  */
@@ -133,7 +135,7 @@ export async function getBankAskFacts(
     lastShotOn: last?.shot_on ? String(last.shot_on) : null,
     reviewCount,
     okBatchToday: last?.imported_at != null && String(last.imported_at) >= todayStart,
-    okBatchSince17: last?.imported_at != null && Date.parse(String(last.imported_at)) > jstToMs(`${todayJst(now)} 17:00`),
+    okBatchSince17: last?.imported_at != null && Date.parse(String(last.imported_at)) > remindLineMs(shiftDays(todayJst(now), 1), s),
   };
 }
 
