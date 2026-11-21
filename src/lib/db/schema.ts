@@ -1,5 +1,6 @@
 import type { InStatement } from '@libsql/client';
 import { RECITAL_SCHEMA_STATEMENTS } from './recitalSchema';
+import { RECITAL_STAGE2_SCHEMA_STATEMENTS } from './recitalSchema2';
 
 /**
  * All CREATE TABLE / CREATE INDEX statements for the BOOMapp database.
@@ -1573,5 +1574,6 @@ export function getSchemaStatements(): InStatement[] {
       args: [],
     },
     ...RECITAL_SCHEMA_STATEMENTS,
+    ...RECITAL_STAGE2_SCHEMA_STATEMENTS,
   ];
 }

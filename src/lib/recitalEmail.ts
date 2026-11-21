@@ -5,7 +5,8 @@
 // 振込先（bank_text）を書くのは bank_guide だけ。名前と型の正本は .superpowers/sdd/2026-11-12-bw6-recital-stage1/ref/split.md ③。
 import type { MoneySummary } from '@/lib/recital';
 
-export type MailKind = 'receipt' | 'change' | 'complete' | 'extra_complete' | 'remaining' | 'resend_url' | 'bank_guide';
+export type MailKind = 'receipt' | 'change' | 'complete' | 'extra_complete' | 'remaining' | 'resend_url' | 'bank_guide'
+  | 'pay_guide' | 'maybe_notice' | 'pay_request' | 'pay_remind' | 'bank_unconfirmed' | 'weekly_summary' | 'patrol_failed';
 export type MailVia = 'card' | 'bank' | 'cash' | 'adjust';
 
 /**
@@ -361,6 +362,14 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       subject = `${SUBJECT_HEAD} ご入金を確認しました（あと ${yen(d.m.remaining)}です）`;
       lines = remainingText(d);
       break;
+    case 'pay_guide':
+    case 'maybe_notice':
+    case 'pay_request':
+    case 'pay_remind':
+    case 'bank_unconfirmed':
+    case 'weekly_summary':
+    case 'patrol_failed':
+      throw new Error('recital_mail:not_built');
   }
   return { subject, text: lines.join('\n') + '\n' };
 }

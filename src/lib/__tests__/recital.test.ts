@@ -40,7 +40,7 @@ describe('設定の読み', () => {
     expect(s.raw.ref_skip).toBe(' 2008, 3009 ,');
   });
   it('画面に出す鍵に、LOCKED・suspended・stripe_mode・【1空】の鍵が無い', () => {
-    for (const k of [...RECITAL_SETTING_KEYS_LOCKED, 'suspended', 'stripe_mode', 'seat_total', 'tshirt_colors', 'pamphlet_due'])
+    for (const k of [...RECITAL_SETTING_KEYS_LOCKED, 'suspended', 'remind_paused', 'stripe_mode', 'tshirt_colors', 'pamphlet_due'])
       expect(RECITAL_SETTING_KEYS_SHOWN).not.toContain(k);
   });
 });
@@ -283,5 +283,35 @@ describe('学年と年齢（5-10）', () => {
     expect(ageOn('2009-04-12', '2027-04-11')).toBe(17);
     expect(ageOn('2009-04-11', '2027-04-11')).toBe(18);
     expect(ageOn('2008-12-16', '2026-12-15')).toBe(17);
+  });
+});
+
+describe('段階2の設定（Task 1）', () => {
+  it('段階2の設定の初めの値', () => {
+    const s = parseRecitalSettings([]);
+    expect(s.staff_mail_to).toEqual([]); expect(s.remind_paused).toBe(false); expect(s.seat_total).toBeNull();
+    for (const k of ['seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast'] as const) expect(s[k]).toBeNull();
+  });
+  it('staff_mail_to はカンマで分けて読む（空白・全角カンマも区切り）', () => {
+    expect(parseRecitalSettings([{ key: 'staff_mail_to', value: 'a@example.com， b@example.com' }]).staff_mail_to).toEqual(['a@example.com', 'b@example.com']);
+  });
+  it('席は整数で読み、remind_paused は 1 で true', () => {
+    const s = parseRecitalSettings([{ key: 'seat_total', value: '420' }, { key: 'seat_tech', value: '0' }, { key: 'seat_cast', value: 'x' }, { key: 'remind_paused', value: '1' }]);
+    expect(s.seat_total).toBe(420); expect(s.seat_tech).toBe(0); expect(s.seat_cast).toBeNull(); expect(s.remind_paused).toBe(true);
+  });
+  it('checkSettingValue：staff_mail_to の形・席は0以上の整数か空・remind_paused は0か1', () => {
+    expect(checkSettingValue('staff_mail_to', 'a@example.com,xx')).not.toBeNull();
+    expect(checkSettingValue('staff_mail_to', 'a@example.com,,b@example.com')).not.toBeNull();
+    expect(checkSettingValue('staff_mail_to', 'a@example.com, b@example.com')).toBeNull();
+    expect(checkSettingValue('staff_mail_to', '')).toBeNull();
+    expect(checkSettingValue('seat_total', '-1')).not.toBeNull();
+    expect(checkSettingValue('seat_total', '1.5')).not.toBeNull();
+    expect(checkSettingValue('seat_total', '')).toBeNull();
+    expect(checkSettingValue('seat_total', '0')).toBeNull();
+    expect(checkSettingValue('remind_paused', '1')).toBe('この欄からは直せません');
+  });
+  it('画面に出す鍵に7つが入っている・remind_paused は入らない', () => {
+    for (const k of ['staff_mail_to', 'seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast']) expect(RECITAL_SETTING_KEYS_SHOWN).toContain(k);
+    expect(RECITAL_SETTING_KEYS_SHOWN).not.toContain('remind_paused');
   });
 });

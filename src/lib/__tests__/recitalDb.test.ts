@@ -244,7 +244,21 @@ describe('resetTestEvent', () => {
     for (const t of ['recital_payments', 'recital_charges', 'recital_casts', 'recital_people', 'recital_households']) expect(Number((await core.getOne(`SELECT COUNT(*) n FROM ${t} WHERE event_key='t-reset-test'`)).n)).toBe(0);
     for (const t of ['recital_settings', 'recital_fee_rules', 'recital_works']) expect(Number((await core.getOne(`SELECT COUNT(*) n FROM ${t} WHERE event_key='t-reset-test'`)).n)).toBeGreaterThan(0);
   });
-  it('消す順は 入金→返す分→開いている支払い→請求→出演→人→世帯→台帳→束→メール記録→変えた記録', () => {
-    expect(recitalResetStatements('x').map((s) => s.table)).toEqual(['recital_payments', 'recital_refunds', 'recital_checkouts', 'recital_charges', 'recital_casts', 'recital_people', 'recital_households', 'recital_bank_rows', 'recital_imports', 'recital_mail_log', 'recital_changes']);
+  it('消す順は 入金→返す分→開いている支払い→請求→出演→頼みごとの答え→人→世帯→台帳→束→メール記録→変えた記録', () => {
+    expect(recitalResetStatements('x').map((s) => s.table)).toEqual(['recital_payments', 'recital_refunds', 'recital_checkouts', 'recital_charges', 'recital_casts', 'recital_ask_answers', 'recital_people', 'recital_households', 'recital_bank_rows', 'recital_imports', 'recital_mail_log', 'recital_changes']);
+  });
+  it('頼みごとの答えは消し、頼みごと・作る物の定義の行は残す（段階2）', async () => {
+    await seedRecitalTestEvent('t-reset-s2');
+    const now = new Date().toISOString();
+    await core.execute("INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, created_at) VALUES ('t-reset-s2', 1, 'k1', 'work', '題', ?)", [now]);
+    await core.execute("INSERT INTO recital_outputs (event_key, output_key, title, mode, created_at) VALUES ('t-reset-s2', 'o1', '題', 'auto', ?)", [now]);
+    await core.execute("INSERT INTO recital_ask_answers (event_key, ask_id, work_id, created_at) VALUES ('t-reset-s2', 1, 1, ?)", [now]);
+    const dry = await db.resetTestEvent('t-reset-s2', { dryRun: true });
+    expect(dry.recital_ask_answers).toBe(1);
+    await db.resetTestEvent('t-reset-s2', { dryRun: false });
+    const n = async (t: string) => Number((await core.getOne(`SELECT COUNT(*) n FROM ${t} WHERE event_key='t-reset-s2'`)).n);
+    expect(await n('recital_ask_answers')).toBe(0);
+    expect(await n('recital_asks')).toBe(1);
+    expect(await n('recital_outputs')).toBe(1);
   });
 });

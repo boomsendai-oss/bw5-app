@@ -52,6 +52,14 @@ export interface RecitalSettings {
   tshirt_order_on: string | null;
   name_fix_close_at: string | null;
   tshirt_give_to: string;
+  staff_mail_to: string[];
+  remind_paused: boolean;
+  seat_total: number | null;
+  seat_blocked: number | null;
+  seat_reserved: number | null;
+  seat_invite: number | null;
+  seat_tech: number | null;
+  seat_cast: number | null;
   raw: Record<string, string>;
 }
 
@@ -93,6 +101,14 @@ export const RECITAL_SETTING_DEFAULTS: Record<string, string> = {
   consent_items: '',
   line_url: '',
   mail_bcc_staff: '0',
+  staff_mail_to: '',
+  remind_paused: '0',
+  seat_total: '',
+  seat_blocked: '',
+  seat_reserved: '',
+  seat_invite: '',
+  seat_tech: '',
+  seat_cast: '',
   test_mail_to: '',
   stripe_mode: 'test',
 };
@@ -105,7 +121,10 @@ export const RECITAL_SETTING_KEYS_SHOWN: readonly string[] = [
   'tshirt_give_to', 'extra_costs_text', 'schedule_text', 'privacy_text', 'bank_text', 'ref_skip',
   'pay_remind_stop_hours', 'bank_ask_at', 'bank_rest_from', 'bank_rest_to', 'bank_audit_on', 'bank_close_on',
   'consent_items', 'line_url', 'mail_bcc_staff', 'test_mail_to',
+  'staff_mail_to', 'seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast',
 ];
+
+const SEAT_KEYS = ['seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast'] as const;
 
 export const RECITAL_SETTING_KEYS_LOCKED = ['pay_ok_at', 'bank_audit_done_at'] as const;
 
@@ -175,6 +194,16 @@ function splitList(v: string): string[] {
   return v.split(',').map((t) => t.trim()).filter((t) => t !== '');
 }
 
+/** 全角のカンマや空白もそろえてから、カンマで割る（空の要素は捨てる）。 */
+function splitMailList(v: string): string[] {
+  return splitList(v.normalize('NFKC'));
+}
+
+function emptyToInt(v: string): number | null {
+  const t = v.trim();
+  return /^\d+$/.test(t) ? parseInt(t, 10) : null;
+}
+
 function emptyToNull(v: string): string | null {
   return v.trim() === '' ? null : v;
 }
@@ -231,6 +260,14 @@ export function parseRecitalSettings(rows: { key: string; value: string }[]): Re
     tshirt_order_on: emptyToNull(raw.tshirt_order_on),
     name_fix_close_at: emptyToNull(raw.name_fix_close_at),
     tshirt_give_to: raw.tshirt_give_to,
+    staff_mail_to: splitMailList(raw.staff_mail_to).map(normalizeEmail),
+    remind_paused: raw.remind_paused === '1',
+    seat_total: emptyToInt(raw.seat_total),
+    seat_blocked: emptyToInt(raw.seat_blocked),
+    seat_reserved: emptyToInt(raw.seat_reserved),
+    seat_invite: emptyToInt(raw.seat_invite),
+    seat_tech: emptyToInt(raw.seat_tech),
+    seat_cast: emptyToInt(raw.seat_cast),
     raw,
   };
 }
@@ -295,7 +332,7 @@ function splitStrict(v: string): string[] {
 
 /** null＝入れてよい。だめなら画面に出す文。 */
 export function checkSettingValue(key: string, value: string): string | null {
-  if ((RECITAL_SETTING_KEYS_LOCKED as readonly string[]).includes(key) || key === 'suspended' || key === 'stripe_mode')
+  if ((RECITAL_SETTING_KEYS_LOCKED as readonly string[]).includes(key) || key === 'suspended' || key === 'remind_paused' || key === 'stripe_mode')
     return 'この欄からは直せません';
   if (!RECITAL_SETTING_KEYS_SHOWN.includes(key)) return 'この画面では直せない鍵です';
 
@@ -334,6 +371,16 @@ export function checkSettingValue(key: string, value: string): string | null {
   if (key === 'test_mail_to') {
     if (value === '') return null;
     return value.split('@').length === 2 && !/\s/.test(value) ? null : 'メールアドレスの形で入れてください';
+  }
+  if (key === 'staff_mail_to') {
+    if (value.trim() === '') return null;
+    const xs = value.normalize('NFKC').split(',').map((t) => t.trim());
+    const ok = xs.every((t) => t !== '' && t.split('@').length === 2 && !t.startsWith('@') && !t.endsWith('@') && !/\s/.test(t));
+    return ok ? null : 'メールアドレスの形で、カンマで区切って入れてください';
+  }
+  if ((SEAT_KEYS as readonly string[]).includes(key)) {
+    if (value === '') return null;
+    return /^\d{1,6}$/.test(value) ? null : '0以上の半角の整数を入れてください（空でもかまいません）';
   }
   if (key === 'line_url') {
     // 公開ページで href に出すので https:// だけ（javascript: などを入れさせない）。空は「受付を開ける」の line_empty で止まる
