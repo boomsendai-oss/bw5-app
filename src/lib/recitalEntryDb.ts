@@ -598,7 +598,7 @@ export type EditCtx = {
    */
   confirmSamePerson?: boolean;
 };
-type EditFailCode = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'same_person' | 'invalid';
+type EditFailCode = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'same_person' | 'after_close_maybe' | 'invalid';
 export type EditResult =
   | { ok: true; totalBefore: number; totalAfter: number }
   | { ok: true; totalBefore: number; totalAfter: number; remainingBefore: number; remainingAfter: number }
@@ -613,6 +613,7 @@ function editFailMessage(code: EditFailCode, maxWorks: number): string {
     case 'paid_no_maybe': return 'お支払いのあとは、『まだ迷っている』に戻せません。';
     case 'last_work': return '出演を全部やめるときは、公式LINEでお知らせください。';
     case 'same_person': return ENTRY_MESSAGES.same_person;
+    case 'after_close_maybe': return STAFF_AFTER_CLOSE_MAYBE;
     case 'invalid': return ENTRY_MESSAGES.invalid;
   }
 }
@@ -754,6 +755,9 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
       if (ctx.by === 'family' && !familyOpen) throw new EditFail('closed');
       // 家庭が直せない時（締切のあと）のスタッフの直しは、決まりの外の扱い（03 3-4 changes.is_exception）
       const isException = ctx.by === 'staff' && !familyOpen;
+      // 締切のあと（延長の世帯は延長の締めのあと）にスタッフが「迷っている」にする出演は、次の朝の見送りで黙って passed になるので受けない
+      // （段階2 Task 20 直しの3回目の裁定。代わりに申し込むと同じ文。家庭の道は変えない）
+      const staffNoMaybe = ctx.by === 'staff' && entryPhase(settings, now.getTime(), h.extend_until == null ? null : String(h.extend_until)) === 'closed';
       const paid = (await readMoneyViewTx(tx, householdId)).m.paid;
       if (ctx.unpaidOnly && paid > 0) throw new EditFail('last_work');
 
@@ -801,6 +805,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
             if (countOf(personId, ['in', 'maybe'], workId) + 1 > settings.max_works_per_person) throw new EditFail('max_works');
           }
           if (paid > 0 && before === 'in' && next === 'maybe') throw new EditFail('paid_no_maybe');
+          if (staffNoMaybe && next === 'maybe') throw new EditFail('after_close_maybe');
           if (ctx.by === 'family' && paid > 0 && before === 'in' && next === 'out' && countOf(personId, ['in'], workId) === 0) throw new EditFail('last_work');
           const action = isAdd ? 'cast_add' : next === 'out' ? 'cast_out' : 'cast_decide';
 
@@ -877,6 +882,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
           validatePerson(errs, '', person, settings, works as Map<number, { entry_mode: string; status: string }>, today, ctx.by);
           if (person.works.length > settings.max_works_per_person) throw new EditFail('max_works', errs);
           if (Object.keys(errs).length > 0) throw new EditFail('invalid', errs);
+          if (staffNoMaybe && person.works.some((w) => w.status === 'maybe')) throw new EditFail('after_close_maybe', { works: STAFF_AFTER_CLOSE_MAYBE });
           // 同じ世帯に同じ人（カナ＋生年月日）がもういる時は足さない（二度押しの守りは呼ぶ側の replay。ここは書き込みの中の最後の守り）
           const key = `${personKey(person.lastKana, person.firstKana)}|${person.birthday}`;
           if ([...people.values()].some((q) => `${personKey(q.last_kana, q.first_kana)}|${q.birthday}` === key)) throw new EditFail('invalid');

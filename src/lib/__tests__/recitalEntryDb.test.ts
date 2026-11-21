@@ -752,6 +752,29 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
     expect(await entry.submitEntryByStaff(maybe(), X, NOW)).toMatchObject({ ok: true, total: 26500 });
   });
 
+  it('締切のあと：代わりに直すで「迷っている」にする・スタッフが足す家族の「迷っている」は after_close_maybe／延長の締めの前は通る（直しの3回目）', async () => {
+    const r = await entry.submitEntryByStaff(ssub(), X, NOW);
+    if (!r.ok) throw new Error('作れていない');
+    const pid = Number((await core.getOne('SELECT id FROM recital_people WHERE household_id=?', [r.householdId])).id);
+    const staff = { actor: 'TARO', by: 'staff' as const, reason: 'LINE', now: AFTER };
+    const toMaybe = [{ type: 'cast_set' as const, personId: pid, workId: S.W02, status: 'maybe' as const }];
+    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe, staff)).toMatchObject({ ok: false, code: 'after_close_maybe', message: '締切のあとは『出る』だけ選べます' });
+    const fam = { lastName: 'テスト', firstName: 'マヨ', lastKana: 'テスト', firstKana: 'マヨイ', birthday: '2018-02-02', category: 'student' as const, tshirtSize: null, instaHandle: null, works: [{ workId: S.W03, status: 'maybe' as const }] };
+    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: fam }], staff))
+      .toMatchObject({ ok: false, code: 'after_close_maybe', fieldErrors: { works: '締切のあとは『出る』だけ選べます' } });
+    // 「出る」は締切のあとも入れられる
+    expect((await entry.applyHouseholdEdits(r.householdId, [{ type: 'cast_set', personId: pid, workId: S.W02, status: 'in' }], staff)).ok).toBe(true);
+    // 延長の世帯は延長の締め（2/5）までは「迷っている」も通る・締めのあとは断る
+    await core.execute("UPDATE recital_households SET extend_until='2027-02-05 23:59' WHERE id=?", [r.householdId]);
+    const toMaybe3 = [{ type: 'cast_set' as const, personId: pid, workId: S.W03, status: 'maybe' as const }];
+    expect((await entry.applyHouseholdEdits(r.householdId, toMaybe3, { ...staff, dryRun: true })).ok).toBe(true);
+    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe3, { ...staff, now: new Date('2027-02-06T00:00:00+09:00') })).toMatchObject({ ok: false, code: 'after_close_maybe' });
+    // 家庭の道は変えない（締切のあとは今までどおり closed）
+    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe3, { actor: 'family', by: 'family', now: new Date('2027-02-06T00:00:00+09:00') })).toMatchObject({ ok: false, code: 'closed' });
+    // 受付の間のスタッフは「迷っている」にできる
+    expect((await entry.applyHouseholdEdits(r.householdId, toMaybe3, { ...staff, now: NOW, dryRun: true })).ok).toBe(true);
+  });
+
   it('受付前でもスタッフは作れて is_exception=1（直しの2回目）', async () => {
     const { workIds: B } = await seedRecitalTestEvent('t-entry-staff-before', { settings: { entry_open_at: '2026-12-25 12:00' } });
     const s = { ...ssub(), eventKey: 't-entry-staff-before', people: [skid({ works: [{ workId: B.W01, status: 'in' }] })] };

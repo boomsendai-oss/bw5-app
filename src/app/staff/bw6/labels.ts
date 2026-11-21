@@ -146,5 +146,6 @@ export const EDIT_FAIL_LABEL: Record<string, string> = {
   paid_no_maybe: 'お支払いのあとは『迷っている』に戻せません',
   last_work: '最後の1作品です。公式LINEで家庭に確かめてください',
   same_person: 'ほかの世帯に、同じ名前・同じ生年月日の人がいます',
+  after_close_maybe: '締切のあとは『出る』だけ選べます',
   invalid: '入れた値を確かめてください',
 };

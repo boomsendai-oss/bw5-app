@@ -12,7 +12,7 @@ import { notFound, redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
 import { todayJst } from '@/lib/dateJst';
 import { isAuthorizedServer } from '@/lib/eventAuth';
-import { householdViewLabel, schoolGrade } from '@/lib/recital';
+import { entryPhase, householdViewLabel, schoolGrade, type RecitalSettings } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, listWorks, loadHouseholdDetail, loadMembersLite, type HouseholdDetail, type WorkRow } from '@/lib/recitalDb';
 import { memberWarn } from '@/lib/recitalMatch';
 import { countRecitalMailsToday } from '@/lib/recitalMail';
@@ -50,6 +50,11 @@ function jstAt(iso: string | null): string {
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hh}:${mm}`;
+}
+
+/** 締切のあと（延長の世帯は延長の締めのあと）か。代わりに直すで「迷っている」を出さない（段階2 Task 20 直しの3回目。時刻を読むのはここだけ） */
+function afterCloseNow(s: RecitalSettings, extendUntil: string | null): boolean {
+  return entryPhase(s, Date.now(), extendUntil) === 'closed';
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -407,6 +412,7 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                 works={liveWorks}
                 casts={editorCasts}
                 tshirtSizes={settings.tshirt_sizes}
+                noMaybe={afterCloseNow(settings, h.extend_until)}
               />
             ) : (
               <Empty>この世帯は「{h.status}」なので、代わりに直す・手で入金を記録・控えを送り直す・メールアドレスを直す・特別な料金・世帯をまとめる・お金のボタンはできません。</Empty>
