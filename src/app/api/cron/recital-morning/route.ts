@@ -35,7 +35,8 @@ async function handle(req: NextRequest) {
   }
   const retry = req.nextUrl.searchParams.get('retry') === '1';
   const now = new Date();
-  const rows = await getAll('SELECT event_key, is_test FROM recital_events', []);
+  // 本番の発表会を先に回す（関数は60秒まで。試しの発表会が先に時間を使って本番が切れないように。最後の見直し I-2）
+  const rows = await getAll('SELECT event_key, is_test FROM recital_events ORDER BY is_test, event_key', []);
 
   const nowJst = nowJstOf(now);
   let sent = 0;

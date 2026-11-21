@@ -73,6 +73,12 @@ describe('/api/cron/recital-morning', () => {
     expect(notify).not.toHaveBeenCalled();
     expect(await res.json()).toEqual({ ok: true, sent: 4, failed: 2, asked: 0, patrolled: 2 });
   });
+  it('発表会は本番を先に読む（ORDER BY is_test, event_key。60秒の残りを試しの発表会が先に使わない。最後の見直し I-2）', async () => {
+    vi.setSystemTime(new Date('2026-12-20T23:00:00Z'));
+    await POST(req('/api/cron/recital-morning', auth));
+    const sql = String(vi.mocked(getAll).mock.calls[0][0]);
+    expect(sql).toMatch(/FROM recital_events\s+ORDER BY is_test, event_key/);
+  });
   it('JST 1/4 8:00 の時だけ、休み明けの文で1回（試しの発表会には出さない）', async () => {
     vi.setSystemTime(new Date('2027-01-03T23:00:00Z'));
     const res = await POST(req('/api/cron/recital-morning', auth));
