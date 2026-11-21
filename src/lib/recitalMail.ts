@@ -490,9 +490,22 @@ export function isStuckMail(row: { status: unknown; sent_at: unknown }, now: Dat
 }
 
 /**
+ * お金で中身が決まるメールが、今のお金にまだ合うか（送り直しの前に見る）。
+ * complete・extra_complete は出演あり・残り0、remaining は出演あり・残り>0 のときだけ合う。ほかの種類はいつも合う。
+ * 例：申込完了が送れなかったあとに入金が取り消された世帯に、あとで押して申込完了を出さないため。
+ */
+async function stillFitsMoney(kind: string, householdId: number): Promise<boolean> {
+  if (kind !== 'complete' && kind !== 'extra_complete' && kind !== 'remaining') return true;
+  const money = await readHouseholdMoney(householdId);
+  if (money.view === 'none') return false;
+  return kind === 'remaining' ? money.m.remaining > 0 : money.m.remaining === 0;
+}
+
+/**
  * 届かなかった（failed）・止まった（stuck）世帯の行を送り直す。世帯の行だけ（household_id が空の行＝スタッフ宛・イントラ宛は skipped）。
  * 行を waiting・sent_at=NULL・error=NULL に戻してから、取って（claimLog）同じ行を deliver に通す。dedupe_key は変えない。
- * 1回 RESEND_MAX 行まで（それより後ろは skipped）。取りやめ・送った行・ふつうの待ち・JST 8:00〜21:00 の外は skipped（行は変えない）。
+ * 1回 RESEND_MAX 行まで（それより後ろは skipped）。取りやめ・送った行・ふつうの待ち・JST 8:00〜21:00 の外・
+ * 今のお金に合わなくなった完了・残りのメール（stillFitsMoney）は skipped（行は変えない）。
  * staffName は RECITAL_STAFF_NAMES のどれか（ちがえば投げる）。
  */
 export async function resendFailedMails(
@@ -505,6 +518,7 @@ export async function resendFailedMails(
     if (i >= RESEND_MAX || !inSendWindow(now)) { out.skipped++; continue; }
     const r = await getOne('SELECT household_id, mail_kind, dedupe_key, status, sent_at FROM recital_mail_log WHERE id = ?', [logId]);
     if (!r || r.household_id == null || !(String(r.status) === 'failed' || isStuckMail(r, now))) { out.skipped++; continue; }
+    if (!(await stillFitsMoney(String(r.mail_kind), Number(r.household_id)))) { out.skipped++; continue; }
     // 見たときと同じ状態のときだけ戻す（ほかの出し手が先に動いたら戻さない）
     const reset = await execute(
       "UPDATE recital_mail_log SET status = 'waiting', sent_at = NULL, error = NULL WHERE id = ? AND status = ? AND sent_at IS ?",

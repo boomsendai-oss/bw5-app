@@ -402,6 +402,36 @@ describe('resendFailedMails', () => {
     expect((await statusOf(ids[10])).status).toBe('failed');
   }, 60_000);
 
+  it('完了・残りのメールは、今のお金に合わなくなっていたら送らず skipped（入金が取り消された世帯に申込完了を出さない）', async () => {
+    await seedRecitalTestEvent('t-mail-resend5');
+    const hid = await seedHousehold('t-mail-resend5', { total: 26500, cast: 'in' });
+    const pid = await cardPay(hid, 26500);
+    sendEmailNoBcc.mockRejectedValueOnce(Object.assign(new Error('down'), { code: 'ECONNECTION' }));
+    const done = await mail.sendPaidMail(hid, pid, 'card', { now: at('2026-12-20 10:00') });
+    expect(done).toMatchObject({ kind: 'complete', status: 'failed' });
+    const logId = (done as { logId: number }).logId;
+    // 入金の取り消し（マイナスの行）で残りが戻った
+    await core.execute(
+      "INSERT INTO recital_payments (event_key, household_id, method, amount, paid_on, source, created_at) VALUES ('t-mail-resend5', ?, 'card', -26500, '2026-12-20', 'stripe_webhook', ?)",
+      [hid, new Date().toISOString()],
+    );
+    sendEmailNoBcc.mockClear();
+    expect(await mail.resendFailedMails([logId], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 0, failed: 0, skipped: 1 });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    expect((await statusOf(logId)).status).toBe('failed');
+    // 残りのお知らせは残りが 0 になっていたら送らない／まだ残りがあれば送る
+    const h2 = await seedHousehold('t-mail-resend5', { total: 26500, cast: 'in' });
+    configured = false;
+    const rem = await mail.sendRecitalMail({ kind: 'remaining', householdId: h2 }, at('2026-12-20 10:00'));
+    configured = true;
+    expect(await mail.resendFailedMails([rem.logId!], 'TARO', at('2026-12-20 11:00'))).toEqual({ sent: 1, failed: 0, skipped: 0 });
+    configured = false;
+    const rem2 = await mail.sendRecitalMail({ kind: 'remaining', householdId: h2 }, at('2026-12-20 11:10'));
+    configured = true;
+    await cardPay(h2, 26500);
+    expect(await mail.resendFailedMails([rem2.logId!], 'TARO', at('2026-12-20 11:20'))).toEqual({ sent: 0, failed: 0, skipped: 1 });
+  });
+
   it('household_id が空の行は skipped（deliver に通さない）', async () => {
     const id = Number((await core.execute(
       "INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, error, created_at) VALUES ('t-mail-resend', NULL, 'weekly_summary', 'failed', '送信に失敗', ?)",

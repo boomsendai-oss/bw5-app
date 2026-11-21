@@ -32,7 +32,8 @@ const REASON_OVER_REMAINING = '入金を記録して残りをこえた';
 const NOTE_CARD_AND_BANK = '（カードの方を Stripe で返す）';
 const NOTE_MAYBE_DOUBLE = '（二重の記録かもしれません）';
 /** 世帯をまとめる時の「移す」の調整の行に書くメモ（設計書 03 3-4 method）。二重の記録の判定から外す */
-const MEMO_MOVED = '移した';
+/** 世帯をまとめた時の「移した」入金の調整のメモ（手で入れた入金ではない） */
+export const MEMO_MOVED = '移した';
 
 function fail(code: 'bad_input' | 'live_exists' | 'row_over' | 'negative' | 'over_overpaid' | 'not_active'): never {
   throw new Error(`recital_money:${code}`);

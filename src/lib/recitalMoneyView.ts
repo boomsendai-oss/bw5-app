@@ -6,6 +6,7 @@ import { getAll } from '@/lib/db';
 import { nowUtcIso } from '@/lib/dateJst';
 import { listEntryRows, type EntryListRow } from '@/lib/recitalDb';
 import { isStuckMail } from '@/lib/recitalMail';
+import { MEMO_MOVED } from '@/lib/recitalMoneyDb';
 
 /** カードの手数料の率（Stripe の日本の標準の率）。スクール持ち。家庭の金額には足さない */
 export const CARD_FEE_RATE = 0.036;
@@ -41,8 +42,9 @@ export async function readMoneyBand(eventKey: string, now: Date = new Date()): P
   let paidCard = 0;
   let paidBank = 0;
   let paidManual = 0;
-  for (const p of await getAll('SELECT household_id, method, amount FROM recital_payments WHERE event_key = ? AND household_id IS NOT NULL', [eventKey])) {
-    if (!active.has(Number(p.household_id))) continue;
+  // 入金のうちわけはまとめた世帯の行も数える。まとめた時、元の世帯にカード・振込の入金が残り「移した」調整（元に −X、先に +X）が足されるので、
+  // 全部を数えると −X と +X が打ち消し合い、カード・振込の X が元の払い方のまま残る（active だけだと元のカードが落ち、+X が「手で記録」に入る）
+  for (const p of await getAll('SELECT method, amount FROM recital_payments WHERE event_key = ? AND household_id IS NOT NULL', [eventKey])) {
     const a = Number(p.amount);
     if (p.method === 'card') paidCard += a;
     else if (p.method === 'bank') paidBank += a;
@@ -102,9 +104,9 @@ function isSince(at: unknown, sinceMs: number | null): boolean {
 
 /**
  * 手で入れた入金と、手で変えた特別な料金の一覧（K39）。新しい順。
- * cash＝recital_payments の source='manual'・method='cash'／adjust_pay＝同じく method='adjust'／
+ * cash＝recital_payments の source='manual'・method='cash'／adjust_pay＝同じく method='adjust'（まとめた時の「移した」行は除く）／
  * adjust_charge＝recital_changes の adjust_add（額＝足した行の額）・adjust_void（額なし）／fee_class＝fee_class_set（額なし）。
- * まとめた世帯の行も出す（もう1人が目を通すための記録なので、あとからまとめても消さない）。
+ * 手で入れたあとでまとめた世帯の行も出す（もう1人が目を通すための記録なので、あとからまとめても消さない）。
  */
 export async function listManualMoneyRows(eventKey: string, sinceUtc: string | null): Promise<ManualMoneyRow[]> {
   const sinceMs = sinceUtc === null ? null : Date.parse(sinceUtc);
@@ -114,10 +116,11 @@ export async function listManualMoneyRows(eventKey: string, sinceUtc: string | n
   );
   const out: (ManualMoneyRow & { order: number })[] = [];
   for (const p of await getAll(
-    "SELECT id, household_id, method, amount, confirmed_by, created_at FROM recital_payments WHERE event_key = ? AND source = 'manual' AND household_id IS NOT NULL AND method IN ('cash', 'adjust')",
+    "SELECT id, household_id, method, amount, memo, confirmed_by, created_at FROM recital_payments WHERE event_key = ? AND source = 'manual' AND household_id IS NOT NULL AND method IN ('cash', 'adjust')",
     [eventKey],
   )) {
     if (!isSince(p.created_at, sinceMs)) continue;
+    if (String(p.memo ?? '').trim() === MEMO_MOVED) continue; // まとめた時に移した行は「手で入金を記録」ではない（K39・maybeDoubleRecord と同じ見方）
     const hid = Number(p.household_id);
     out.push({
       at: String(p.created_at), householdId: hid, refCode: refs.get(hid) ?? '', kind: p.method === 'cash' ? 'cash' : 'adjust_pay',

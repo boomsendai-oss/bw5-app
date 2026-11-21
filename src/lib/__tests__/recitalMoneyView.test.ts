@@ -139,6 +139,32 @@ describe('listManualMoneyRows（t-mv-man）', async () => {
   });
 });
 
+describe('入金のある世帯をまとめたあと（t-mv-merge）', async () => {
+  await seedEvent('t-mv-merge');
+  await seedRules('t-mv-merge');
+  const w = await seedWork('t-mv-merge', 'W01');
+  const A = await seedHousehold('t-mv-merge', { people: [{ casts: [[w, 'in']] }], recompute: true });
+  const B = await seedHousehold('t-mv-merge', { people: [{ category: 'family', casts: [[w, 'in']] }], recompute: true });
+  await pay('t-mv-merge', B.householdId, 'card', 5000);
+  await moneyDb.recordManualPayment(A.householdId, { method: 'cash', amount: 1000, paidOn: '2026-12-20', memo: '' }, 'TARO');
+
+  it('帯のうちわけはカード 5,000 のまま（移した −X・+X が打ち消し合う）・手数料もそのまま', async () => {
+    const before = await view.readMoneyBand('t-mv-merge');
+    expect(before).toMatchObject({ paidCard: 5000, paidManual: 1000, cardFeeEstimate: 180 });
+    const r = await staffDb.mergeHouseholds(B.householdId, A.householdId, { reason: '家族', samePeople: [] }, 'TARO');
+    expect(r.ok).toBe(true);
+    expect(Number((await core.getOne("SELECT COUNT(*) n FROM recital_payments WHERE event_key = 't-mv-merge' AND memo = '移した'")).n)).toBe(2);
+    const after = await view.readMoneyBand('t-mv-merge');
+    expect(after).toMatchObject({ paidCard: 5000, paidBank: 0, paidManual: 1000, cardFeeEstimate: 180 });
+  });
+
+  it('移した調整の行は、手で入れた入金の一覧に出ない（手で入れた現金は出る）', async () => {
+    const rows = await view.listManualMoneyRows('t-mv-merge', null);
+    expect(rows.filter((x) => x.kind === 'adjust_pay')).toHaveLength(0);
+    expect(rows.filter((x) => x.kind === 'cash').map((x) => x.amount)).toEqual([1000]);
+  });
+});
+
 describe('listMailTrouble（t-mv-mail）', async () => {
   await seedEvent('t-mv-mail');
   const w = await seedWork('t-mv-mail', 'W01');
