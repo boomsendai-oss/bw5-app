@@ -160,6 +160,7 @@ export default async function StaffBw6Page({ searchParams }: { searchParams: Pro
             { href: '/staff/bw6/bank', label: '見てほしい入金' },
             { href: '/staff/bw6/bank/import', label: '入金の取り込み' },
             { href: '/staff/bw6/money', label: 'お金' },
+            { href: '/staff/bw6/instructors', label: 'イントラ' },
           ].map((b) => (
             <Link
               key={b.href}
