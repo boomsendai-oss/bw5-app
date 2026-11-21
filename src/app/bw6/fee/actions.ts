@@ -1,7 +1,7 @@
 'use server';
 
 // ⚠️ 公開Server Actions(認証なし)。理由: BW6 発表会の料金の早見の「金額を試す」を家庭がだれでも使えるため。
-// 料金の規則を読むだけ。DB には書かない。連打よけは IP ごと（申込の確かめと同じ RECITAL_RATE.precheck）。
+// 料金の規則を読むだけ。DB には書かない。連打よけは IP ごと。鍵は bw6:quote:<IP>（申込の確かめ bw6:precheck:<IP> の枠と分ける）。上限は RECITAL_RATE.precheck と同じ値。
 // eventKey は checkPublicEventKey で確かめる（試しの発表会は鍵 pv が合う時だけ）。
 import { headers } from 'next/headers';
 import { checkRateLimit } from '@/lib/eventAuth';
@@ -26,7 +26,7 @@ export async function quoteTryAction(
   if (typeof eventKey !== 'string' || !(await checkPublicEventKey(eventKey, typeof pv === 'string' ? pv : null))) {
     return { error: 'このページからは試せません。' };
   }
-  if (!(await checkRateLimit(`bw6:precheck:${await ip()}`, ...RECITAL_RATE.precheck))) {
+  if (!(await checkRateLimit(`bw6:quote:${await ip()}`, ...RECITAL_RATE.precheck))) {
     return { error: RECITAL_MSG.rate };
   }
   if (!Array.isArray(counts) || counts.length < 1 || counts.length > MAX_PEOPLE) {

@@ -11,8 +11,8 @@ const mail = vi.hoisted(() => ({
 }));
 // ログインの確かめ（Task 20 の試験で「ログインしていない」を作るために切りかえる。初めは true）
 const auth = vi.hoisted(() => ({ ok: true }));
-const rate = vi.hoisted(() => ({ ok: true }));
-vi.mock('@/lib/eventAuth', () => ({ isAuthorizedServer: async () => auth.ok, checkRateLimit: async () => rate.ok }));
+const rate = vi.hoisted(() => ({ ok: true, keys: [] as string[] }));
+vi.mock('@/lib/eventAuth', () => ({ isAuthorizedServer: async () => auth.ok, checkRateLimit: async (k: string) => { rate.keys.push(k); return rate.ok; } }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-forwarded-for': '203.0.113.9' }) }));
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 // 書き込みの直前に1回だけ差し込む仕事（「画面の確かめのあと、書く前に別の人がまとめた」を作る）。空のときは本物の withWriteTx をそのまま通す
@@ -266,8 +266,10 @@ describe('金額を試す（quoteTryAction）', () => {
       return n;
     };
     const before = await rows();
+    rate.keys.length = 0;
     const ok = await fee.quoteTryAction(ev, [2, 1], pv);
     expect(ok).toMatchObject({ total: 37500 });
+    expect(rate.keys).toEqual(['bw6:quote:203.0.113.9']);
     expect(await fee.quoteTryAction(ev, [6], pv)).toHaveProperty('error');
     expect(await fee.quoteTryAction(ev, [1, 1, 1, 1, 1, 1], pv)).toHaveProperty('error');
     expect(await fee.quoteTryAction(ev, 'x' as never, pv)).toHaveProperty('error');
