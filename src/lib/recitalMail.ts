@@ -399,13 +399,18 @@ async function deliver(
     if (!h) { await markFailed(row.logId, '世帯が無い'); return 'failed'; }
     const event = await getRecitalEvent(String(h.event_key));
     if (!event) { await markFailed(row.logId, '発表会が無い'); return 'failed'; }
+    // メールの無い世帯（スタッフが代わりに申し込んだ世帯など）には、家庭宛はどれも送らない。失敗ではなく取りやめ（届かなかったメールの一覧に出さない）。
+    // 試しの発表会でも、test_mail_to へすりかえる前に見る（本番と同じ動きを試せるように。段階2 Task 20 の直しの1回目）
+    if (h.email == null || String(h.email).trim() === '') {
+      await execute("UPDATE recital_mail_log SET status = 'cancelled', error = 'no_address', sent_at = NULL WHERE id = ? AND status = 'waiting'", [row.logId]);
+      return 'cancelled';
+    }
     const s = await getRecitalSettings(event.event_key);
     if (event.is_test === 1) {
       to = s.test_mail_to.trim();
       if (to === '') { await markFailed(row.logId, 'test_mail_to が空'); return 'failed'; }
     } else {
-      to = h.email == null ? '' : String(h.email).trim();
-      if (to === '') { await markFailed(row.logId, '宛先が無い'); return 'failed'; }
+      to = String(h.email).trim();
     }
     if (!isMailConfigured()) { await markFailed(row.logId, 'メールの鍵が無い'); return 'failed'; }
     const data = await buildMailData(row.kind, row.householdId, s, row.logId, row.dedupeKey, via, now);

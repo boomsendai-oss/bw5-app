@@ -376,3 +376,23 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     expect((await loadRemindFacts(ek, FEB1)).households.find((x) => x.householdId === h)?.remaining).toBe(0);
   });
 });
+
+describe('メールの無い世帯（段階2 Task 20 の直しの1回目）', () => {
+  it('催促の日が来ても failed にならず cancelled（no_address）・届かなかったメールの一覧に出ない', async () => {
+    const { listMailTrouble } = await import('../recitalMoneyView');
+    for (const isTest of [0, 1] as const) {
+      sendEmailNoBcc.mockClear();
+      const ek = await newEvent({ isTest });
+      const none = await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await core.execute('UPDATE recital_households SET email = NULL WHERE id = ?', [none]);
+      const has = await seedHousehold(ek, { total: 26500, cast: 'in' });
+      expect((await queueRemindMails(ek, JAN15, ALL)).queued).toBe(2);
+      expect(await flushWaitingMails(ek, JAN15, 20)).toEqual({ sent: 1, failed: 0 });
+      const ls = await logs(ek);
+      expect(ls.find((l) => Number(l.household_id) === none)).toMatchObject({ status: 'cancelled', error: 'no_address' });
+      expect(ls.find((l) => Number(l.household_id) === has)).toMatchObject({ status: 'sent' });
+      expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
+      expect(await listMailTrouble(ek, JAN15)).toEqual([]);
+    }
+  });
+});

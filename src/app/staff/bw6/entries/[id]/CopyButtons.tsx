@@ -19,6 +19,7 @@ const RESEND_STATUS_LABEL: Record<string, string> = {
   failed: '送れませんでした（失敗）。アドレスを確かめてください',
   waiting: '待ちになりました（あとで送られます）',
   duplicate: 'もう送ってあります',
+  cancelled: '送りませんでした（この世帯はメールアドレスが空です。マイページのURLを写して渡してください）',
 };
 
 /** 写せた時は true。写せない時は false（呼ぶ側が欄に出して長押しで写してもらう） */
