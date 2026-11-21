@@ -14,6 +14,16 @@ export function householdViewShortLabel(v: HouseholdView): string {
   return v === 'complete_extra' ? '申込完了（追加分がお支払い待ち）' : householdViewLabel(v, 0);
 }
 
+/**
+ * 表計算ソフトで数式として動かないよう、文字の欄の先頭が = + - @ タブ CR なら ' を足す（CSV の数式の注入よけ）。
+ * 数の欄（金額・人数）は number のまま渡すのでかからない（負の数も壊れない）。
+ */
+export function csvSafeText(s: string): string {
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
+const safeRows = (rows: Cell[][]): Cell[][] => rows.map((r) => r.map((v) => (typeof v === 'string' ? csvSafeText(v) : v)));
+
 const mark = (ok: boolean) => (ok ? '○' : '×');
 const joinWorks = (codes: string[]) => codes.join('・');
 
@@ -24,7 +34,7 @@ function householdRows(rows: EntryListRow[]): Cell[][] {
     ['整理番号', '連絡する人', '人数', '作品の数', '合計', '払った額', '残り', '状態', '払い方', '確認中'],
     ...rows.map((r) => [
       r.refCode, r.contactName, r.peopleCount, r.worksCount, r.total, r.paid, r.remaining,
-      householdViewLabel(r.view, r.remaining), labelOf(PAY_METHOD_LABEL, r.payMethod, PAY_METHOD_EMPTY), r.bankTold ? '確認中' : '',
+      householdViewShortLabel(r.view), labelOf(PAY_METHOD_LABEL, r.payMethod, PAY_METHOD_EMPTY), r.bankTold ? '確認中' : '',
     ]),
   ];
 }
@@ -54,7 +64,7 @@ export function entriesCsv(kind: 'person', rows: PersonListRow[]): string;
 export function entriesCsv(kind: 'cast', rows: CastListRow[]): string;
 export function entriesCsv(kind: EntriesCsvKind, rows: EntryListRow[] | PersonListRow[] | CastListRow[]): string;
 export function entriesCsv(kind: EntriesCsvKind, rows: EntryListRow[] | PersonListRow[] | CastListRow[]): string {
-  if (kind === 'household') return toCSV(householdRows(rows as EntryListRow[]));
-  if (kind === 'person') return toCSV(personRows(rows as PersonListRow[]));
-  return toCSV(castRows(rows as CastListRow[]));
+  if (kind === 'household') return toCSV(safeRows(householdRows(rows as EntryListRow[])));
+  if (kind === 'person') return toCSV(safeRows(personRows(rows as PersonListRow[])));
+  return toCSV(safeRows(castRows(rows as CastListRow[])));
 }

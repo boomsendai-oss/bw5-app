@@ -8,7 +8,12 @@ import { seedEvent, seedHousehold, seedRules, seedWork } from './recitalStaffSee
 
 // 世帯の画面の Server Action（段階2 Task 7 のお金のボタン）を呼ぶ試験のため、ログインの確かめと revalidatePath だけ mock する
 const auth = vi.hoisted(() => ({ ok: true }));
-vi.mock('@/lib/eventAuth', () => ({ isAuthorizedServer: async () => auth.ok }));
+// CSV の route（段階2 Task 11）の試験のため withAuth も、auth.ok で通す／401 にする形に置きかえる
+vi.mock('@/lib/eventAuth', () => ({
+  isAuthorizedServer: async () => auth.ok,
+  withAuth: (h: (req: unknown, ctx?: unknown) => Promise<Response>) => async (req: unknown, ctx?: unknown) =>
+    auth.ok ? h(req, ctx) : new Response('unauthorized', { status: 401 }),
+}));
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 
 const TEST_DB = './data/test_recital_entries_staff.db';
@@ -144,6 +149,59 @@ describe('listCastRows（段階2 Task 11）', () => {
     // 作品を1つえらぶ
     expect((await db.listCastRows(ev, wB)).map((r) => r.personId)).toEqual([h1.personIds[0]]);
     expect(await db.listCastRows(ev, wD)).toEqual([]);
+  });
+});
+
+describe('CSV の route（段階2 Task 11）', () => {
+  async function getCsv(qs: string): Promise<Response> {
+    const { NextRequest } = await import('next/server');
+    const route = await import('../../app/staff/bw6/entries/csv/route');
+    return route.GET(new NextRequest(`http://localhost/staff/bw6/entries/csv?${qs}`));
+  }
+  const text = async (r: Response) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(await r.arrayBuffer()); // BOM を落とさずに読む
+
+  it('?kind= の不正値は世帯の CSV・先頭に BOM・ファイル名に名前が入らない', async () => {
+    const r = await getCsv('ev=bw6-smoke&kind=evil');
+    expect(r.status).toBe(200);
+    const body = await text(r);
+    expect(body.charCodeAt(0)).toBe(0xfeff);
+    expect(body.slice(1).split('\r\n')[0]).toBe('整理番号,連絡する人,人数,作品の数,合計,払った額,残り,状態,払い方,確認中');
+    const cd = r.headers.get('Content-Disposition') ?? '';
+    expect(cd).toMatch(/^attachment; filename="bw6_household_\d{8}\.csv"$/);
+    expect(r.headers.get('Content-Type')).toBe('text/csv; charset=utf-8');
+  });
+
+  it('?work= の不正値は全部の作品・kind=person／cast の見出しとファイル名', async () => {
+    for (const w of ['abc', '-1', '1.5', '']) {
+      const r = await getCsv(`ev=bw6-smoke&kind=cast&work=${w}`);
+      expect(r.status).toBe(200);
+      expect((await text(r)).slice(1).split('\r\n')[0]).toBe('W番号,作品,P番号,名前,学年,出る／迷っている,世帯の支払い,SNS');
+      expect(r.headers.get('Content-Disposition')).toMatch(/filename="bw6_cast_\d{8}\.csv"$/);
+    }
+    const p = await getCsv('ev=bw6-smoke&kind=person');
+    expect((await text(p)).slice(1).split('\r\n')[0]).toMatch(/^P番号,整理番号,名前,/);
+    expect(p.headers.get('Content-Disposition')).toMatch(/filename="bw6_person_\d{8}\.csv"$/);
+  });
+
+  it('作品をえらぶと、その作品の行だけ（?ev= は試しの鍵）', async () => {
+    const ev = 'bw6-smoke'; await seedEvent(ev, { isTest: true }); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01', { title: '=作品' }); const w2 = await seedWork(ev, 'W02');
+    await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
+    const all = (await text(await getCsv(`ev=${ev}&kind=cast`))).slice(1).trim().split('\r\n');
+    expect(all).toHaveLength(3);
+    const one = (await text(await getCsv(`ev=${ev}&kind=cast&work=${w2}`))).slice(1).trim().split('\r\n');
+    expect(one).toHaveLength(2);
+    expect(one[1].startsWith('W02,')).toBe(true);
+    expect(all[1]).toContain(",'=作品,"); // 数式の注入よけ
+  });
+
+  it('ログインしていなければ 401', async () => {
+    auth.ok = false;
+    try {
+      expect((await getCsv('ev=bw6&kind=person')).status).toBe(401);
+    } finally {
+      auth.ok = true;
+    }
   });
 });
 
