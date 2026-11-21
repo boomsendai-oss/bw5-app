@@ -4,7 +4,7 @@
 // 「確定」は名前を選ぶ＋2段階。個人情報は出さないが、proxy の cookie の確認に加えてセッションを本検証する（規約4.5）。
 import { redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
-import { weekdayJst } from '@/lib/dateJst';
+import { isIsoDate, weekdayJst } from '@/lib/dateJst';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, pickStaffEventKey } from '@/lib/recital';
 import { listOutputRows, refreshOutputs } from '@/lib/recitalOutputsDb';
@@ -21,6 +21,7 @@ function first(v: string | string[] | undefined): string | undefined {
 
 /** 'YYYY-MM-DD' → 'M/D（曜）' */
 function dayLabel(d: string): string {
+  if (!isIsoDate(d)) return d;
   const [, m, day] = d.split('-').map(Number);
   return `${m}/${day}（${WEEK[weekdayJst(d)]}）`;
 }
@@ -39,7 +40,12 @@ export default async function StaffBw6OutputsPage({ searchParams }: { searchPara
   const ev = pickStaffEventKey(first(sp.ev));
   const isLive = ev === RECITAL_EVENT.live;
   const now = new Date();
-  await refreshOutputs(ev, now);
+  // 自動の確かめが落ちても一覧は読む（cron と同じ扱い。ログは recital_ の言葉だけ）
+  try {
+    await refreshOutputs(ev, now);
+  } catch (e) {
+    console.error('[recital] 作る物の一覧を確かめられませんでした', e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
+  }
   const rows = await listOutputRows(ev);
   const views: OutputView[] = rows.map((r) => ({
     id: r.id,

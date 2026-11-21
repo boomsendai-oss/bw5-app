@@ -66,15 +66,20 @@ type SummaryRow = { title: string; owner: string | null; status: string; dueOn: 
 /**
  * 週1回のまとめに足す行（設計書 2-3 の4）。どちらも無い週は []。期限の近い順。
  * 「今週、確定を押す物」＝ready で期限が7日以内／「期限が近いのに材料が足りない物」＝waiting で期限が14日以内（持ち主が空なら「未定」）。
- * 期限の無い行・confirmed・done は入れない。未設定（unset）の行を入れるかは呼ぶ側で決める（outputsLinesOf は入れない）。
+ * 期限の無い行・confirmed・done は入れない。渡す行は呼ぶ側で unset でない行に絞る（unset の行は unsetDueLines）。
  */
+/** statuses のどれかで、期限が今日から days 日以内（過ぎた物も）の行を、期限の近い順に */
+function dueWithin(rows: SummaryRow[], statuses: string[], todayJst: string, days: number): (SummaryRow & { dueOn: string })[] {
+  const last = shiftDays(todayJst, days);
+  return rows
+    .filter((r): r is SummaryRow & { dueOn: string } => statuses.includes(r.status) && r.dueOn != null && isIsoDate(r.dueOn) && r.dueOn <= last)
+    .sort((a, b) => (a.dueOn === b.dueOn ? 0 : a.dueOn < b.dueOn ? -1 : 1));
+}
+
+const ownerLabel = (owner: string | null) => (owner != null && owner.trim() !== '' ? owner : '未定');
+
 export function outputsSummaryLines(rows: SummaryRow[], todayJst: string): string[] {
-  const pick = (status: string, days: number) => {
-    const last = shiftDays(todayJst, days);
-    return rows
-      .filter((r): r is SummaryRow & { dueOn: string } => r.status === status && r.dueOn != null && isIsoDate(r.dueOn) && r.dueOn <= last)
-      .sort((a, b) => (a.dueOn === b.dueOn ? 0 : a.dueOn < b.dueOn ? -1 : 1));
-  };
+  const pick = (status: string, days: number) => dueWithin(rows, [status], todayJst, days);
   const out: string[] = [];
   const ready = pick('ready', CONFIRM_WITHIN_DAYS);
   if (ready.length > 0) {
@@ -84,10 +89,21 @@ export function outputsSummaryLines(rows: SummaryRow[], todayJst: string): strin
   const short = pick('waiting', SHORT_WITHIN_DAYS);
   if (short.length > 0) {
     out.push(`期限が近いのに材料が足りない物 ${short.length}件`);
-    for (const r of short) {
-      const owner = r.owner != null && r.owner.trim() !== '' ? r.owner : '未定';
-      out.push(`・${r.title}（期限 ${outputDueLabel(r.dueOn)}・持ち主 ${owner}）`);
-    }
+    for (const r of short) out.push(`・${r.title}（期限 ${outputDueLabel(r.dueOn)}・持ち主 ${ownerLabel(r.owner)}）`);
   }
   return out;
+}
+
+/**
+ * 条件が未設定（unset）の行のための週のまとめの行。確定・済みでなく、期限が今日から14日以内（過ぎた物も）の行を
+ * 「期限が近い物（条件 未設定）」の見出しで出す（未設定の行は ready にならないので、期限だけで知らせる）。無ければ []。
+ * 渡す行は呼ぶ側で unset の行に絞っておく。
+ */
+export function unsetDueLines(rows: SummaryRow[], todayJst: string): string[] {
+  const near = dueWithin(rows, ['waiting', 'ready'], todayJst, SHORT_WITHIN_DAYS);
+  if (near.length === 0) return [];
+  return [
+    `期限が近い物（条件 未設定） ${near.length}件`,
+    ...near.map((r) => `・${r.title}（期限 ${outputDueLabel(r.dueOn)}・持ち主 ${ownerLabel(r.owner)}）`),
+  ];
 }

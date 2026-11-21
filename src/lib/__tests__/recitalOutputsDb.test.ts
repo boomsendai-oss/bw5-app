@@ -47,8 +47,9 @@ describe('refreshOutputs', () => {
     expect(await statusOf(done)).toBe('done');
     // 2回目は動かさない（ready は waiting に戻さない）
     expect(await outDb.refreshOutputs(ev, NOW)).toEqual({ ready: 0, waiting: 3 });
-    // ほかの発表会の行にはさわらない
+    // ほかの発表会の行にはさわらない（入れてから t-out を回しても waiting のまま）
     const other = await addOutput('t-out-other', 'a', 'always');
+    await outDb.refreshOutputs(ev, NOW);
     expect(await statusOf(other)).toBe('waiting');
   });
 
@@ -101,23 +102,32 @@ describe('confirmOutput・listOutputRows・outputsLinesOf', () => {
     await expect(outDb.confirmOutput(999999, 'KEIKO')).rejects.toThrow('recital_output:not_found');
   });
 
-  it('週のまとめの行は、未設定の行を入れずに今週確定を押す物と材料が足りない物を出す', async () => {
+  it('週のまとめの行：今週確定を押す物・材料が足りない物・期限が近い物（条件 未設定）', async () => {
     const ev = 't-out-lines';
+    const t = NOW.toISOString();
     await core.execute(
       `INSERT INTO recital_outputs (event_key, output_key, doc_no, title, mode, due_on, ready_rule, status, created_at) VALUES
        (?, 'a', 7, '年齢別リスト', 'auto', '2027-01-08', 'always', 'ready', ?),
        (?, 'b', 43, 'Tシャツ集計', 'auto', '2027-01-10', 'tshirt_all_set', 'waiting', ?),
-       (?, 'c', 1, '出演ガイド', 'semi', '2027-01-06', 'unset', 'waiting', ?)`,
-      [ev, NOW.toISOString(), ev, NOW.toISOString(), ev, NOW.toISOString()],
+       (?, 'c', 1, '出演ガイド', 'semi', '2027-01-06', 'unset', 'waiting', ?),
+       (?, 'd', 4, '入金確認', 'auto', '2026-12-15', 'unset', 'waiting', ?),
+       (?, 'e', 11, '遠い未設定', 'auto', '2027-01-19', 'unset', 'waiting', ?),
+       (?, 'f', 2, '確定ずみの未設定', 'auto', '2027-01-05', 'unset', 'confirmed', ?),
+       (?, 'g', 9, '期限なしの未設定', 'semi', NULL, 'unset', 'waiting', ?)`,
+      [ev, t, ev, t, ev, t, ev, t, ev, t, ev, t, ev, t],
     );
     const rows = await outDb.listOutputRows(ev);
-    expect(rows.map((x) => x.title)).toEqual(['出演ガイド', '年齢別リスト', 'Tシャツ集計']); // 期限の近い順
-    expect(rows[0]).toMatchObject({ readyRule: 'unset', status: 'waiting', dueOn: '2027-01-06', docNo: 1, owner: null, versionNo: 0 });
+    expect(rows.map((x) => x.title).slice(0, 3)).toEqual(['入金確認', '確定ずみの未設定', '出演ガイド']); // 期限の近い順
+    expect(rows[2]).toMatchObject({ readyRule: 'unset', status: 'waiting', dueOn: '2027-01-06', docNo: 1, owner: null, versionNo: 0 });
+    // 未設定の行は「期限が近い物（条件 未設定）」に出す（確定・済み・期限なし・15日より先は入れない。過ぎた物は入れる）
     expect(await outDb.outputsLinesOf(ev, '2027-01-04')).toEqual([
       '今週、確定を押す物 1件',
       '・年齢別リスト（期限 1月8日（金））',
       '期限が近いのに材料が足りない物 1件',
       '・Tシャツ集計（期限 1月10日（日）・持ち主 未定）',
+      '期限が近い物（条件 未設定） 2件',
+      '・入金確認（期限 12月15日（火）・持ち主 未定）',
+      '・出演ガイド（期限 1月6日（水）・持ち主 未定）',
     ]);
   });
 });
@@ -150,8 +160,19 @@ describe('種の台帳SQL', () => {
     // 種の中身の数（実装記録に書く数）：条件を決めた行と unset の行
     const rules = await core.getAll("SELECT ready_rule, COUNT(*) AS n FROM recital_outputs WHERE event_key = 'bw6-test' GROUP BY ready_rule", []);
     const byRule = Object.fromEntries(rules.map((r) => [String(r.ready_rule), Number(r.n)]));
-    expect(byRule.unset).toBe(43);
+    expect(byRule.unset).toBe(41);
     expect(byRule.always).toBe(6);
+    expect(byRule.order_confirmed).toBe(2);
+    const rule18 = await core.getAll("SELECT doc_no, ready_rule FROM recital_outputs WHERE event_key = 'bw6' AND doc_no IN (18, 19) ORDER BY doc_no", []);
+    expect(rule18.map((r) => String(r.ready_rule))).toEqual(['order_confirmed', 'order_confirmed']);
+    // 段階1で出し済みの 1・2・3・6・53 は確定済み（版1）で入れる。ほかは材料待ち
+    for (const e of ['bw6', 'bw6-test']) {
+      const st = await core.getAll('SELECT doc_no, status, version_no FROM recital_outputs WHERE event_key = ? ORDER BY doc_no IS NULL, doc_no, output_key', [e]);
+      const confirmed = st.filter((r) => r.status === 'confirmed');
+      expect(confirmed.map((r) => Number(r.doc_no))).toEqual([1, 2, 3, 6, 53]);
+      expect(confirmed.every((r) => Number(r.version_no) === 1)).toBe(true);
+      expect(st.filter((r) => r.status !== 'confirmed').every((r) => r.status === 'waiting' && Number(r.version_no) === 0)).toBe(true);
+    }
     // 区分の数は設計書 6-1 の表（自21・半25・人6・やめる1。足した4つは別）
     const modes = await core.getAll("SELECT mode, COUNT(*) AS n FROM recital_outputs WHERE event_key = 'bw6-test' AND doc_no IS NOT NULL GROUP BY mode", []);
     expect(Object.fromEntries(modes.map((r) => [String(r.mode), Number(r.n)]))).toEqual({ auto: 21, semi: 25, manual: 6, none: 1 });

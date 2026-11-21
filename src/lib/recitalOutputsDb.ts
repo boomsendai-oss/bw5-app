@@ -8,7 +8,7 @@ import { getAll, getOne, execute } from '@/lib/db';
 import { nowUtcIso } from '@/lib/dateJst';
 import { deadlineMs } from '@/lib/recital';
 import { getRecitalSettings, readMoneyByHousehold } from '@/lib/recitalDb';
-import { RULE_UNSET, isReady, outputsSummaryLines, type ReadyFacts } from '@/lib/recitalOutputs';
+import { RULE_UNSET, isReady, outputsSummaryLines, unsetDueLines, type ReadyFacts } from '@/lib/recitalOutputs';
 
 const blank = (v: unknown) => v == null || String(v).trim() === '';
 
@@ -120,10 +120,14 @@ export async function listOutputRows(eventKey: string): Promise<OutputRow[]> {
 }
 
 /**
- * 週のまとめの行（outputsSummaryLines）。未設定（unset）の行は入れない：材料が足りないのではなく条件が決まっていないため
- * （入れると期限を過ぎた未設定の行が毎週「材料が足りない物」に並ぶ）。未設定の行は画面の「未設定」で見る。
+ * 週のまとめの行。条件を決めた行は outputsSummaryLines（今週確定を押す物・材料が足りない物）、
+ * 条件が未設定（unset）の行は unsetDueLines（期限が近い物（条件 未設定））。未設定の行も期限が近ければ知らせる。
  */
 export async function outputsLinesOf(eventKey: string, todayJst: string): Promise<string[]> {
-  const rows = (await listOutputRows(eventKey)).filter((r) => r.readyRule !== RULE_UNSET);
-  return outputsSummaryLines(rows.map((r) => ({ title: r.title, owner: r.owner, status: r.status, dueOn: r.dueOn })), todayJst);
+  const rows = await listOutputRows(eventKey);
+  const view = (r: OutputRow) => ({ title: r.title, owner: r.owner, status: r.status, dueOn: r.dueOn });
+  return [
+    ...outputsSummaryLines(rows.filter((r) => r.readyRule !== RULE_UNSET).map(view), todayJst),
+    ...unsetDueLines(rows.filter((r) => r.readyRule === RULE_UNSET).map(view), todayJst),
+  ];
 }

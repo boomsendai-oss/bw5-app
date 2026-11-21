@@ -1,6 +1,6 @@
 // BW6 発表会（段階2 Task 25）の作る物と期限の一覧（資料34）の純関数の試験。
 import { describe, it, expect } from 'vitest';
-import { READY_RULES, isReady, outputsSummaryLines, type ReadyFacts } from '../recitalOutputs';
+import { READY_RULES, isReady, outputsSummaryLines, unsetDueLines, type ReadyFacts } from '../recitalOutputs';
 
 const NO: ReadyFacts = {
   worksListed: false, entryClosed: false, allMatched: false, allPaid: false,
@@ -64,5 +64,25 @@ describe('outputsSummaryLines', () => {
     expect(outputsSummaryLines(rows.filter((r) => r.status === 'confirmed'), today)).toEqual([]);
     // 片方だけの週は、その見出しだけ
     expect(outputsSummaryLines([rows[0]], today)).toEqual(['今週、確定を押す物 1件', '・年齢別リスト（期限 1月8日（金））']);
+  });
+});
+
+describe('unsetDueLines', () => {
+  it('条件が未設定で確定していない行のうち、期限が14日以内（過ぎた物も）を出す', () => {
+    const today = '2027-01-04';
+    const rows = [
+      { title: 'イントラ予定', owner: null, status: 'waiting', dueOn: '2027-01-31' }, // 27日あと → 入れない
+      { title: 'Tシャツ回答', owner: 'KEIKO', status: 'waiting', dueOn: '2027-01-18' }, // 14日あと → 入れる
+      { title: '入金確認', owner: null, status: 'waiting', dueOn: '2026-12-15' }, // 過ぎた → 入れる
+      { title: '出演ガイド', owner: null, status: 'confirmed', dueOn: '2026-12-15' }, // 確定ずみ → 入れない
+      { title: '済み', owner: null, status: 'done', dueOn: '2027-01-05' },
+      { title: '期限なし', owner: null, status: 'waiting', dueOn: null },
+    ];
+    expect(unsetDueLines(rows, today)).toEqual([
+      '期限が近い物（条件 未設定） 2件',
+      '・入金確認（期限 12月15日（火）・持ち主 未定）',
+      '・Tシャツ回答（期限 1月18日（月）・持ち主 KEIKO）',
+    ]);
+    expect(unsetDueLines(rows.slice(3), today)).toEqual([]);
   });
 });
