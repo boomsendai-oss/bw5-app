@@ -1,6 +1,6 @@
 // BW6 発表会（段階1）のマイページの「作品を足す・やめる」の純関数の試験（Task 15）。DB にさわらない。
 import { describe, it, expect } from 'vitest';
-import { workEditOptions, editConfirmText } from '../recitalWorkEdit';
+import { workEditOptions, editConfirmText, withdrawAllConfirmText } from '../recitalWorkEdit';
 
 const works = [1, 2, 3, 4, 5, 6].map((id) => ({ id, title: `W0${id}の作品`, status: 'open', selectable: true }))
   .concat([{ id: 7, title: 'W07の作品', status: 'draft', selectable: false }, { id: 9, title: 'W09の作品', status: 'dropped', selectable: false }]);
@@ -59,5 +59,13 @@ describe('editConfirmText（04 4-2 マイページでの変え方の文）', () 
       totalBefore: 32500, totalAfter: 32500, remainingBefore: 0, remainingAfter: 0 });
     expect(t.lines).toEqual(['『W01の作品』をやめます。', '『W03の作品』を足します。', 'お支払いずみの分は、お返しできません。よろしいですか？']);
     expect(t.confirmLabel).toBe('決定する');
+  });
+});
+
+// 段階2 Task 9：全部やめるの押す前の文。金額は dryRun の合計のあと（手の調整の行が残る世帯は 0円にならない）
+describe('withdrawAllConfirmText', () => {
+  it('合計のあとが 0 なら「0円」、0 でなければその額', () => {
+    expect(withdrawAllConfirmText(0)).toBe('全員の出演を取りやめます。Tシャツも取り消します。金額は0円になります。1月31日（日）までは、マイページから、もう一度足せます。');
+    expect(withdrawAllConfirmText(1500)).toBe('全員の出演を取りやめます。Tシャツも取り消します。金額は1,500円になります。1月31日（日）までは、マイページから、もう一度足せます。');
   });
 });

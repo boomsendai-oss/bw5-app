@@ -311,12 +311,8 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             remaining={d.money.remaining}
           />
         )}
-        {/* 全部やめる（段階2 Task 9・K11）：払う前の世帯だけボタン。払ったあとは公式LINEで受ける1行（欄の最後に1回だけ。作品の行には出さない） */}
-        {canEditWorks && (hasIn || hasMaybe) && (
-          d.money.paid <= 0
-            ? <WithdrawAll token={h.edit_token} />
-            : <p className="text-sm leading-relaxed">出演を全部やめるときは、公式LINEでお知らせください。</p>
-        )}
+        {/* 全部やめる（段階2 Task 9・K11）：払う前の世帯だけ。払ったあとは、その人の最後の「出る」の行に公式LINEの文（WorkEditor の lineOnly・K222） */}
+        {canEditWorks && (hasIn || hasMaybe) && d.money.paid <= 0 && <WithdrawAll token={h.edit_token} />}
         {!canEditWorks && people.map((p) => {
           const casts = d.casts
             .filter((c) => Number(c.person_id) === Number(p.id) && workById.has(Number(c.work_id)))

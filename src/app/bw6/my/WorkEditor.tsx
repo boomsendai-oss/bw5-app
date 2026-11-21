@@ -21,6 +21,7 @@ export type WorkEditorPerson = {
 
 const CAST_LABEL: Record<string, string> = { in: '出る', maybe: '迷っている', out: 'やめた作品', passed: '見送り' };
 const DRAFT_LABEL = '準備中（決まったら、マイページから足せます）';
+const LINE_ONLY_TEXT = '出演を全部やめるときは、公式LINEでお知らせください。';
 
 const smallBtnCls = 'shrink-0 rounded-lg border-2 border-navy-700 bg-white px-3 py-1 text-sm font-bold text-navy-700 disabled:opacity-40';
 const bigBtnCls = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
@@ -169,6 +170,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                         </div>
                       )
                     )}
+                    {r.lineOnly && <p className="text-xs leading-relaxed">{LINE_ONLY_TEXT}</p>}
                   </li>
                 );
               })}

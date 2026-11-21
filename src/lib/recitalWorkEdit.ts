@@ -78,3 +78,11 @@ export function editConfirmText(x: {
   const confirmLabel = paidAlready && x.items.length === 1 && x.items[0].kind === 'out' ? 'この作品をやめる' : '決定する';
   return { lines, confirmLabel };
 }
+
+/**
+ * 段階2 Task 9 の「出演を全部やめる」の押す前の文（仮。設計書 1544行の人ごとの文を、全員の形にした。家庭に見える文なので TARO が見る）。
+ * 金額は「金額を見る」（dryRun）の合計のあと。手で入れた調整の行が残る世帯は 0円にならないので、その額を出す。
+ */
+export function withdrawAllConfirmText(totalAfter: number): string {
+  return `全員の出演を取りやめます。Tシャツも取り消します。金額は${yenJa(totalAfter)}になります。1月31日（日）までは、マイページから、もう一度足せます。`;
+}
