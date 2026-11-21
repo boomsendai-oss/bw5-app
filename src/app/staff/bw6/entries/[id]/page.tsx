@@ -25,6 +25,7 @@ import {
   PAY_METHOD_EMPTY, PAY_METHOD_LABEL, REFUND_STATUS_LABEL, labelOf, mailStatusLabel,
 } from '../../labels';
 import CancelPaymentButton from './CancelPaymentButton';
+import MailBouncedButton from './MailBouncedButton';
 import CopyButtons, { SchoolNoticeCopy } from './CopyButtons';
 import HouseholdEditor from './HouseholdEditor';
 import type { CastValue, EditorContact, EditorPerson } from './editorModel';
@@ -376,6 +377,7 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
         )}
 
         <Section title="送ったメール">
+          {h.status === 'active' && <MailBouncedButton householdId={h.id} bounced={Number(h.mail_bounced) === 1} />}
           {d.mails.length === 0 ? (
             <Empty>まだありません</Empty>
           ) : (

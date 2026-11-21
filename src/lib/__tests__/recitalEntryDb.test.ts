@@ -581,6 +581,12 @@ describe('決まり', () => {
     expect(ch.map((c) => c.action).sort()).toEqual(['email_edit', 'token_regenerated']);
     expect(JSON.stringify(ch)).not.toContain('new-addr@example.com');
   });
+  it('メールを直すと戻ってきたメールの印が外れる（段階2 Task 23）', async () => {
+    const id = await apply(['W01']);
+    await core.execute('UPDATE recital_households SET mail_bounced = 1 WHERE id = ?', [id]);
+    await entry.changeHouseholdEmail(id, 'fixed-addr@example.com', 'TARO');
+    expect(Number((await core.getOne('SELECT mail_bounced b FROM recital_households WHERE id=?', [id])).b)).toBe(0);
+  });
   it('ほかの世帯と同じメールには直せない・形ちがいも直せない', async () => {
     const a = await apply(['W01']); const b = await apply(['W01']);
     const bMail = (await core.getOne('SELECT email FROM recital_households WHERE id=?', [b])).email;

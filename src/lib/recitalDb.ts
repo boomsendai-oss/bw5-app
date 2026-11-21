@@ -963,8 +963,20 @@ export async function listAttention(eventKey: string, now?: Date): Promise<Atten
   for (const h of active) {
     const hid = Number(h.id);
     if (failed.has(hid)) out.push({ no: 8, label: `届かなかったメール：${h.ref_code}`, href: entryHref(hid), householdId: hid });
+    // 段階2 Task 23：受信箱で「戻ってきた」のを見たスタッフが世帯の画面で付けた印（アドレスを直すと外れる）
+    if (Number(h.mail_bounced) === 1) out.push({ no: 8, label: `戻ってきたメール：${h.ref_code}`, href: entryHref(hid), householdId: hid });
   }
   return out;
+}
+
+/**
+ * 「メールが戻ってきた」の印を付ける・外す（段階2 Task 23）。列の印だけで、変えた記録は残さない。
+ * 名前は RECITAL_STAFF_NAMES の中だけ。まとめた世帯・無い世帯は recital_attention:not_active。
+ */
+export async function setMailBounced(householdId: number, bounced: boolean, staffName: string): Promise<void> {
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_attention:staff_name');
+  const r = await execute("UPDATE recital_households SET mail_bounced = ? WHERE id = ? AND status = 'active'", [bounced ? 1 : 0, householdId]);
+  if (r.rowsAffected === 0) throw new Error('recital_attention:not_active');
 }
 
 /** 1番・3番の「問題なし」。記録には番号だけを入れる（名前・カナを入れない） */

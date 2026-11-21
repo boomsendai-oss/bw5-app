@@ -9,6 +9,7 @@ import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, householdViewLabel, pickStaffEventKey } from '@/lib/recital';
 import { listMailTrouble, listManualMoneyRows, listMoneyRows, readMoneyBand, type ManualMoneyKind } from '@/lib/recitalMoneyView';
 import { listRemindLog } from '@/lib/recitalRemindDb';
+import { countRecitalMailsToday } from '@/lib/recitalMail';
 import MailTroublePanel from './MailTroublePanel';
 
 export const dynamic = 'force-dynamic';
@@ -59,12 +60,13 @@ export default async function StaffBw6MoneyPage({ searchParams }: { searchParams
   const now = new Date();
   const since = allManual ? null : new Date(now.getTime() - MANUAL_DAYS * 86_400_000).toISOString();
 
-  const [band, rows, manual, trouble, remindLog] = await Promise.all([
+  const [band, rows, manual, trouble, remindLog, mailsToday] = await Promise.all([
     readMoneyBand(ev, now),
     listMoneyRows(ev),
     listManualMoneyRows(ev, since),
     listMailTrouble(ev, now),
     listRemindLog(ev),
+    countRecitalMailsToday(),
   ]);
   const withEv = (href: string) => `${href}${href.includes('?') ? '&' : '?'}ev=${encodeURIComponent(ev)}`;
   const paidTotal = band.paidCard + band.paidBank + band.paidManual;
@@ -73,6 +75,9 @@ export default async function StaffBw6MoneyPage({ searchParams }: { searchParams
     <div>
       <StaffPageHeader title="お金" description="BW6 発表会" backHref={withEv('/staff/bw6')} backLabel="BW6 発表会" />
       <div className="mx-auto max-w-5xl space-y-5 p-4">
+        <p className="text-sm text-sand-800">
+          今日の送信 {mailsToday.count}通{mailsToday.warn && <span className="ml-1 font-bold text-red-700">（上限に近いです）</span>}
+        </p>
         {!isLive && (
           <p className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-700">
             試しの発表会（{ev}）を見ています。ここの数は本番の数字に入りません。

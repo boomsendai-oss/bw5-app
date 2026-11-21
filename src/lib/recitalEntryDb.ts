@@ -1062,7 +1062,7 @@ export async function changeHouseholdEmail(householdId: number, email: string, s
       [eventKey, e, householdId],
     );
     if (dup.length > 0) throw new Error('recital_entry:same_email');
-    await tx.execute({ sql: 'UPDATE recital_households SET email = ?, edit_token = ? WHERE id = ?', args: [e, token, householdId] });
+    await tx.execute({ sql: 'UPDATE recital_households SET email = ?, edit_token = ?, mail_bounced = 0 WHERE id = ?', args: [e, token, householdId] });
     await logChangeTx(tx, { eventKey, householdId, action: 'email_edit', actor: staffName, after: { field: 'email' } });
     await logChangeTx(tx, { eventKey, householdId, action: 'token_regenerated', actor: staffName });
   });

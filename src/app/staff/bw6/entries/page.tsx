@@ -12,6 +12,7 @@ import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, householdViewLabel, pickStaffEventKey, type HouseholdView } from '@/lib/recital';
 import { listCastRows, listEntryRows, listPersonRows, listWorks, type CastListRow, type EntryListRow, type PersonListRow } from '@/lib/recitalDb';
 import { householdViewShortLabel } from '@/lib/recitalCsv';
+import { countRecitalMailsToday } from '@/lib/recitalMail';
 import { CAST_STATUS_LABEL, CATEGORY_LABEL, FEE_CLASS_LABEL, MATCH_STATUS_LABEL, labelOf } from '../labels';
 
 export const dynamic = 'force-dynamic';
@@ -272,7 +273,7 @@ export default async function StaffBw6EntriesPage({ searchParams }: { searchPara
   const workParam = Number(first(sp.work));
   const isLive = ev === RECITAL_EVENT.live;
 
-  const rows = await listEntryRows(ev);
+  const [rows, mailsToday] = await Promise.all([listEntryRows(ev), countRecitalMailsToday()]);
   const counts = new Map<HouseholdView, { households: number; people: number }>(VIEWS.map((v) => [v.key, { households: 0, people: 0 }]));
   for (const r of rows) {
     const c = counts.get(r.view)!;
@@ -309,6 +310,9 @@ export default async function StaffBw6EntriesPage({ searchParams }: { searchPara
         }
       />
       <div className="mx-auto max-w-5xl space-y-5 p-4">
+        <p className="text-sm text-sand-800">
+          今日の送信 {mailsToday.count}通{mailsToday.warn && <span className="ml-1 font-bold text-red-700">（上限に近いです）</span>}
+        </p>
         {!isLive && (
           <p className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-700">
             試しの発表会（{ev}）を見ています。

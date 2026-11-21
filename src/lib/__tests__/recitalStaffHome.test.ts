@@ -188,6 +188,18 @@ describe('listAttention', () => {
     await core.execute(`INSERT INTO recital_mail_log (event_key, household_id, mail_kind, status, sent_at, created_at) VALUES (?, ?, 'received', 'sent', ?, ?)`, [ev, h.householdId, now, now]);
     expect((await db.listAttention(ev)).filter((i) => i.no === 8)).toHaveLength(0);
   });
+  it('8番（段階2 Task 23）：mail_bounced=1 の active の世帯は「戻ってきたメール」・0 やまとめた世帯は出ない', async () => {
+    const ev = 't-home-a8b'; await seedEvent(ev); const w = await seedWork(ev, 'W01');
+    const on = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    const off = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    const merged = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    await core.execute('UPDATE recital_households SET mail_bounced = 1 WHERE id = ?', [on.householdId]);
+    await core.execute("UPDATE recital_households SET mail_bounced = 1, status = 'merged' WHERE id = ?", [merged.householdId]);
+    const ref = String((await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [on.householdId]))?.ref_code);
+    const eight = (await db.listAttention(ev)).filter((i) => i.no === 8);
+    expect(eight).toEqual([{ no: 8, label: `戻ってきたメール：${ref}`, href: `/staff/bw6/entries/${on.householdId}`, householdId: on.householdId }]);
+    expect(eight.some((i) => i.householdId === off.householdId)).toBe(false);
+  });
   it('7番（段階2 Task 5）：8:29 は出ない・8:30 を過ぎて今日の見回りの行が無い／running → 失敗・ng:recheck → 失敗・ok:stale → 取り込み・ok は出ない。試しの発表会でも出る。8番の前', async () => {
     const ev = 't-home-a7'; await seedEvent(ev, { isTest: true });
     const at = (hhmm: string) => new Date(`2026-12-22T${hhmm}:00+09:00`);

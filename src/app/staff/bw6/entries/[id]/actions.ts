@@ -11,7 +11,7 @@ import { revalidatePath } from 'next/cache';
 import { isIsoDate, todayJst } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES, jstToMs, receivedAtToIso, recitalMyUrl, type FeeClass } from '@/lib/recital';
 import { cancelBankPayment } from '@/lib/recitalBankDb';
-import { loadHouseholdDetail, searchHouseholds, type HouseholdHit } from '@/lib/recitalDb';
+import { loadHouseholdDetail, searchHouseholds, setMailBounced, type HouseholdHit } from '@/lib/recitalDb';
 import { applyHouseholdEdits, changeHouseholdEmail, type HouseholdEdit } from '@/lib/recitalEntryDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 import { sendPaidMail, sendRecitalMail } from '@/lib/recitalMail';
@@ -635,6 +635,21 @@ export async function resolveWaitingRefundAction(
   } catch (e) {
     if (errMsg(e).includes('recital_money:')) return { ok: false, error: 'この返す分は、もう済んでいるか取り消してあります。画面を開き直してください' };
     return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
+}
+
+/** 「メールが戻ってきた」の印を付ける・外す（段階2 Task 23。列の印だけ・記録は残さない） */
+export async function setMailBouncedAction(householdId: number, bounced: boolean, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId)) return { ok: false, error: '世帯が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  try {
+    await setMailBounced(householdId, bounced === true, staffName);
+  } catch (err) {
+    if (errMsg(err).includes('not_active')) return { ok: false, error: NOT_ACTIVE };
+    throw err;
   }
   done(householdId);
   return { ok: true };

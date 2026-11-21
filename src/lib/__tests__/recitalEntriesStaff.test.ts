@@ -342,6 +342,40 @@ describe('世帯の画面のお金のボタンの Server Action（段階2 Task 7
   });
 });
 
+describe('戻ってきたメールの印（段階2 Task 23）', () => {
+  it('setMailBounced で印が付く・外れる。名前が無ければ拒む・記録の行は増えない', async () => {
+    const ev = 't-ent-bounce1'; await seedEvent(ev); const w = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    const bounced = async () => Number((await core.getOne('SELECT mail_bounced b FROM recital_households WHERE id = ?', [h.householdId]))?.b);
+    const logs = async () => Number((await core.getOne('SELECT COUNT(*) n FROM recital_changes WHERE household_id = ?', [h.householdId]))?.n);
+    const before = await logs();
+    await db.setMailBounced(h.householdId, true, 'TARO');
+    expect(await bounced()).toBe(1);
+    await db.setMailBounced(h.householdId, false, 'TARO');
+    expect(await bounced()).toBe(0);
+    await expect(db.setMailBounced(h.householdId, true, '誰か')).rejects.toThrow('recital_attention:staff_name');
+    expect(await bounced()).toBe(0);
+    expect(await logs()).toBe(before);
+  });
+  it('まとめた世帯・無い世帯には付けられない', async () => {
+    const ev = 't-ent-bounce2'; await seedEvent(ev); const w = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    await core.execute("UPDATE recital_households SET status = 'merged' WHERE id = ?", [h.householdId]);
+    await expect(db.setMailBounced(h.householdId, true, 'TARO')).rejects.toThrow('recital_attention:not_active');
+    await expect(db.setMailBounced(99999999, true, 'TARO')).rejects.toThrow('recital_attention:not_active');
+  });
+  it('Server Action：ログインしていなければ throw、ログイン済みなら印が付く', async () => {
+    const ev = 't-ent-bounce3'; await seedEvent(ev); const w = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }] });
+    const a = await import('../../app/staff/bw6/entries/[id]/actions');
+    auth.ok = false;
+    try { await expect(a.setMailBouncedAction(h.householdId, true, 'TARO')).rejects.toThrow('Unauthorized'); } finally { auth.ok = true; }
+    expect(await a.setMailBouncedAction(h.householdId, true, 'TARO')).toEqual({ ok: true });
+    expect(Number((await core.getOne('SELECT mail_bounced b FROM recital_households WHERE id = ?', [h.householdId]))?.b)).toBe(1);
+    expect(await a.setMailBouncedAction(h.householdId, true, '')).toEqual({ ok: false, error: '名前を選んでください' });
+  });
+});
+
 describe('代わりに申し込むの Server Action（段階2 Task 20）', () => {
   const input = (w: number, over: Record<string, unknown> = {}) => ({
     submitKey: 'a'.repeat(31) + String(Math.floor(Math.random() * 10)),
