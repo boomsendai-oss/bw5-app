@@ -311,7 +311,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             remaining={d.money.remaining}
           />
         )}
-        {/* 全部やめる（段階2 Task 9・K11）：払う前の世帯だけボタン。払ったあとは公式LINEで受ける1行 */}
+        {/* 全部やめる（段階2 Task 9・K11）：払う前の世帯だけボタン。払ったあとは公式LINEで受ける1行（欄の最後に1回だけ。作品の行には出さない） */}
         {canEditWorks && (hasIn || hasMaybe) && (
           d.money.paid <= 0
             ? <WithdrawAll token={h.edit_token} />

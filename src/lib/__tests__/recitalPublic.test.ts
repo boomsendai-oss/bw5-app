@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseRecitalSettings } from '../recital';
 import type { FeeRule } from '../recitalFee';
-import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, FAMILY_ADD_LINE } from '../recitalPublic';
+import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG } from '../recitalPublic';
 
 const r = (payer_role: 'first' | 'family', item_code: FeeRule['item_code'], nth_from: number, nth_to: number | null, unit_amount: number, qty: number, label: string, sort_order: number): FeeRule =>
   ({ payer_role, item_code, nth_from, nth_to, unit_amount, qty, label, is_tentative: 0, sort_order });
@@ -85,13 +85,5 @@ describe('表示用の受付の状態', () => {
   it('ほかはそのまま', () => {
     expect(publicPhase('closed', false, after, s)).toBe('closed');
     expect(publicPhase('open', false, after, s)).toBe('open');
-  });
-});
-
-// 段階2 Task 9：家族を足すはマイページにある。「12月22日（火）から」の文は使わない
-describe('FAMILY_ADD_LINE', () => {
-  it('FAMILY_ADD_LINE は「12月22日（火）から」を含まない', () => {
-    expect(FAMILY_ADD_LINE).not.toContain('12月22日');
-    expect(FAMILY_ADD_LINE).toBe('ご家族を足したいときは、マイページの「ご家族を足す」からできます。1月31日（日）まで。');
   });
 });

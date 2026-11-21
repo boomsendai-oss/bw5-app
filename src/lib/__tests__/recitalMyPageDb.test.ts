@@ -267,6 +267,7 @@ describe('全部やめる（withdrawAllByFamily）', () => {
     const all = await core.getAll("SELECT actor, after_json FROM recital_changes WHERE household_id = ? AND action = 'all_out_family'", [a.hid]);
     expect(all).toHaveLength(1);
     expect(all[0].actor).toBe('family');
+    expect(JSON.parse(String(all[0].after_json))).toEqual({ casts: 3 });
     // 2回目は出演が無いので nothing（控えも増えない）
     expect(await fam.withdrawAllByFamily(a.token, { now: NOW })).toEqual({ ok: false, code: 'nothing' });
     expect(await changeMails(a.hid)).toHaveLength(1);
@@ -302,6 +303,39 @@ describe('全部やめる（withdrawAllByFamily）', () => {
     await core.execute("UPDATE recital_households SET status = 'merged', merged_into = ? WHERE id = ?", [a.hid, m.hid]);
     expect(await fam.withdrawAllByFamily(m.token, { now: NOW })).toEqual({ ok: false, code: 'invalid' });
     expect((await castsOf(m.hid)).map((c) => c.status)).toEqual(['in', 'maybe', 'in']);
+  });
+
+  it('払った額は書き込みの中で読み直す：unpaidOnly は、迷っているだけの人でも払ったあとなら何も変えない（last_work）', async () => {
+    const a = await newHousehold();
+    // 迷っているだけの世帯にする（8 の last_work の守りには当たらない形）。そこへ入金を1行
+    await core.execute(
+      "UPDATE recital_casts SET status = 'maybe' WHERE person_id IN (SELECT id FROM recital_people WHERE household_id = ?)", [a.hid]);
+    await core.execute(
+      "INSERT INTO recital_payments (event_key, household_id, method, amount, paid_on, source, created_at) VALUES (?, ?, 'cash', 1000, '2026-12-20', 'manual', ?)",
+      [EV, a.hid, new Date().toISOString()],
+    );
+    const casts = await core.getAll(
+      'SELECT c.person_id, c.work_id FROM recital_casts c JOIN recital_people p ON p.id = c.person_id WHERE p.household_id = ? ORDER BY c.id', [a.hid]);
+    const edits = casts.map((c) => ({ type: 'cast_set' as const, personId: Number(c.person_id), workId: Number(c.work_id), status: 'out' as const }));
+    const r = await entry.applyHouseholdEdits(a.hid, edits, {
+      actor: 'family', by: 'family', now: NOW, unpaidOnly: true, alsoLog: { action: 'all_out_family', after: { casts: edits.length } },
+    });
+    expect(r).toMatchObject({ ok: false, code: 'last_work', message: '出演を全部やめるときは、公式LINEでお知らせください。' });
+    expect((await castsOf(a.hid)).map((c) => c.status)).toEqual(['maybe', 'maybe', 'maybe']);
+    // 追加の記録も同じ書き込みなので、残らない
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action IN ('cast_out', 'all_out_family')", [a.hid])).toHaveLength(0);
+    expect(await changeMails(a.hid)).toHaveLength(0);
+    // unpaidOnly が無ければ（今までの呼び出し）、迷っているだけの人は払ったあとでもやめられる
+    expect(await entry.applyHouseholdEdits(a.hid, edits, { actor: 'family', by: 'family', now: NOW, dryRun: true })).toMatchObject({ ok: true });
+  });
+
+  it('追加の記録（alsoLog）は同じ書き込み：変更が失敗すれば all_out_family も残らない', async () => {
+    const a = await newHousehold();
+    const r = await entry.applyHouseholdEdits(a.hid, [{ type: 'cast_set', personId: 999999999, workId: wId.W01, status: 'out' }], {
+      actor: 'family', by: 'family', now: NOW, unpaidOnly: true, alsoLog: { action: 'all_out_family', after: { casts: 1 } },
+    });
+    expect(r).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'all_out_family'", [a.hid])).toHaveLength(0);
   });
 
   it('dryRun は書かずに合計だけ返す', async () => {

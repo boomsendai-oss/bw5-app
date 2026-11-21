@@ -487,7 +487,13 @@ export type HouseholdEdit =
   | { type: 'person'; personId: number; fields: Partial<{ last_name: string; first_name: string; last_kana: string; first_kana: string; birthday: string; display_name: string; tshirt_size: string | null; insta_handle: string | null; name_ok: number; photo_ok: number; sns_ok: number; staff_note: string }> }
   | { type: 'contact'; fields: Partial<{ contact_last_name: string; contact_first_name: string; contact_last_kana: string; contact_first_kana: string; phone: string; staff_note: string; pay_due_override: string | null }> }
   | { type: 'person_add'; person: NewPersonInput };
-export type EditCtx = { actor: string; by: 'family' | 'staff'; reason?: string | null; receivedAt?: string | null; now?: Date; dryRun?: boolean };
+export type EditCtx = {
+  actor: string; by: 'family' | 'staff'; reason?: string | null; receivedAt?: string | null; now?: Date; dryRun?: boolean;
+  /** 書き込みの中で読み直した払った額が 0 より多ければ、何も変えずに last_work（「公式LINEでお知らせください」）で返す（段階2 Task 9 の全部やめる） */
+  unpaidOnly?: boolean;
+  /** 同じ書き込みの中で、変更のあとに書く追加の記録1行（段階2 Task 9 の all_out_family）。actor・reason などは ctx と同じ */
+  alsoLog?: { action: string; after?: unknown };
+};
 type EditFailCode = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'invalid';
 export type EditResult =
   | { ok: true; totalBefore: number; totalAfter: number }
@@ -640,6 +646,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
       // 家庭が直せない時（締切のあと）のスタッフの直しは、決まりの外の扱い（03 3-4 changes.is_exception）
       const isException = ctx.by === 'staff' && !familyOpen;
       const paid = (await readMoneyViewTx(tx, householdId)).m.paid;
+      if (ctx.unpaidOnly && paid > 0) throw new EditFail('last_work');
 
       const people = new Map((await rowsOf(tx, "SELECT * FROM recital_people WHERE household_id = ? AND status = 'active'", [householdId])).map((r) => [Number(r.id), r]));
       const works = new Map((await rowsOf(tx, 'SELECT id, entry_mode, status FROM recital_works WHERE event_key = ?', [eventKey])).map((r) => [Number(r.id), r]));
@@ -778,6 +785,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
         }
       }
 
+      if (ctx.alsoLog) await log({ action: ctx.alsoLog.action, after: ctx.alsoLog.after });
       const r = await recomputeChargesTx(tx, householdId, ctx.actor);
       if (ctx.dryRun) {
         throw new DryRunDone({

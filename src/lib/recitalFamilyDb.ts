@@ -2,10 +2,10 @@
 // client の部品からは型だけ（import type）を読む。
 // 金額は「送る」（recitalEntryDb.ts の submitEntry）と同じ材料・同じ関数で出す（計算を2か所に書かない）。
 // URL の送り直しは、申込があるかを返り値の数でしか返さない（宛先も世帯の番号も返さない。画面には出さない）。
-import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
+import { execute, getAll, getOne } from '@/lib/db';
 import { nowUtcIso } from '@/lib/dateJst';
 import { canFamilyEdit, normalizeEmail, normalizePhone } from '@/lib/recital';
-import { getRecitalSettings, logChangeTx, readMoneyViewTx } from '@/lib/recitalDb';
+import { getRecitalSettings, readMoneyViewTx } from '@/lib/recitalDb';
 import { ENTRY_MESSAGES, applyHouseholdEdits, buildEntryFeePeople, personKey, samePersonIdx, type HouseholdEdit, type NewPersonInput } from '@/lib/recitalEntryDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { expectedCharges, type ChargeLine } from '@/lib/recitalFee';
@@ -295,7 +295,8 @@ export type WithdrawAllResult = { ok: true; totalBefore: number; totalAfter: num
  * 出すのは払った額が 0 の世帯だけ（払ったあとは paid。公式LINEで受ける＝K11）。確かめの順：
  *   鍵の世帯（見つからない・まとめた世帯は invalid）→ 変えてよい時か（closed）→ 払った額（paid）→ やめる出演が無い（nothing）。
  * 出演の記録 cast_out・合計の記録・変更の控えのメール1通・afterMoneyChanged は applyHouseholdEdits の中。
- * 決定のときは、そのあとに記録 all_out_family を1行（やめた出演の数だけ。名前は入れない）。dryRun は書かずに前後の合計だけ。
+ * 記録 all_out_family（やめた出演の数だけ。名前は入れない）も同じ書き込みの中（alsoLog）。dryRun は書かずに前後の合計だけ。
+ * 払った額は、書き込みの中でもう一度読み直して確かめる（unpaidOnly。押した瞬間に入金が入っても通らない）。
  */
 export async function withdrawAllByFamily(token: string, opts: { dryRun?: boolean; now?: Date }): Promise<WithdrawAllResult> {
   const now = opts?.now ?? new Date();
@@ -316,15 +317,10 @@ export async function withdrawAllByFamily(token: string, opts: { dryRun?: boolea
     .map((c) => ({ type: 'cast_set' as const, personId: Number(c.person_id), workId: Number(c.work_id), status: 'out' as const }));
   if (edits.length === 0) return { ok: false, code: 'nothing' };
 
-  const r = await applyHouseholdEdits(householdId, edits, { actor: 'family', by: 'family', now, dryRun });
+  const r = await applyHouseholdEdits(householdId, edits, {
+    actor: 'family', by: 'family', now, dryRun, unpaidOnly: true, alsoLog: { action: 'all_out_family', after: { casts: edits.length } },
+  });
+  // last_work＝書き込みの中で払った額が 0 より多かった（unpaidOnly）か、払ったあとの最後の「出る」
   if (!r.ok) return { ok: false, code: r.code === 'closed' ? 'closed' : r.code === 'last_work' ? 'paid' : 'invalid' };
-  if (!dryRun) {
-    try {
-      await withWriteTx((tx) => logChangeTx(tx, { eventKey, householdId, action: 'all_out_family', actor: 'family', after: { casts: edits.length } }));
-    } catch (e) {
-      // 出演はもうやめてある（記録の1行だけが書けなかった）。ログに個人の情報は出さない
-      console.error(`[recital] 全部やめるの記録を書けませんでした household=${householdId}`, e instanceof Error ? e.message : String(e));
-    }
-  }
   return { ok: true, totalBefore: r.totalBefore, totalAfter: r.totalAfter };
 }
