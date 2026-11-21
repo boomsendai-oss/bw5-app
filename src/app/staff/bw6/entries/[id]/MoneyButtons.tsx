@@ -275,7 +275,8 @@ export function BankToldButton(props: { householdId: number; remaining: number; 
 
 // =====================================================================
 // 段階2 Task 7：出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長。
-// どれも名前を選ぶ・2段階。家庭へのメールは送らない（出演とりやめは、家庭に連絡してから押す）。
+// どれも名前を選ぶ・2段階。変更の控えのメールは送らない（出演とりやめは、家庭に連絡してから押す）。ただし、出演とりやめ・戻すで合計が変わると、
+// 振込を選んでいて残りがある世帯には、afterMoneyChanged から新しい金額の「お振込みのご案内」が出る（段階1の決まり）。
 // =====================================================================
 
 type WithdrawKind = 'family' | 'unpaid' | 'other';
@@ -329,7 +330,7 @@ export function WithdrawPanel(props: { householdId: number; people: { id: number
       const r = await withdrawAction(householdId, picked, input(false));
       if (!r.ok) { setError(r.error); setPreview(null); return; }
       close();
-      setMsg('取りやめました。ご家庭へのメールは送っていません。');
+      setMsg('取りやめました。変更の控えは送っていません。振込を選んでいて残りがあるご家庭には、新しい金額の『お振込みのご案内』が出ます。');
       router.refresh();
     });
   };
@@ -409,6 +410,7 @@ export function UndoWithdrawButton({ householdId, changeId, label }: { household
   const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
   const [pending, startTransition] = useTransition();
   const toConfirm = () => {
     if (!name) { setError('名前を選んでください'); return; }
@@ -420,6 +422,7 @@ export function UndoWithdrawButton({ householdId, changeId, label }: { household
       const r = await undoWithdrawAction(householdId, changeId, name);
       if (!r.ok) { setError(r.error); setConfirming(false); return; }
       setConfirming(false);
+      setMsg('取りやめを戻しました。変更の控えは送っていません。振込を選んでいて残りがあるご家庭には、新しい金額の『お振込みのご案内』が出ます。');
       router.refresh();
     });
   };
@@ -433,6 +436,7 @@ export function UndoWithdrawButton({ householdId, changeId, label }: { household
         <button type="button" onClick={go} disabled={pending} className={BTN_MAIN}>はい、この取りやめを戻す</button>
       )}
       {error && <p className="w-full text-sm font-bold text-red-700">{error}</p>}
+      {msg && <p className="w-full text-sm font-bold text-navy-700">{msg}</p>}
     </div>
   );
 }

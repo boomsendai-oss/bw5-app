@@ -469,7 +469,8 @@ export async function householdPeopleAction(householdId: number): Promise<{ id: 
 // =====================================================================
 // 段階2 Task 7：出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長。
 // 書き込みと決まりは src/lib/recitalHouseholdOps.ts。ここは守り（requireRecitalStaff・名前・まとめた世帯）と失敗の文だけ。
-// どれも家庭へのメールは送らない。afterMoneyChanged は lib が書き込みのあとに呼ぶ（返す分を作るは呼ばない）。
+// どれも変更の控えのメールは送らない。afterMoneyChanged は lib が書き込みのあとに呼ぶ（返す分を作るは呼ばない）。出演とりやめ・戻すで合計が変わると、
+// 振込を選んでいて残りがある世帯には、そこから新しい金額の「お振込みのご案内」が出る（段階1の決まり）。
 // =====================================================================
 
 /** lib の throw（recital_ops:… と recital_money:…）を画面の文にする。知らない物は投げ直す */
@@ -492,7 +493,7 @@ const REASON_KINDS: readonly string[] = ['family', 'unpaid', 'other'];
 
 /**
  * 出演とりやめ（人ごと・世帯ごと）。理由と「家庭に連絡した日」（今日まで）が要る。dryRun なら書かずに、
- * 合計の前→あとと、お支払いずみの分（paidKept＝返さない額）だけ返す（押す前の文に使う）。メールは送らない。
+ * 合計の前→あとと、お支払いずみの分（paidKept＝返さない額）だけ返す（押す前の文に使う）。変更の控えは送らない（振込で残りがあればご案内は出る）。
  */
 export async function withdrawAction(
   householdId: number,
@@ -513,7 +514,7 @@ export async function withdrawAction(
   return { ok: true, totalBefore: r.totalBefore, totalAfter: r.totalAfter, paidKept: r.paidKept };
 }
 
-/** 取りやめを戻す（withdraw の記録1つ）。同じ記録の2回目は拒む。メールは送らない */
+/** 取りやめを戻す（withdraw の記録1つ）。同じ記録の2回目は拒む。変更の控えは送らない（振込で残りがあればご案内は出る） */
 export async function undoWithdrawAction(householdId: number, changeId: number, staffName: string): Promise<{ ok: true } | Fail> {
   await requireRecitalStaff();
   if (!isId(householdId) || !isId(changeId)) return { ok: false, error: '取りやめの記録が見つかりません' };

@@ -861,13 +861,14 @@ export async function listAttention(eventKey: string, now?: Date): Promise<Atten
     }
   }
 
-  // 6番の一部（段階2 Task 7）：スタッフが入れた「待つ」の日（pay_due_override）を過ぎた有効な世帯（設計書 620行）。
+  // 6番の一部（段階2 Task 7）：スタッフが入れた「待つ」の日（pay_due_override）を過ぎた有効な世帯で、残りがある物（設計書 620行・裁定）。
   // recitalHouseholdOps はこのファイルを読むので、関数の中で読む
   {
     const { waitState } = await import('./recitalHouseholdOps');
     const today = todayJst(new Date(nowMs));
     for (const h of active) {
       if (waitState({ pay_due_override: h.pay_due_override }, null, today) !== 'manual_past') continue;
+      if ((money.get(Number(h.id)) ?? ZERO_MONEY).remaining <= 0) continue;
       out.push({ no: 6, label: `待つの日を過ぎた世帯：${h.ref_code}`, href: entryHref(Number(h.id)), householdId: Number(h.id) });
     }
   }

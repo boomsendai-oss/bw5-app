@@ -1,11 +1,18 @@
 // BW6 発表会（段階2 Task 7）の世帯の画面のお金のボタンの試験（実 DB・試験用のファイル DB ./data/test_recital_household_ops.db）。
 // 出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長・waitState。
 // 試験ごとに自分の発表会のキー（t-ops-…）の行だけを見る。名前は「試験」などの仮の字だけ。
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { canFamilyEdit, jstToMs, parseRecitalSettings, RECITAL_SETTING_DEFAULTS, RECITAL_STAFF_NAMES } from '../recital';
 import { shiftDays, todayJst } from '../dateJst';
 import { seedEvent, seedHousehold, seedRules, seedWork } from './recitalStaffSeed';
 import { setupRecitalTestDb } from './recitalTestSeed';
+
+// 振込のご案内の出し直し（afterMoneyChanged → maybeResendBankGuide）は本物の送信を呼ばない（送る口だけ mock。記録の行は本物）
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 呼び出しの引数を mock.calls に残すため受ける
+const sendEmailNoBcc = vi.fn(async (_o: unknown) => {});
+const emailMock = () => ({ isMailConfigured: () => true, sendEmailNoBcc: (o: unknown) => sendEmailNoBcc(o), sendEmail: (o: unknown) => sendEmailNoBcc(o) });
+vi.mock('@/lib/email', () => emailMock());
+vi.mock('@/lib/email.ts', () => emailMock());
 
 let core: typeof import('../db');
 let ops: typeof import('../recitalHouseholdOps');
@@ -80,6 +87,18 @@ describe('出演とりやめ（withdrawPeople）', () => {
     expect((await castsOf(h.personIds[0])).map((c) => c.status)).toEqual(['in']);
   });
 
+  it('振込を選んで残りがある世帯の一部を取りやめると、afterMoneyChanged から新しい金額の「お振込みのご案内」が出し直される（変更の控えは出ない）', async () => {
+    const ev = 't-ops-2b';
+    await seedEvent(ev, { settings: { suspended: '0', entry_open_at: '2026-11-01 00:00', bank_text: 'TEST-BANK-TEXT' } });
+    await seedRules(ev); const w1 = await seedWork(ev, 'W01');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }, { casts: [[w1, 'in']] }] });
+    await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
+    expect(await ops.withdrawPeople(h.householdId, [h.personIds[1]], W)).toMatchObject({ ok: true, totalBefore: 34500, totalAfter: 26500 });
+    const mails = await core.getAll('SELECT mail_kind, dedupe_key FROM recital_mail_log WHERE household_id = ? ORDER BY id', [h.householdId]);
+    expect(mails.map((m) => m.mail_kind)).toEqual(['bank_guide']);
+    expect(String(mails[0].dedupe_key)).toBe(`bank_guide:${h.householdId}:26500:1`);
+  });
+
   it('理由が未払いは総点検の前は unpaid_locked', async () => {
     const ev = 't-ops-3'; const { w1 } = await setup(ev);
     const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }] });
@@ -126,6 +145,20 @@ describe('取りやめを戻す（undoWithdraw）', () => {
     expect(await count("SELECT COUNT(*) AS n FROM recital_changes WHERE household_id = ? AND action = 'withdraw_undo'", [h.householdId])).toBe(1);
     expect(await ops.undoWithdraw(r.changeId, NAME)).toEqual({ ok: false, code: 'already' });
     expect(await count('SELECT COUNT(*) AS n FROM recital_mail_log WHERE household_id = ?', [h.householdId])).toBe(0);
+  });
+
+  it('足し直したあとに戻しても、いま out でない出演にはさわらない', async () => {
+    const ev = 't-ops-4c'; const { w1, w2 } = await setup(ev);
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'maybe']] }] });
+    const r = await ops.withdrawPeople(h.householdId, h.personIds, W);
+    if (!r.ok || r.changeId == null) throw new Error('ok でない');
+    const [c1, c2] = await castsOf(h.personIds[0]);
+    // W02 を、取りやめのあとに「出る」で足し直した
+    await core.execute("UPDATE recital_casts SET status = 'in', withdraw_reason = NULL WHERE id = ?", [c2.id]);
+    expect(await ops.undoWithdraw(r.changeId, NAME)).toEqual({ ok: true });
+    expect((await castsOf(h.personIds[0])).map((c) => [c.id, c.status])).toEqual([[c1.id, 'in'], [c2.id, 'in']]);
+    const log = await core.getOne("SELECT after_json FROM recital_changes WHERE household_id = ? AND action = 'withdraw_undo'", [h.householdId]);
+    expect(JSON.parse(String(log?.after_json))).toEqual({ changeId: r.changeId, castIds: [c1.id] });
   });
 
   it('withdraw でない記録・名前ちがいは invalid', async () => {

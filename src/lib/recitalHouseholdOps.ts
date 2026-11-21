@@ -1,7 +1,8 @@
 // BW6 発表会（段階2 Task 7）の世帯の画面のお金のボタン：出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・
 // この世帯は待つ・延長、と「待つ」の印の読み方（waitState）。
 // 決まりの正本は設計書 4-4（1867・1897〜1904行）・5-7（3196行）、決まり K48・K168・K187・K198・K206・K207・K217・K220。
-// どれも1回の withWriteTx の中で書き、記録（recital_changes）も同じ書き込みに入れる。家庭へのメールは、ここでは送らない。
+// どれも1回の withWriteTx の中で書き、記録（recital_changes）も同じ書き込みに入れる。変更の控えのメールは送らない（出演とりやめ・戻すで合計が
+// 変わると、afterMoneyChanged から、振込を選んでいて残りがある世帯に新しい金額の「お振込みのご案内」が出る。段階1の決まり）。
 // afterMoneyChanged は書き込みのあとに呼ぶ（書き込みの中から呼ばない）。まとめた世帯（status<>'active'）では何もさせない。
 import type { Transaction } from '@libsql/client';
 import { getOne, withWriteTx } from '@/lib/db';
@@ -87,7 +88,7 @@ const REASON_KINDS: readonly string[] = ['family', 'unpaid', 'other'];
 /**
  * 出演とりやめ（人ごと・世帯ごと。設計書 1897行・3196行）。その人たちの in・maybe の出演を全部 out にし、withdraw_reason に理由、
  * 請求を作り直し、記録 withdraw（before＝{castIds, statuses}・after＝{personIds, castIds, reasonKind}・receivedAt＝家庭に連絡した日）。
- * 払った分は返さない（返す分を作らない）。家庭へのメールは送らない（家庭にはもう連絡してある）。
+ * 払った分は返さない（返す分を作らない）。変更の控えは送らない（家庭にはもう連絡してある。振込で残りがあればご案内は出る）。
  * 理由が未払い（unpaid）は、総点検が済み・見てほしい入金が0件の時だけ（K168）。dryRun は同じ計算をして巻き戻す。
  */
 export async function withdrawPeople(householdId: number, personIds: number[], x: WithdrawInput): Promise<WithdrawResult> {
@@ -156,7 +157,7 @@ export async function withdrawPeople(householdId: number, personIds: number[], x
 /**
  * 取りやめを戻す（設計書 1897行・裁定 H13）。withdraw の記録の castIds を、記録の before の状態（in／maybe）に戻し、
  * withdraw_reason を空にして請求を作り直す。記録 withdraw_undo（after に changeId）。同じ記録は2回戻さない（already）。
- * いま out でない出演（あとで足し直した物）にはさわらない。締切のあとでも戻せる（記録に isException）。メールは送らない。
+ * いま out でない出演（あとで足し直した物）にはさわらない。締切のあとでも戻せる（記録に isException）。変更の控えは送らない。
  * まとめた世帯は recital_ops:not_active を投げる。
  */
 export async function undoWithdraw(changeId: number, staffName: string): Promise<{ ok: true } | { ok: false; code: 'invalid' | 'already' }> {

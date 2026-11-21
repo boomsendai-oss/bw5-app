@@ -159,12 +159,14 @@ describe('listAttention', () => {
     expect(of2).toHaveLength(2);
     expect(of2.some((i) => i.label.startsWith('返す分を、足した作品に当てるか、決めてください'))).toBe(true);
   });
-  it('6番の一部（段階2 Task 7）：待つの日を過ぎた世帯だけ「待つの日を過ぎた世帯：整理番号」。今日の日はまだ出ない・まとめた世帯は出ない・5番のあと7番の前', async () => {
+  it('6番の一部（段階2 Task 7）：待つの日を過ぎた世帯だけ「待つの日を過ぎた世帯：整理番号」。今日の日はまだ出ない・まとめた世帯と残り0の世帯は出ない・5番のあと7番の前', async () => {
     const ev = 't-home-a6'; await seedEvent(ev); const w = await seedWork(ev, 'W01');
     const past = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }], charges: [26500] });
     const today = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }], charges: [26500] });
     const merged = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }], charges: [26500] });
     const none = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }], charges: [26500], payments: [32500], refundsTodo: [6000] });
+    const paidOff = await seedHousehold(ev, { people: [{ casts: [[w, 'in']] }], charges: [26500], payments: [26500] }); // 残り0
+    await core.execute(`UPDATE recital_households SET pay_due_override='2027-02-19' WHERE id = ?`, [paidOff.householdId]);
     await core.execute(`UPDATE recital_households SET pay_due_override='2027-02-19' WHERE id IN (?, ?)`, [past.householdId, merged.householdId]);
     await core.execute(`UPDATE recital_households SET pay_due_override='2027-02-20' WHERE id = ?`, [today.householdId]);
     await core.execute(`UPDATE recital_households SET status='merged', merged_into=? WHERE id = ?`, [past.householdId, merged.householdId]);
@@ -173,6 +175,7 @@ describe('listAttention', () => {
     const ref = String((await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [past.householdId]))?.ref_code);
     expect(six).toEqual([{ no: 6, label: `待つの日を過ぎた世帯：${ref}`, href: `/staff/bw6/entries/${past.householdId}`, householdId: past.householdId }]);
     expect(six.some((i) => i.householdId === none.householdId)).toBe(false);
+    expect(six.some((i) => i.householdId === paidOff.householdId)).toBe(false);
     const nos = all.map((i) => i.no);
     expect(nos.lastIndexOf(5)).toBeLessThan(nos.indexOf(6));
   });

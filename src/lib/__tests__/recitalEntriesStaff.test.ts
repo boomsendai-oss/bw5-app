@@ -189,4 +189,21 @@ describe('世帯の画面のお金のボタンの Server Action（段階2 Task 7
     const ok = await a.withdrawAction(h.householdId, h.personIds, { reason: 'x', reasonKind: 'family', toldOn: '2026-11-20', staffName: 'TARO', dryRun: true });
     expect(ok).toMatchObject({ ok: true, totalBefore: 26500, totalAfter: 0, paidKept: 26500 });
   });
+
+  it('ほかの世帯の refundId・changeId を渡すと拒む（書かない）', async () => {
+    const ev = 't-ent-ops3'; await seedEvent(ev, { settings: { suspended: '0', entry_open_at: '2026-11-01 00:00' } }); await seedRules(ev);
+    const w1 = await seedWork(ev, 'W01');
+    const mine = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }] });
+    const other = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }], payments: [32500], refundsTodo: [6000] });
+    const a = await import('../../app/staff/bw6/entries/[id]/actions');
+    const otherRefund = Number((await core.getOne('SELECT id FROM recital_refunds WHERE household_id = ?', [other.householdId]))?.id);
+    const w = await a.withdrawAction(other.householdId, other.personIds, { reason: 'x', reasonKind: 'family', toldOn: '2026-11-20', staffName: 'TARO' });
+    expect(w).toMatchObject({ ok: true });
+    const otherChange = Number((await core.getOne("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'withdraw'", [other.householdId]))?.id);
+    expect(await a.recordRefundDoneAction(mine.householdId, otherRefund, { paidOn: '2026-11-20', method: 'bank' }, 'TARO')).toMatchObject({ ok: false });
+    expect(await a.undoWithdrawAction(mine.householdId, otherChange, 'TARO')).toMatchObject({ ok: false });
+    expect(String((await core.getOne('SELECT status FROM recital_refunds WHERE id = ?', [otherRefund]))?.status)).toBe('todo');
+    expect(await core.getOne("SELECT COUNT(*) AS n FROM recital_casts c JOIN recital_people p ON p.id = c.person_id WHERE p.household_id = ? AND c.status <> 'out'", [other.householdId])).toMatchObject({ n: 0 });
+    expect(await core.getOne("SELECT COUNT(*) AS n FROM recital_changes WHERE household_id IN (?, ?) AND action IN ('refund_done', 'withdraw_undo')", [mine.householdId, other.householdId])).toMatchObject({ n: 0 });
+  });
 });

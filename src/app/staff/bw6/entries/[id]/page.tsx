@@ -5,8 +5,8 @@
 // 28 が「この入金を取り消す」（CancelPaymentButton）を PaymentRows の行の横に足した。家庭の部品 src/app/bw6/my/PaySection.tsx とは別の物）。
 // 段階2 Task 6 が「入金が取り消された（カードの異議）」の印を金額の欄に足した（disputeOpen のあいだ。列は持たない K220）。
 // 20 が「特別な料金」（FeeClassPanel）・「世帯をまとめる」（MergePanel）を操作の欄に、「照合を決める」（MatchPanel）を人の横に足した。
-// 段階2 Task 7 が、出演とりやめ・取りやめを戻す・返す分を作る（6番）・この世帯は待つ・延長を操作の欄に、返金を記録を返す分の行の横に、
-// 「待つ」の印（waitState）を金額の欄に足した。まとめた世帯では出さない。
+// 段階2 Task 7 が、出演とりやめ・取りやめを戻す・この世帯は待つ・延長を操作の欄に、返金を記録を返す分の行の横に、
+// 返す分を作る（6番）を返す分の欄の一覧のあとに、「待つ」の印（waitState）を金額の欄に足した。まとめた世帯では出さない。
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
@@ -315,7 +315,7 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
           {wait === 'manual' && (
             <p className="mt-2 rounded-lg border border-sand-300 bg-sand-50 px-3 py-2 text-sm font-bold">この世帯は待つ（{s(h.pay_due_override)} まで）</p>
           )}
-          {wait === 'manual_past' && (
+          {wait === 'manual_past' && d.money.remaining > 0 && (
             <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">待つの日（{s(h.pay_due_override)}）を過ぎました</p>
           )}
           {(wait === 'refund' || wait === 'dispute') && <p className="mt-2 text-sm text-sand-700">{WAIT_LABEL[wait]}</p>}
@@ -344,6 +344,11 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                 </li>
               ))}
             </ul>
+          )}
+          {h.status === 'active' && d.money.overpaid > 0 && (
+            <div className="mt-3">
+              <ExceptionRefundButton householdId={h.id} overpaid={d.money.overpaid} />
+            </div>
           )}
         </Section>
 
@@ -381,7 +386,11 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                     {c.is_exception === 1 && <span className="rounded bg-sand-100 px-2 text-xs text-sand-800">決まりの外</span>}
                   </div>
                   {c.reason && <p className="mt-1 break-words">理由：{c.reason}</p>}
-                  {c.received_at && <p className="text-xs text-sand-700">家庭から聞いた日時 {jstAt(c.received_at)}</p>}
+                  {c.received_at && (c.action === 'withdraw' ? (
+                    <p className="text-xs text-sand-700">家庭に連絡した日 {jstAt(c.received_at).split(' ')[0]}</p>
+                  ) : (
+                    <p className="text-xs text-sand-700">家庭から聞いた日時 {jstAt(c.received_at)}</p>
+                  ))}
                 </li>
               ))}
             </ul>
@@ -411,7 +420,6 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
                 ))}
               </div>
             )}
-            {h.status === 'active' && d.money.overpaid > 0 && <ExceptionRefundButton householdId={h.id} overpaid={d.money.overpaid} />}
             {h.status === 'active' && <WaitButton householdId={h.id} current={h.pay_due_override} today={today} />}
             {h.status === 'active' && <ExtendButton householdId={h.id} current={h.extend_until} />}
             {h.status === 'active' && activePeople.length > 0 && (
