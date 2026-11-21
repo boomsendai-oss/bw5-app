@@ -758,6 +758,27 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
     expect(await entry.submitEntryByStaff(maybe(), X, NOW)).toMatchObject({ ok: true, total: 26500 });
   });
 
+  it('「迷っている」を断る日は見送りと同じ（change_close_at の次の日から）：entry_close_at が後でも断る／entry_close_at が先でも見送りの日の前なら通る（最後の見直し I-5）', async () => {
+    // entry_close_at（2/10）が change_close_at（1/31）より後：2/2 は受付の間でも、次の朝に見送りになるので断る（申込・代わりに直すの2つの道とも）
+    const late = 't-entry-staff-late';
+    const { workIds: L } = await seedRecitalTestEvent(late, { settings: { entry_close_at: '2027-02-10 23:59' } });
+    const lsub = (works: { workId: number; status: 'in' | 'maybe' }[]) => ssub({ eventKey: late, people: [skid({ works })] });
+    expect(await entry.submitEntryByStaff(lsub([{ workId: L.W01, status: 'in' }, { workId: L.W02, status: 'maybe' }]), X, AFTER))
+      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '締切のあとは『出る』だけ選べます' } });
+    const r = await entry.submitEntryByStaff(lsub([{ workId: L.W01, status: 'in' }]), X, AFTER);
+    if (!r.ok) throw new Error('作れていない');
+    const pid = Number((await core.getOne('SELECT id FROM recital_people WHERE household_id=?', [r.householdId])).id);
+    const staff = { actor: 'TARO', by: 'staff' as const, reason: 'LINE', now: AFTER, dryRun: true };
+    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'cast_set', personId: pid, workId: L.W02, status: 'maybe' }], staff))
+      .toMatchObject({ ok: false, code: 'after_close_maybe' });
+    // entry_close_at（1/20）が change_close_at（1/31）より先：1/25 は見送りの日の前なので「迷っている」も通る
+    const early = 't-entry-staff-early';
+    const { workIds: E } = await seedRecitalTestEvent(early, { settings: { entry_close_at: '2027-01-20 23:59' } });
+    const JAN25 = new Date('2027-01-25T10:00:00+09:00');
+    const esub = ssub({ eventKey: early, people: [skid({ works: [{ workId: E.W01, status: 'in' }, { workId: E.W02, status: 'maybe' }] })] });
+    expect(await entry.submitEntryByStaff(esub, X, JAN25)).toMatchObject({ ok: true });
+  });
+
   it('締切のあと：代わりに直すで「迷っている」にする・スタッフが足す家族の「迷っている」は after_close_maybe／延長の締めの前は通る（直しの3回目）', async () => {
     const r = await entry.submitEntryByStaff(ssub(), X, NOW);
     if (!r.ok) throw new Error('作れていない');

@@ -13,6 +13,7 @@ import { listReviewRows } from '@/lib/recitalBankDb';
 import { getRecitalSettings, logChangeTx, readMoneyViewTx } from '@/lib/recitalDb';
 import { recomputeChargesTx } from '@/lib/recitalEntryDb';
 import { afterMoneyChanged, cancelRefund, createRefundTx, insertPaymentTx } from '@/lib/recitalMoneyDb';
+import { passedDue } from '@/lib/recitalRemind';
 
 type OpsCode = 'bad_input' | 'not_active' | 'not_todo' | 'waiting' | 'not_waiting';
 
@@ -159,15 +160,19 @@ export async function withdrawPeople(householdId: number, personIds: number[], x
  * 取りやめを戻す（設計書 1897行・裁定 H13）。withdraw の記録の castIds を、記録の before の状態（in／maybe）に戻し、
  * withdraw_reason を空にして請求を作り直す。記録 withdraw_undo（after に changeId）。同じ記録は2回戻さない（already）。
  * いま out でない出演（あとで足し直した物）にはさわらない。締切のあとでも戻せる（記録に isException）。変更の控えは送らない。
+ * 見送りの日（passedDue。change_close_at の次の日から・延長の世帯は延長の日の次の日から）を過ぎていれば、迷っていた（maybe）出演は戻さない
+ * （戻しても次の朝の見送りで黙って passed になるため。最後の見直し I-5）。その数を maybeSkipped で返し、記録の after にも出演の id を残す。
  * まとめた世帯は recital_ops:not_active を投げる。
  */
-export async function undoWithdraw(changeId: number, staffName: string): Promise<{ ok: true } | { ok: false; code: 'invalid' | 'already' }> {
+export async function undoWithdraw(
+  changeId: number, staffName: string, now: Date = new Date(),
+): Promise<{ ok: true; maybeSkipped?: number } | { ok: false; code: 'invalid' | 'already' }> {
   if (!isId(changeId) || !isStaff(staffName)) return { ok: false, code: 'invalid' };
   const c0 = await getOne("SELECT event_key, household_id FROM recital_changes WHERE id = ? AND action = 'withdraw'", [changeId]);
   if (!c0 || c0.household_id == null) return { ok: false, code: 'invalid' };
   const householdId = Number(c0.household_id);
   const settings = await getRecitalSettings(String(c0.event_key));
-  const out = await withWriteTx(async (tx): Promise<{ ok: true; totalChanged: boolean } | { ok: false; code: 'invalid' | 'already' }> => {
+  const out = await withWriteTx(async (tx): Promise<{ ok: true; totalChanged: boolean; maybeSkipped: number } | { ok: false; code: 'invalid' | 'already' }> => {
     const h = await activeHouseholdTx(tx, householdId);
     const [c] = await rowsOf(tx, "SELECT before_json FROM recital_changes WHERE id = ? AND action = 'withdraw'", [changeId]);
     if (!c) return { ok: false, code: 'invalid' };
@@ -185,9 +190,12 @@ export async function undoWithdraw(changeId: number, staffName: string): Promise
     }
     if (!Array.isArray(before?.castIds) || !Array.isArray(before?.statuses) || before.castIds.length !== before.statuses.length) return { ok: false, code: 'invalid' };
     const restored: number[] = [];
+    const maybeSkipped: number[] = [];
+    const noMaybe = passedDue(h.extendUntil, settings, now);
     for (const [i, castId] of before.castIds.entries()) {
       const st = before.statuses[i];
       if (!isId(castId) || (st !== 'in' && st !== 'maybe')) continue;
+      if (st === 'maybe' && noMaybe) { maybeSkipped.push(castId); continue; }
       const r = await tx.execute({
         sql: "UPDATE recital_casts SET status = ?, withdrawn_at = NULL, withdraw_reason = NULL WHERE id = ? AND status = 'out'",
         args: [st, castId],
@@ -199,13 +207,13 @@ export async function undoWithdraw(changeId: number, staffName: string): Promise
       eventKey: h.eventKey, householdId, action: 'withdraw_undo', actor: staffName,
       isException: isAfterDeadline(settings, h.extendUntil),
       before: { castIds: before.castIds },
-      after: { changeId, castIds: restored },
+      after: maybeSkipped.length > 0 ? { changeId, castIds: restored, maybeSkipped } : { changeId, castIds: restored },
     });
-    return { ok: true, totalChanged: r.totalAfter !== r.totalBefore };
+    return { ok: true, totalChanged: r.totalAfter !== r.totalBefore, maybeSkipped: maybeSkipped.length };
   });
   if (!out.ok) return out;
   if (out.totalChanged) await after(householdId, 'total', { forceWait: true });
-  return { ok: true };
+  return out.maybeSkipped > 0 ? { ok: true, maybeSkipped: out.maybeSkipped } : { ok: true };
 }
 
 // ---------- 返金を記録・返す分を作る ----------

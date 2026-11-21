@@ -510,7 +510,7 @@ export async function withdrawAction(
 }
 
 /** 取りやめを戻す（withdraw の記録1つ）。同じ記録の2回目は拒む。変更の控えは送らない（振込で残りがあればご案内は出る） */
-export async function undoWithdrawAction(householdId: number, changeId: number, staffName: string): Promise<{ ok: true } | Fail> {
+export async function undoWithdrawAction(householdId: number, changeId: number, staffName: string): Promise<{ ok: true; maybeSkipped: number } | Fail> {
   await requireRecitalStaff();
   if (!isId(householdId) || !isId(changeId)) return { ok: false, error: '取りやめの記録が見つかりません' };
   if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
@@ -526,7 +526,7 @@ export async function undoWithdrawAction(householdId: number, changeId: number, 
   }
   if (!r.ok) return { ok: false, error: r.code === 'already' ? 'この取りやめは、もう戻してあります' : '取りやめの記録が見つかりません' };
   done(householdId);
-  return { ok: true };
+  return { ok: true, maybeSkipped: r.maybeSkipped ?? 0 };
 }
 
 const REFUND_METHODS: readonly string[] = ['card', 'bank', 'cash'];

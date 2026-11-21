@@ -173,6 +173,20 @@ describe('取りやめを戻す（undoWithdraw）', () => {
     expect(JSON.parse(String(log?.after_json))).toEqual({ changeId: r.changeId, castIds: [c1.id] });
   });
 
+  it('見送りの日（change_close_at の次の日）を過ぎてから戻すと、迷っていた出演は戻さず maybeSkipped で知らせる（「出る」は戻す。最後の見直し I-5）', async () => {
+    const ev = 't-ops-4m';
+    await seedEvent(ev, { settings: { suspended: '0', entry_open_at: '2026-01-01 00:00', entry_close_at: '2026-02-01 23:59', change_close_at: '2026-02-01 23:59' } });
+    await seedRules(ev); const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'maybe']] }] });
+    const r = await ops.withdrawPeople(h.householdId, h.personIds, W);
+    if (!r.ok || r.changeId == null) throw new Error('ok でない');
+    expect(await ops.undoWithdraw(r.changeId, NAME)).toEqual({ ok: true, maybeSkipped: 1 });
+    const cs = await castsOf(h.personIds[0]);
+    expect(cs.map((c) => c.status)).toEqual(['in', 'out']);
+    const log = await core.getOne("SELECT after_json FROM recital_changes WHERE household_id = ? AND action = 'withdraw_undo'", [h.householdId]);
+    expect(JSON.parse(String(log?.after_json))).toEqual({ changeId: r.changeId, castIds: [cs[0].id], maybeSkipped: [cs[1].id] });
+  });
+
   it('withdraw でない記録・名前ちがいは invalid', async () => {
     const ev = 't-ops-4b'; const { w1 } = await setup(ev);
     const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }] });

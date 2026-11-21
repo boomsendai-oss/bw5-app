@@ -479,7 +479,9 @@ export function UndoWithdrawButton({ householdId, changeId, label }: { household
       const r = await undoWithdrawAction(householdId, changeId, name);
       if (!r.ok) { setError(r.error); setConfirming(false); return; }
       setConfirming(false);
-      setMsg('取りやめを戻しました。変更の控えは送っていません。振込を選んでいて残りがあるご家庭には、新しい金額の『お振込みのご案内』が出ます。');
+      // 見送りの日を過ぎてから戻した時、迷っていた作品は戻さない（次の朝の見送りで黙って消えるため。最後の見直し I-5）
+      const skipped = r.maybeSkipped > 0 ? `迷っていた作品（${r.maybeSkipped}件）は、締切を過ぎたので戻しません。出る場合は「出る」で足してください。` : '';
+      setMsg(`取りやめを戻しました。${skipped}変更の控えは送っていません。振込を選んでいて残りがあるご家庭には、新しい金額の『お振込みのご案内』が出ます。`);
       router.refresh();
     });
   };

@@ -19,7 +19,6 @@ import {
   parseRecitalSettings,
   RECITAL_STAFF_NAMES,
   type CastStatus,
-  type EntryPhase,
   type FeeClass,
   type HouseholdView,
   type RecitalSettings,
@@ -28,6 +27,7 @@ import { getRecitalEvent, getRecitalSettings, listFeeRules, listWorks, loadMembe
 import { diffCharges, expectedCharges, type ChargeLine, type FeePerson, type FeeRule } from '@/lib/recitalFee';
 import { matchFeePreset, matchMember, normalizeBirthday } from '@/lib/recitalMatch';
 import { pickRef } from '@/lib/recitalRef';
+import { passedDue } from '@/lib/recitalRemind';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { sendRecitalMail } from '@/lib/recitalMail';
 import { afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
@@ -105,7 +105,7 @@ function checkKana(errors: Record<string, string>, key: string, v: string): void
  */
 function validate(
   s: Omit<EntrySubmission, 'consentAccepted' | 'contact'> & { contact: Omit<EntrySubmission['contact'], 'email'> & { email: string | null } }, settings: RecitalSettings, works: Map<number, WorkRow>, today: string,
-  mode: EntryMode, phase: EntryPhase,
+  mode: EntryMode, noMaybe: boolean,
 ): Record<string, string> {
   const e: Record<string, string> = {};
   const c = s.contact;
@@ -132,8 +132,9 @@ function validate(
   if (people.length < 1 || people.length > MAX_PEOPLE) e.people = `出る人は1〜${MAX_PEOPLE}人で入力してください`;
   people.slice(0, MAX_PEOPLE).forEach((p, i) => {
     validatePerson(e, `people.${i}.`, p, settings, works, today, mode.by);
-    // 締切のあとにスタッフが入れる「まだ迷っている」は、次の朝の見送り（applyPassedAuto）で黙って passed になるので受けない（段階2 Task 20 直しの2回目の裁定）
-    if (mode.by === 'staff' && phase === 'closed' && !e[`people.${i}.works`] && Array.isArray(p.works) && p.works.some((w) => w.status === 'maybe')) {
+    // 締切のあとにスタッフが入れる「まだ迷っている」は、次の朝の見送り（applyPassedAuto）で黙って passed になるので受けない（段階2 Task 20 直しの2回目の裁定）。
+    // 断る日は見送りと同じ判定（passedDue。change_close_at の次の日から。最後の見直し I-5）
+    if (mode.by === 'staff' && noMaybe && !e[`people.${i}.works`] && Array.isArray(p.works) && p.works.some((w) => w.status === 'maybe')) {
       e[`people.${i}.works`] = STAFF_AFTER_CLOSE_MAYBE;
     }
   });
@@ -420,7 +421,7 @@ async function createEntry(
   // 2. 中身
   const today = todayJst(now);
   const works = new Map((await listWorks(s.eventKey)).map((w) => [Number(w.id), w]));
-  const errors = validate(s, settings, works, today, mode, phase);
+  const errors = validate(s, settings, works, today, mode, passedDue(null, settings, now));
   if (Object.keys(errors).length > 0) return fail('invalid', errors);
 
   // 3. 同じ電話・同じ人
@@ -757,8 +758,8 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
       // 家庭が直せない時（締切のあと）のスタッフの直しは、決まりの外の扱い（03 3-4 changes.is_exception）
       const isException = ctx.by === 'staff' && !familyOpen;
       // 締切のあと（延長の世帯は延長の締めのあと）にスタッフが「迷っている」にする出演は、次の朝の見送りで黙って passed になるので受けない
-      // （段階2 Task 20 直しの3回目の裁定。代わりに申し込むと同じ文。家庭の道は変えない）
-      const staffNoMaybe = ctx.by === 'staff' && entryPhase(settings, now.getTime(), h.extend_until == null ? null : String(h.extend_until)) === 'closed';
+      // （段階2 Task 20 直しの3回目の裁定。代わりに申し込むと同じ文。家庭の道は変えない）。断る日は見送りと同じ判定（passedDue。最後の見直し I-5）
+      const staffNoMaybe = ctx.by === 'staff' && passedDue(h.extend_until == null ? null : String(h.extend_until), settings, now);
       const paid = (await readMoneyViewTx(tx, householdId)).m.paid;
       if (ctx.unpaidOnly && paid > 0) throw new EditFail('last_work');
 
