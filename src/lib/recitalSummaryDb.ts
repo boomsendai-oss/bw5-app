@@ -2,6 +2,7 @@
 // 数は最初の画面と同じ関数から取る（出る人・お支払い＝countRecitalPeople、見てほしいこと＝listAttention、返金の待ち＝readMoneyBand、
 // 手で入れた入金＝listManualMoneyRows）。条件を2か所に持たない。名前・メール・電話は返さない（数と整理番号だけ）。
 // 文は recitalSummary.ts の buildWeeklySummary。
+// Task 25：outputsLines＝作る物と期限の一覧の「今週、確定を押す物」「期限が近いのに材料が足りない物と持ち主」（未設定の行は入れない）。
 // Task 24：askLines＝今日から7日以内に期限が来る段階2の頼みごとの「イントラに貼る文」（文5。人の名前は出さない）。
 import { getAll } from '@/lib/db';
 import { isIsoDate, nowUtcIso, shiftDays, todayJst } from '@/lib/dateJst';
@@ -9,6 +10,7 @@ import { countRecitalPeople, getRecitalEvent, getRecitalSettings, listAttention,
 import { askDueOn, instructorAskLines } from '@/lib/recitalInstructor';
 import { listAsks } from '@/lib/recitalInstructorDb';
 import { listManualMoneyRows, readMoneyBand } from '@/lib/recitalMoneyView';
+import { outputsLinesOf } from '@/lib/recitalOutputsDb';
 import type { SummaryFacts } from '@/lib/recitalSummary';
 
 /** 「イントラに貼る文」に入れる頼みごとの段階（4〜13 は入れる所が段階3。イントラ宛の自動メールと同じ） */
@@ -97,7 +99,7 @@ export async function getSummaryFacts(eventKey: string, now: Date): Promise<Summ
     failedMails,
     unopenedHouseholds,
     rosterFixWarn,
-    outputsLines: [], // Task 25 で入る
+    outputsLines: await outputsLinesOf(eventKey, today),
     askLines: instructorAskLines(
       (await listAsks(eventKey))
         .filter((a) => a.stage === ASK_LINES_STAGE)

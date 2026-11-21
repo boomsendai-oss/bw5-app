@@ -9,6 +9,7 @@
 // （staff_mail_to の全部に1通ずつ。空なら TARO への知らせ。同じ日の2回目は duplicate）。
 // 試しの発表会（is_test=1）には送らない（SQL とコードの両方で外す）。1つの発表会が落ちても、ほかは続ける。
 // 返す物とログに、名前・金額を入れない（返すのは送った数だけ）。
+// 段階2 Task 25：まとめの前に、作る物と期限の一覧の自動の確かめ（refreshOutputs）を回す（試しでない発表会・まとめを出す月曜だけ）。
 // 段階2 Task 24：同じ月曜の朝に、イントラ宛の「今週の人数」（queueInstructorMails(…, 'instructor_weekly')）を積む。こちらは試しの発表会でも積む
 // （送る時に test_mail_to へすりかわる）。送るのは待ちを出す回（見回りのア・15分おき）。積むのが落ちても週のまとめは止めない。
 import { NextRequest, NextResponse } from 'next/server';
@@ -19,6 +20,7 @@ import { nowJstOf } from '@/lib/recitalAsk';
 import { getRecitalSettings } from '@/lib/recitalDb';
 import { queueInstructorMails } from '@/lib/recitalInstructorDb';
 import { sendStaffMail } from '@/lib/recitalMail';
+import { refreshOutputs } from '@/lib/recitalOutputsDb';
 import { buildWeeklySummary, isSummaryMorning, type SummaryUrls } from '@/lib/recitalSummary';
 import { getSummaryFacts } from '@/lib/recitalSummaryDb';
 
@@ -47,6 +49,12 @@ async function handle(req: NextRequest) {
     try {
       const s = await getRecitalSettings(eventKey);
       if (!isSummaryMorning(nowJst, s)) continue;
+      // 先に作る物と期限の一覧の自動の確かめ（そろった行を「出せます」に）。落ちてもまとめは送る
+      try {
+        await refreshOutputs(eventKey, now);
+      } catch (e) {
+        console.error(`[recital-weekly] 作る物の一覧を確かめられませんでした event=${eventKey}`, e instanceof Error && e.message.startsWith('recital_') ? e.message : 'error');
+      }
       const facts = await getSummaryFacts(eventKey, now);
       const { subject, text } = buildWeeklySummary(facts, URLS);
       const res = await sendStaffMail({ eventKey, kind: 'weekly_summary', dedupeKey: `weekly_summary:${eventKey}:${facts.dateJst}`, subject, text }, now);

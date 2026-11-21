@@ -169,6 +169,7 @@ export default async function StaffBw6Page({ searchParams }: { searchParams: Pro
             { href: '/staff/bw6/instructors', label: 'イントラ' },
             { href: '/staff/bw6/counts', label: '人数' },
             { href: '/staff/bw6/mocchin', label: 'MOCCHIN' },
+            { href: '/staff/bw6/outputs', label: '作る物と期限' },
           ].map((b) => (
             <Link
               key={b.href}

@@ -11,12 +11,14 @@ vi.mock('@/lib/recitalDb', () => ({ getRecitalSettings: vi.fn() }));
 vi.mock('@/lib/recitalSummaryDb', () => ({ getSummaryFacts: vi.fn() }));
 vi.mock('@/lib/recitalMail', () => ({ sendStaffMail: vi.fn(async () => ({ status: 'sent' })) }));
 vi.mock('@/lib/recitalInstructorDb', () => ({ queueInstructorMails: vi.fn(async () => ({ queued: 0 })) }));
+vi.mock('@/lib/recitalOutputsDb', () => ({ refreshOutputs: vi.fn(async () => ({ ready: 0, waiting: 0 })) }));
 
 import { getAll } from '@/lib/db';
 import { getRecitalSettings } from '@/lib/recitalDb';
 import { getSummaryFacts } from '@/lib/recitalSummaryDb';
 import { sendStaffMail } from '@/lib/recitalMail';
 import { queueInstructorMails } from '@/lib/recitalInstructorDb';
+import { refreshOutputs } from '@/lib/recitalOutputsDb';
 import { GET, POST } from '../route';
 
 const send = vi.mocked(sendStaffMail);
@@ -127,5 +129,28 @@ describe('/api/cron/recital-weekly', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(err.mock.calls.flat().join(' ')).not.toMatch(/@/);
     err.mockRestore();
+  });
+
+  it('月曜は作る物の一覧の自動の確かめを先に回す（試しでない発表会だけ）・投げてもまとめは送る・火曜は回さない', async () => {
+    vi.setSystemTime(new Date('2026-12-20T23:20:00Z')); // JST 12/21（月）8:20
+    events([{ event_key: 'bw6', is_test: 0 }, { event_key: 'bw6-test', is_test: 1 }]);
+    const order: string[] = [];
+    vi.mocked(refreshOutputs).mockImplementationOnce(async () => { order.push('refresh'); return { ready: 1, waiting: 0 }; });
+    vi.mocked(getSummaryFacts).mockImplementationOnce(async () => { order.push('facts'); return facts; });
+    await POST(req(auth));
+    expect(order).toEqual(['refresh', 'facts']);
+    expect(vi.mocked(refreshOutputs).mock.calls.map((c) => c[0])).toEqual(['bw6']);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(refreshOutputs).mockRejectedValueOnce(new Error('db: hana@example.com'));
+    send.mockClear();
+    const res = await POST(req(auth));
+    expect(res.status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls.flat().join(' ')).not.toMatch(/@/);
+    err.mockRestore();
+    vi.mocked(refreshOutputs).mockClear();
+    vi.setSystemTime(new Date('2026-12-21T23:20:00Z')); // 火曜
+    await POST(req(auth));
+    expect(refreshOutputs).not.toHaveBeenCalled();
   });
 });
