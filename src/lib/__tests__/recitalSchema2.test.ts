@@ -72,11 +72,15 @@ describe('一意と初めの値', () => {
     await ans(4, 5, null); await expect(ans(4, 5, null)).rejects.toThrow(/UNIQUE/i);
   });
   it('答えの status の初めは todo、outputs の status は waiting・version_no は 0、asks の既定', async () => {
-    const a = await core.getOne(`SELECT status, answer_json FROM recital_ask_answers WHERE event_key='t-s2' LIMIT 1`);
+    const ev = 't-s2-def';
+    await core.execute(`INSERT INTO recital_asks (event_key, ask_no, ask_key, target, title, created_at) VALUES (?, 1, 'd1', 'work', '題', ?)`, [ev, NOW]);
+    await core.execute(`INSERT INTO recital_outputs (event_key, output_key, title, mode, created_at) VALUES (?, 'd1', '題', 'auto', ?)`, [ev, NOW]);
+    await core.execute(`INSERT INTO recital_ask_answers (event_key, ask_id, work_id, created_at) VALUES (?, 1, 1, ?)`, [ev, NOW]);
+    const a = await core.getOne(`SELECT status, answer_json FROM recital_ask_answers WHERE event_key=?`, [ev]);
     expect(a?.status).toBe('todo'); expect(a?.answer_json).toBeNull();
-    const o = await core.getOne(`SELECT status, version_no, ready_rule FROM recital_outputs WHERE event_key='t-s2' LIMIT 1`);
+    const o = await core.getOne(`SELECT status, version_no, ready_rule FROM recital_outputs WHERE event_key=?`, [ev]);
     expect(o?.status).toBe('waiting'); expect(Number(o?.version_no)).toBe(0); expect(o?.ready_rule).toBe('always');
-    const k = await core.getOne(`SELECT tentative_ok, required, stage, sort_order FROM recital_asks WHERE event_key='t-s2' LIMIT 1`);
+    const k = await core.getOne(`SELECT tentative_ok, required, stage, sort_order FROM recital_asks WHERE event_key=?`, [ev]);
     expect([k?.tentative_ok, k?.required, k?.stage, k?.sort_order].map(Number)).toEqual([0, 1, 2, 0]);
   });
 });

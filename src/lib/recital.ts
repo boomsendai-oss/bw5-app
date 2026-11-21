@@ -374,7 +374,7 @@ export function checkSettingValue(key: string, value: string): string | null {
   }
   if (key === 'staff_mail_to') {
     if (value.trim() === '') return null;
-    const xs = value.normalize('NFKC').split(',').map((t) => t.trim());
+    const xs = value.normalize('NFKC').split(',').map(normalizeEmail);
     const ok = xs.every((t) => t !== '' && t.split('@').length === 2 && !t.startsWith('@') && !t.endsWith('@') && !/\s/.test(t));
     return ok ? null : 'メールアドレスの形で、カンマで区切って入れてください';
   }

@@ -83,6 +83,18 @@ const GROUPS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'mail_bcc_staff', label: 'スタッフ宛の写しを付けるか', kind: 'bool' },
       { key: 'test_mail_to', label: '試しの発表会のメールをすりかえて送る先（空でよい）', kind: 'text' },
+      { key: 'staff_mail_to', label: 'スタッフ宛のメールの送り先（空のあいだは TARO への知らせだけ）', kind: 'text', note: 'カンマ区切りで複数可' },
+    ],
+  },
+  {
+    title: '席',
+    fields: [
+      { key: 'seat_total', label: '席の総数（空でよい）', kind: 'int' },
+      { key: 'seat_blocked', label: '使えない席の数（空でよい）', kind: 'int' },
+      { key: 'seat_reserved', label: '予約席の数（空でよい）', kind: 'int' },
+      { key: 'seat_invite', label: '招待席の数（空でよい）', kind: 'int' },
+      { key: 'seat_tech', label: '機材席の数（空でよい）', kind: 'int' },
+      { key: 'seat_cast', label: '出演者席の数（空でよい）', kind: 'int' },
     ],
   },
 ];
