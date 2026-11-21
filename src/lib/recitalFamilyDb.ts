@@ -160,12 +160,15 @@ export async function applyFamilyWorkEdits(
 // ---------- マイページの「家族を足す」（段階2 Task 8。設計書 2549〜2562行・2259行） ----------
 
 export type FamilyAddPerson = NewPersonInput;
-type FamilyAddFail = { ok: false; code: 'closed' | 'same_person' | 'invalid' | 'max_works'; message: string; fieldErrors?: Record<string, string> };
-export type FamilyAddPreview = { ok: true; totalBefore: number; totalAfter: number; remainingAfter: number } | FamilyAddFail;
-export type FamilyAddResult = { ok: true; totalBefore: number; totalAfter: number; remainingAfter: number; personId: number } | FamilyAddFail;
+// already_in_household＝その人はもとの申込に入っている（家族を足すで足した人ではない）。replay＝二度押しの2回目（足していない・前の結果）
+type FamilyAddFail = { ok: false; code: 'closed' | 'same_person' | 'invalid' | 'max_works' | 'already_in_household'; message: string; fieldErrors?: Record<string, string> };
+export type FamilyAddPreview = { ok: true; totalBefore: number; totalAfter: number; remainingAfter: number; replay?: true } | FamilyAddFail;
+export type FamilyAddResult = { ok: true; totalBefore: number; totalAfter: number; remainingAfter: number; personId: number; replay?: true } | FamilyAddFail;
 type FamilyAddOpts = { confirmSamePerson: boolean; now?: Date };
 
 const NOT_FOUND_ADD: FamilyAddFail = { ok: false, code: 'invalid', message: 'お申し込みが見つかりません' };
+// 家庭に見える文（仮。12/8 に TARO が見る）
+const ALREADY_IN: FamilyAddFail = { ok: false, code: 'already_in_household', message: 'この方は、もうお申込みに入っています。' };
 
 /** 同じ人のくらべの鍵（normalizeKana(セイ＋メイ)｜生年月日。生年月日は全角も半角にそろえる） */
 function addKey(p: { lastKana: unknown; firstKana: unknown; birthday: unknown }): string | null {
@@ -185,32 +188,34 @@ async function familyOf(token: string, person: FamilyAddPerson) {
 }
 
 /**
- * 二度押しの2回目の返り値（前の結果）。合計の前は、その人を足した記録（person_added）のすぐあとの total_changed から読む
- * （合計が変わらなかった時は今の合計）。合計の後・残りは今の値（二度押しの間には何も変わっていない）。
+ * 同じ世帯にもういる人を「足す」と押した時の返り値。
+ * その人に「家族を足す」の記録（person_added）があれば二度押しの2回目＝前の結果に replay: true を付ける。
+ * 合計の前は person_added のすぐあとの total_changed から読む（合計が変わらなかった時は今の合計）。合計の後・残りは今の値。
+ * 記録が無ければ（もとの申込に入っている人）already_in_household。
  */
 async function replayResult(householdId: number, personId: number): Promise<FamilyAddResult> {
-  const mv = await readMoneyViewTx(null, householdId);
-  let totalBefore = mv.m.total;
   const addRow = await getOne(
     "SELECT id FROM recital_changes WHERE household_id = ? AND action = 'person_added' AND person_id = ? ORDER BY id DESC LIMIT 1",
     [householdId, personId],
   );
-  if (addRow) {
-    const next = await getOne('SELECT action, before_json FROM recital_changes WHERE household_id = ? AND id > ? ORDER BY id LIMIT 1', [householdId, Number(addRow.id)]);
-    if (next && next.action === 'total_changed') {
-      try {
-        const b = JSON.parse(String(next.before_json ?? 'null'));
-        if (b && Number.isFinite(Number(b.total))) totalBefore = Number(b.total);
-      } catch { /* 読めなければ今の合計 */ }
-    }
+  if (!addRow) return ALREADY_IN;
+  const mv = await readMoneyViewTx(null, householdId);
+  let totalBefore = mv.m.total;
+  const next = await getOne('SELECT action, before_json FROM recital_changes WHERE household_id = ? AND id > ? ORDER BY id LIMIT 1', [householdId, Number(addRow.id)]);
+  if (next && next.action === 'total_changed') {
+    try {
+      const b = JSON.parse(String(next.before_json ?? 'null'));
+      if (b && Number.isFinite(Number(b.total))) totalBefore = Number(b.total);
+    } catch { /* 読めなければ今の合計 */ }
   }
-  return { ok: true, totalBefore, totalAfter: mv.m.total, remainingAfter: mv.m.remaining, personId };
+  return { ok: true, totalBefore, totalAfter: mv.m.total, remainingAfter: mv.m.remaining, personId, replay: true };
 }
 
 /**
  * 「家族を足す」の流れ（えらぶ → 金額を見る → 決定）の中身。確かめの順：
  *   1. 鍵の世帯（まとめた世帯・見つからない世帯は invalid）
- *   2. 二度押し（同じ世帯に同じカナ＋生年月日の人がもういる）＝決定は前の結果を返す（same_person より先：samePersonIdx は自分の世帯の人にも当たるため）
+ *   2. 同じ世帯に同じカナ＋生年月日の人がもういる：家族を足すで足した人なら二度押し＝前の結果（replay: true）、もとの申込の人なら already_in_household
+ *      （same_person より先：samePersonIdx は自分の世帯の人にも当たるため）
  *   3. 変えてよい時か（canFamilyEdit。延長中も通る）
  *   4. 同じ人がほかの世帯にいる → 確かめのチェックが無ければ same_person（入力のまちがいがあれば、そちらを先に返す）
  *   5. 8 の applyHouseholdEdits（person_add）。確かめ・計算・記録・控えのメール1通・afterMoneyChanged はその中
@@ -224,7 +229,7 @@ async function runFamilyAdd(token: string, person: FamilyAddPerson, opts: Family
   if (f.samePersonId !== null) {
     const r = await replayResult(householdId, f.samePersonId);
     // 足したあとに「金額を見る」をもう一度押した時は、もう増えない（前後が今の合計）
-    if (dryRun && r.ok) return { ok: true, totalBefore: r.totalAfter, totalAfter: r.totalAfter, remainingAfter: r.remainingAfter };
+    if (dryRun && r.ok) return { ok: true, totalBefore: r.totalAfter, totalAfter: r.totalAfter, remainingAfter: r.remainingAfter, replay: true };
     return r;
   }
   const settings = await getRecitalSettings(eventKey);
@@ -271,7 +276,9 @@ function applyFail(r: Awaited<ReturnType<typeof applyHouseholdEdits>>): FamilyAd
 /** 「金額を見る」。書かない・送らない（8 の applyHouseholdEdits の dryRun）。前後の合計と、足したあとの残りを返す */
 export async function previewFamilyAdd(token: string, person: FamilyAddPerson, opts: FamilyAddOpts): Promise<FamilyAddPreview> {
   const r = await runFamilyAdd(token, person, opts, true);
-  return r.ok ? { ok: true, totalBefore: r.totalBefore, totalAfter: r.totalAfter, remainingAfter: r.remainingAfter } : r;
+  if (!r.ok) return r;
+  const out = { ok: true as const, totalBefore: r.totalBefore, totalAfter: r.totalAfter, remainingAfter: r.remainingAfter };
+  return r.replay ? { ...out, replay: true } : out;
 }
 
 /** 「決定する」。1回で人と出演を入れ、変更の控えのメール1通（8 の中）。同じ中身の2回目は足さずに前の結果を返す */

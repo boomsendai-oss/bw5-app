@@ -352,7 +352,8 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
         </section>
       )}
 
-      <p className="text-sm leading-relaxed">{FAMILY_ADD_LINE}</p>
+      {/* 「ご家族を足したいときは…」の行は、家族を足す欄が出ていない時だけ（設計書 1253・1532行） */}
+      {!canEditWorks && <p className="text-sm leading-relaxed">{FAMILY_ADD_LINE}</p>}
 
       <InstaEditor
         token={h.edit_token}

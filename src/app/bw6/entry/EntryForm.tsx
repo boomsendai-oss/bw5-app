@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PayGate, HouseholdView } from '@/lib/recital';
 import type { ChargeLine } from '@/lib/recitalFee';
 import type { PublicWork, QuotePerson } from '@/lib/recitalFamilyDb';
-import { FAMILY_ADD_LINE, RECITAL_MSG, jpDate, slashDate, slashDateTime, yenJa } from '@/lib/recitalPublic';
+import { RECITAL_MSG, jpDate, slashDate, slashDateTime, yenJa } from '@/lib/recitalPublic';
 import {
   doneScreen,
   draftToSubmission,
@@ -484,7 +484,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <div className="space-y-3">
             <div className={stopCls}>
               <p>{STOP_SAME_EMAIL}</p>
-              <p className="mt-2 font-normal">{FAMILY_ADD_LINE}</p>
             </div>
             <button type="button" className={btnSecondary} onClick={otherEmail}>
               別のメールアドレスで申し込む
@@ -788,7 +787,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <div className="space-y-3">
             <div className={stopCls}>
               <p>{STOP_SAME_EMAIL}</p>
-              <p className="mt-2 font-normal">{FAMILY_ADD_LINE}</p>
             </div>
             <button type="button" className={btnSecondary} onClick={otherEmail}>
               別のメールアドレスで申し込む
@@ -861,7 +859,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             <p className="text-sm">公式LINEへお知らせください</p>
           )}
         </div>
-        <p className="text-sm leading-relaxed">{FAMILY_ADD_LINE}</p>
       </section>
     );
   }

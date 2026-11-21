@@ -254,26 +254,27 @@ function feeCounts(casts: FeeCast[]): { counted: number; extraWorks: FeePerson['
 export type NewPersonInput = Omit<EntryPersonInput, 'tempId' | 'isContact'>;
 
 /**
- * 人1人と、その人の出演を入れる（書き込みの中で呼ぶ）。人の seq は発表会の中の次の番号。確かめはしない（呼ぶ側が済ませる）。
+ * 人1人と、その人の出演を入れる（書き込みの中で呼ぶ）。人の seq は発表会の中の次の番号（seq を渡せばそれを使う：
+ * 何人も続けて入れる submitEntry が1回だけ読んで連番を渡し、往復を減らす）。確かめはしない（呼ぶ側が済ませる）。
  * 会員の照合（match_status は pending のまま）は、呼ぶ側が書き込みのあとにする。feeClass は事前登録の特別な料金
  * （呼ぶ側が書き込みの前に matchFeePreset で出した物。無ければ null）。
  */
 export async function insertPersonTx(
   tx: Transaction,
-  x: { eventKey: string; householdId: number; person: NewPersonInput; source: 'form' | 'mypage' | 'staff' | 'mocchin'; now: Date; feeClass?: FeeClass },
+  x: { eventKey: string; householdId: number; person: NewPersonInput; source: 'form' | 'mypage' | 'staff' | 'mocchin'; now: Date; feeClass?: FeeClass; seq?: number },
 ): Promise<{ personId: number }> {
   const p = x.person;
   const at = nowUtcIso(x.now);
   const last = p.lastName.trim();
   const first = p.firstName.trim();
   const insta = p.instaHandle == null || p.instaHandle.trim() === '' ? null : p.instaHandle.trim();
-  const [ps] = await rowsOf(tx, 'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM recital_people WHERE event_key = ?', [x.eventKey]);
+  const seq = x.seq ?? Number((await rowsOf(tx, 'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM recital_people WHERE event_key = ?', [x.eventKey]))[0].n);
   const r = await tx.execute({
     sql: `INSERT INTO recital_people (event_key, seq, household_id, category, match_status, last_name, first_name, last_kana, first_kana, birthday,
           display_name, name_ok, photo_ok, sns_ok, insta_handle, tshirt_size, fee_class_override, status, created_at)
           VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?, ?, 'active', ?)`,
     args: [
-      x.eventKey, Number(ps.n), x.householdId, p.category, last, first, p.lastKana.trim(), p.firstKana.trim(), p.birthday,
+      x.eventKey, seq, x.householdId, p.category, last, first, p.lastKana.trim(), p.firstKana.trim(), p.birthday,
       `${last} ${first}`, insta, p.tshirtSize, x.feeClass ?? null, at,
     ],
   });
@@ -366,13 +367,15 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
       if (again) return { kind: 'replay', householdId: Number(again.id) };
       if (r1.rows.length > 0) return { kind: 'same_email', householdId: Number(r1.rows[0].id) };
 
-      // (う) 読む2回目：世帯の seq・使用ずみの番号（人の seq は insertPersonTx が1人ずつ採る）
-      const [hs, refs] = await tx.batch([
+      // (う) 読む2回目：世帯の seq・使用ずみの番号・人の seq
+      const [hs, refs, ps] = await tx.batch([
         { sql: 'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM recital_households WHERE event_key = ?', args: [s.eventKey] },
         { sql: 'SELECT ref_code FROM recital_households WHERE event_key = ?', args: [s.eventKey] },
+        { sql: 'SELECT COALESCE(MAX(seq), 0) AS n FROM recital_people WHERE event_key = ?', args: [s.eventKey] },
       ]);
       const seq = Number(hs.rows[0].n);
       const used = new Set(refs.rows.map((r) => String(r.ref_code)));
+      const personSeq0 = Number(ps.rows[0].n);
 
       // (え) 世帯
       const token = randomBytes(24).toString('hex');
@@ -410,10 +413,12 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
         }
       }
 
-      // 人と出演（1人ずつ insertPersonTx。人の seq は発表会の中の次の番号）
+      // 人と出演（1人ずつ insertPersonTx。人の seq は上で1回だけ読んだ番号からの連番）
       const personIds: number[] = [];
       for (const [i, p] of s.people.entries()) {
-        const { personId } = await insertPersonTx(tx, { eventKey: s.eventKey, householdId, person: p, source: 'form', now, feeClass: presetClasses[i] });
+        const { personId } = await insertPersonTx(tx, {
+          eventKey: s.eventKey, householdId, person: p, source: 'form', now, feeClass: presetClasses[i], seq: personSeq0 + i + 1,
+        });
         personIds.push(personId);
       }
 

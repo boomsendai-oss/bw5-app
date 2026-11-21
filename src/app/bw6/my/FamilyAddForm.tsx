@@ -21,6 +21,9 @@ const stopCls = 'rounded-xl border-2 border-brand-600 bg-brand-50 p-4 text-sm fo
 const errCls = 'mt-1 block text-sm font-bold text-red-700';
 const FAMILY_BEST_LINE = 'ご家族の中で、いちばんお得になる組み合わせで計算しています。';
 const FAILED = 'もう一度押してください';
+// 家庭に見える文（仮。12/8 に TARO が見る）
+const DONE_TEXT = 'ご家族を足しました。変更の控えをメールでお送りします。';
+const REPLAY_TEXT = 'ご家族は、もう足してあります。';
 
 type Choice = 'in' | 'maybe' | 'out';
 type Preview = { totalBefore: number; totalAfter: number; remainingAfter: number };
@@ -49,16 +52,18 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
   const [confirmSame, setConfirmSame] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   const saving = useRef(false);
 
-  // 中身を変えたら、出した金額と確かめは消す（古い金額で決定させない）
+  // 中身を変えたら、出した金額・同じ人の確かめ・チェックは消す（古い金額や別の人へのチェックで決定させない）
   const update = (f: (x: Draft) => Draft) => {
     setD(f);
     setPreview(null);
+    setSamePerson(false);
+    setConfirmSame(false);
     setError(null);
-    setDone(false);
+    setDone(null);
   };
   const chosen = Object.values(d.works).filter((v) => v === 'in' || v === 'maybe').length;
   const input = (): FamilyAddInput => ({
@@ -99,7 +104,8 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
         setPreview(null);
         setSamePerson(false);
         setConfirmSame(false);
-        setDone(true);
+        // 二度押しの2回目（replay）は足していないので、控えの文は出さない
+        setDone(r.replay ? REPLAY_TEXT : DONE_TEXT);
         setOpen(false);
         router.refresh();
       } catch {
@@ -113,8 +119,8 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
   if (!open) {
     return (
       <div className="space-y-3">
-        {done && <p className={msgCls}>ご家族を足しました。変更の控えをメールでお送りします。</p>}
-        <button type="button" className={btnSecondary} onClick={() => { setOpen(true); setDone(false); }}>
+        {done && <p className={msgCls}>{done}</p>}
+        <button type="button" className={btnSecondary} onClick={() => { setOpen(true); setDone(null); }}>
           ご家族を足す
         </button>
       </div>
