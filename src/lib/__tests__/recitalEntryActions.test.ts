@@ -208,3 +208,45 @@ describe('特別な料金・そのほかの金額の直し・まとめる・照�
     expect(await act.adjustAction(a.householdId, { direction: 'down', amount: 99999, reason: '試し' }, 'TARO', true)).toEqual({ ok: false, error: '今の合計より多くは下げられません' });
   });
 });
+
+describe('マイページの「家族を足す」の Server Actions（段階2 Task 8）', () => {
+  const OPEN = { entry_open_at: '2026-01-01 00:00', suspended: '0' };
+  const kidOf = (w: number, over: Record<string, unknown> = {}) => ({
+    lastName: '試験', firstName: '足す', lastKana: 'シケン', firstKana: 'タス', birthday: '2016-06-01', tshirtSize: null, instaHandle: null,
+    works: [{ workId: w, status: 'in' }], ...over,
+  }) as never; // 形のおかしい入力も渡すため、型は外す
+
+  it('鍵の形が違えば拒む（DB を引かず、何も書かない）', async () => {
+    const my = await import('../../app/bw6/my/actions');
+    const ev = 't-act-fa1'; await seedEvent(ev, { settings: OPEN }); await seedRules(ev); const w1 = await seedWork(ev, 'W01');
+    const a = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }] });
+    for (const t of ['ABC', a.token.toUpperCase(), '', 123 as unknown as string]) {
+      expect(await my.previewFamilyAddAction(t, kidOf(w1), false)).toMatchObject({ ok: false, code: 'not_found' });
+      expect(await my.saveFamilyAddAction(t, kidOf(w1), false)).toMatchObject({ ok: false, code: 'not_found' });
+    }
+    expect(await countOf('SELECT COUNT(*) AS n FROM recital_people WHERE household_id = ?', [a.householdId])).toBe(1);
+    expect(mail.sendRecitalMail).not.toHaveBeenCalled();
+  });
+
+  it('形のおかしい人（配列でない作品・知らない欄の型）は invalid で返す', async () => {
+    const my = await import('../../app/bw6/my/actions');
+    const ev = 't-act-fa2'; await seedEvent(ev, { settings: OPEN }); await seedRules(ev); const w1 = await seedWork(ev, 'W01');
+    const a = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }] });
+    expect(await my.saveFamilyAddAction(a.token, kidOf(w1, { works: 'x' }), false)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await my.saveFamilyAddAction(a.token, kidOf(w1, { birthday: 20160601 }), false)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await my.saveFamilyAddAction(a.token, null as never, false)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await countOf('SELECT COUNT(*) AS n FROM recital_people WHERE household_id = ?', [a.householdId])).toBe(1);
+  });
+
+  it('previewFamilyAddAction はメールを送らず・書かず、前後の金額を返す。saveFamilyAddAction で1人増えて控えが1通', async () => {
+    const my = await import('../../app/bw6/my/actions');
+    const ev = 't-act-fa3'; await seedEvent(ev, { settings: OPEN }); await seedRules(ev); const w1 = await seedWork(ev, 'W01');
+    const a = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in']] }] });
+    expect(await my.previewFamilyAddAction(a.token, kidOf(w1), false)).toEqual({ ok: true, totalBefore: 26500, totalAfter: 34500, remainingAfter: 34500 });
+    expect(mail.sendRecitalMail).not.toHaveBeenCalled();
+    expect(await countOf('SELECT COUNT(*) AS n FROM recital_people WHERE household_id = ?', [a.householdId])).toBe(1);
+    expect(await my.saveFamilyAddAction(a.token, kidOf(w1), false)).toMatchObject({ ok: true, totalBefore: 26500, totalAfter: 34500 });
+    expect(await countOf('SELECT COUNT(*) AS n FROM recital_people WHERE household_id = ?', [a.householdId])).toBe(2);
+    expect(mail.sendRecitalMail.mock.calls.filter((c) => (c as unknown as [{ kind: string }])[0].kind === 'change')).toHaveLength(1);
+  });
+});

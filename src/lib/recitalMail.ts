@@ -30,8 +30,9 @@ type SendStatus = 'sent' | 'failed' | 'waiting' | 'duplicate';
 
 /** 控え（前の控えの時刻から後の変えた記録で、変更の控えの中身を作る） */
 const CONTROL_KINDS: readonly string[] = ['receipt', 'change', 'complete', 'extra_complete'];
-/** マイページに今出ている物（K221）。「作品を足す・やめる」は Task 15（出さないと決めたら、15 のコミットを revert して「お支払い、インスタ」に戻す） */
-const MYPAGE_ITEMS_STAGE1 = 'お支払い、インスタ、作品を足す・やめる';
+/** マイページに今出ている物（K221）。「作品を足す・やめる」は Task 15（出さないと決めたら、15 のコミットを revert して「お支払い、インスタ」に戻す）。
+ *  「ご家族を足す」は段階2 Task 8 */
+const MYPAGE_ITEMS_STAGE1 = 'お支払い、インスタ、作品を足す・やめる、ご家族を足す';
 /** roster_fix_on が空のときの「次のご連絡」（計画で仮に決めた。12/8 に TARO が見る） */
 const NEXT_CONTACT_DEFAULT = '2月ごろ';
 
@@ -188,7 +189,13 @@ function buildChange(
     if (c.action === 'cast_add') push(`${nameOf(c.person_id)}『${workOf(c.work_id)}』を足しました`);
     else if (c.action === 'cast_out') push(`${nameOf(c.person_id)}『${workOf(c.work_id)}』をやめました`);
     else if (c.action === 'cast_decide') push(`${nameOf(c.person_id)}『${workOf(c.work_id)}』を『出る』にしました`);
-    else if (c.action === 'person_edit') push('お名前を直しました');
+    else if (c.action === 'person_added') {
+      // 足した人（記録には人の id と作品の id だけ。名前と作品の名は今の世帯から引く）
+      const a = parseJson(c.after_json);
+      const ws = Array.isArray(a?.works) ? (a.works as unknown[]).map((id) => workOf(Number(id))).filter((x) => x !== '') : [];
+      const name = nameOf(c.person_id);
+      if (name) push(`${name}を、ご家族に足しました${ws.length > 0 ? `（${ws.map((w) => `『${w}』`).join('')}）` : ''}`);
+    } else if (c.action === 'person_edit') push('お名前を直しました');
     else if (c.action === 'insta_edit') push('インスタの欄を直しました');
     else if (c.action === 'contact_edit') push('連絡先を直しました');
     else if (c.action === 'total_changed') {

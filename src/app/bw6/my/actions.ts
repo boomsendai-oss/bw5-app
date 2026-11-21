@@ -3,8 +3,8 @@
 // ⚠️ 公開Server Actions(認証なし)。理由: 家庭のマイページ（鍵つきURL）から呼ぶため。edit_token の完全一致の1世帯だけを相手にする。
 // ほかの世帯の人・中身は返さない。（21・23・15 がこのファイルに足す。23＝銀行振込を選ぶ・「振り込みました」）
 import { updateInstaHandle } from '@/lib/recitalEntryDb';
-import { applyFamilyWorkEdits, previewHouseholdEdits, type FamilyEdit } from '@/lib/recitalFamilyDb';
-import { requireHouseholdByToken } from '@/lib/recitalGuard';
+import { applyFamilyAdd, applyFamilyWorkEdits, previewFamilyAdd, previewHouseholdEdits, type FamilyAddPerson, type FamilyEdit } from '@/lib/recitalFamilyDb';
+import { isTokenShape, requireHouseholdByToken } from '@/lib/recitalGuard';
 import { parseYenInput } from '@/lib/recitalMyPage';
 import {
   BANK_TOLD_NAME_MAX, CARD_CHECKING_TEXT, RecitalPayError, chooseBankTransfer, markBankTold, startCardPayment, type BankChooseResult, type CardPayResult,
@@ -127,4 +127,52 @@ export async function saveWorkEditsAction(token: string, edits: FamilyEdit[]) {
   const clean = cleanEdits(edits);
   if (!clean) return BAD_EDITS;
   return applyFamilyWorkEdits(token, clean);
+}
+
+// ---------- ご家族を足す（段階2 Task 8） ----------
+
+/** 画面から来る足す人の形（区分はいつも student。会員かは照合で決まる。申込フォームの draftToSubmission と同じ） */
+export type FamilyAddInput = Omit<FamilyAddPerson, 'category'>;
+
+const ADD_NOT_FOUND = { ok: false as const, code: 'not_found' as const, message: 'お申し込みが見つかりません' };
+const ADD_BAD = { ok: false as const, code: 'invalid' as const, message: '入力を確かめてください。' };
+const ADD_FIELDS = ['lastName', 'firstName', 'lastKana', 'firstKana', 'birthday'] as const;
+
+/** 家庭から来た人を、決まった欄だけの形にする（型のちがう物は null。中身の確かめはサーバの validatePerson） */
+function cleanAddPerson(v: unknown): FamilyAddPerson | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Record<string, unknown>;
+  if (ADD_FIELDS.some((k) => typeof p[k] !== 'string')) return null;
+  if (p.tshirtSize != null && typeof p.tshirtSize !== 'string') return null;
+  if (p.instaHandle != null && typeof p.instaHandle !== 'string') return null;
+  if (!Array.isArray(p.works) || p.works.length > MAX_EDITS) return null;
+  const works: FamilyAddPerson['works'] = [];
+  for (const w of p.works) {
+    if (!w || typeof w !== 'object') return null;
+    const { workId, status } = w as Record<string, unknown>;
+    if (!Number.isSafeInteger(workId) || (workId as number) < 1) return null;
+    if (status !== 'in' && status !== 'maybe') return null;
+    works.push({ workId: workId as number, status });
+  }
+  return {
+    lastName: p.lastName as string, firstName: p.firstName as string, lastKana: p.lastKana as string, firstKana: p.firstKana as string,
+    birthday: p.birthday as string, category: 'student',
+    tshirtSize: (p.tshirtSize as string | null | undefined) ?? null, instaHandle: (p.instaHandle as string | null | undefined) ?? null, works,
+  };
+}
+
+/** 「金額を見る」。書かない・送らない。鍵の形が違えば DB を引かずに not_found */
+export async function previewFamilyAddAction(token: string, person: FamilyAddInput, confirmSamePerson: boolean) {
+  if (!isTokenShape(token)) return ADD_NOT_FOUND;
+  const clean = cleanAddPerson(person);
+  if (!clean) return ADD_BAD;
+  return previewFamilyAdd(token, clean, { confirmSamePerson: confirmSamePerson === true });
+}
+
+/** 「決定する」。確かめ・二度押しの守り・控えのメール・お金のあとの仕事は applyFamilyAdd（と 8）の中 */
+export async function saveFamilyAddAction(token: string, person: FamilyAddInput, confirmSamePerson: boolean) {
+  if (!isTokenShape(token)) return ADD_NOT_FOUND;
+  const clean = cleanAddPerson(person);
+  if (!clean) return ADD_BAD;
+  return applyFamilyAdd(token, clean, { confirmSamePerson: confirmSamePerson === true });
 }

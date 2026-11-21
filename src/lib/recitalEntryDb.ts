@@ -25,7 +25,7 @@ import {
 } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, listFeeRules, listWorks, loadMembersLite, logChangeTx, readMoneyViewTx, type WorkRow } from '@/lib/recitalDb';
 import { diffCharges, expectedCharges, type ChargeLine, type FeePerson, type FeeRule } from '@/lib/recitalFee';
-import { matchFeePreset, matchMember } from '@/lib/recitalMatch';
+import { matchFeePreset, matchMember, normalizeBirthday } from '@/lib/recitalMatch';
 import { pickRef } from '@/lib/recitalRef';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { sendRecitalMail } from '@/lib/recitalMail';
@@ -54,7 +54,7 @@ type FeeInputPerson = {
 
 // ---------- 失敗の文 ----------
 
-const MESSAGES: Record<Exclude<FailCode, 'before'>, string> = {
+export const ENTRY_MESSAGES: Record<Exclude<FailCode, 'before'>, string> = {
   suspended: 'ただいま受付を止めています。再開までお待ちください',
   closed: '受付は終わりました。ご相談は公式LINEへ',
   same_email: 'このメールアドレスに、ご案内を送りました。メールをご確認ください。',
@@ -69,7 +69,7 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 /** entry_open_at（JST 'YYYY-MM-DD HH:MM'）→「12月15日（火）12時から受け付けます」。分が 0 でなければ「12時30分」 */
 function beforeMessage(openAt: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(openAt);
-  if (!m) return MESSAGES.suspended;
+  if (!m) return ENTRY_MESSAGES.suspended;
   const [, , mo, d, h, mi] = m;
   const wd = WEEKDAYS[weekdayJst(`${m[1]}-${mo}-${d}`)];
   const time = `${Number(h)}時${Number(mi) === 0 ? '' : `${Number(mi)}分`}`;
@@ -77,7 +77,7 @@ function beforeMessage(openAt: string): string {
 }
 
 const fail = (code: Exclude<FailCode, 'before'>, fieldErrors?: Record<string, string>): SubmitResult =>
-  fieldErrors ? { ok: false, code, message: MESSAGES[code], fieldErrors } : { ok: false, code, message: MESSAGES[code] };
+  fieldErrors ? { ok: false, code, message: ENTRY_MESSAGES[code], fieldErrors } : { ok: false, code, message: ENTRY_MESSAGES[code] };
 
 // ---------- 中身の確かめ ----------
 
@@ -110,29 +110,38 @@ function validate(s: EntrySubmission, settings: RecitalSettings, works: Map<numb
 
   const people = Array.isArray(s.people) ? s.people : [];
   if (people.length < 1 || people.length > MAX_PEOPLE) e.people = `出る人は1〜${MAX_PEOPLE}人で入力してください`;
-  people.slice(0, MAX_PEOPLE).forEach((p, i) => {
-    const k = (f: string) => `people.${i}.${f}`;
-    checkName(e, k('lastName'), p.lastName);
-    checkName(e, k('firstName'), p.firstName);
-    checkKana(e, k('lastKana'), p.lastKana);
-    checkKana(e, k('firstKana'), p.firstKana);
-    const bdOk = isIsoDate(p.birthday) && p.birthday <= today;
-    if (!bdOk) e[k('birthday')] = '生年月日を確かめてください';
-    if (!CATEGORIES.includes(p.category)) e[k('category')] = '区分を選んでください';
-    if (p.isContact && (!bdOk || !(ageOn(p.birthday, today) >= settings.min_self_apply_age))) {
-      e[k('isContact')] = `${settings.min_self_apply_age}歳未満の方は「連絡する人と同じ」を選べません`;
-    }
-    if (p.tshirtSize !== null && !settings.tshirt_sizes.includes(p.tshirtSize)) e[k('tshirtSize')] = 'サイズを選び直してください';
-    const ws = Array.isArray(p.works) ? p.works : [];
-    if (ws.length < 1) e[k('works')] = '作品を1つ以上選んでください';
-    else if (ws.length > settings.max_works_per_person) e[k('works')] = `作品は1人${settings.max_works_per_person}つまでです（迷っている作品も数えます）`;
-    else if (new Set(ws.map((w) => w.workId)).size !== ws.length) e[k('works')] = '同じ作品が2回選ばれています';
-    else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId)))) e[k('works')] = '選べない作品があります';
-  });
+  people.slice(0, MAX_PEOPLE).forEach((p, i) => validatePerson(e, `people.${i}.`, p, settings, works, today));
   return e;
 }
 
-function isSelectable(w: WorkRow | undefined): boolean {
+/**
+ * 出る人1人の確かめ（申込フォームの画面2〜4と、マイページの「家族を足す」が通る）。欄の名前は prefix＋欄（'people.0.birthday'・'birthday'）。
+ * isContact は申込の時だけ（家族を足す人は連絡する人にならない）。
+ */
+function validatePerson(
+  e: Record<string, string>, prefix: string, p: NewPersonInput & { isContact?: boolean }, settings: RecitalSettings,
+  works: Map<number, { entry_mode: string; status: string }>, today: string,
+): void {
+  const k = (f: string) => `${prefix}${f}`;
+  checkName(e, k('lastName'), p.lastName);
+  checkName(e, k('firstName'), p.firstName);
+  checkKana(e, k('lastKana'), p.lastKana);
+  checkKana(e, k('firstKana'), p.firstKana);
+  const bdOk = isIsoDate(p.birthday) && p.birthday <= today;
+  if (!bdOk) e[k('birthday')] = '生年月日を確かめてください';
+  if (!CATEGORIES.includes(p.category)) e[k('category')] = '区分を選んでください';
+  if (p.isContact && (!bdOk || !(ageOn(p.birthday, today) >= settings.min_self_apply_age))) {
+    e[k('isContact')] = `${settings.min_self_apply_age}歳未満の方は「連絡する人と同じ」を選べません`;
+  }
+  if (p.tshirtSize !== null && !settings.tshirt_sizes.includes(p.tshirtSize)) e[k('tshirtSize')] = 'サイズを選び直してください';
+  const ws = Array.isArray(p.works) ? p.works : [];
+  if (ws.length < 1) e[k('works')] = '作品を1つ以上選んでください';
+  else if (ws.length > settings.max_works_per_person) e[k('works')] = `作品は1人${settings.max_works_per_person}つまでです（迷っている作品も数えます）`;
+  else if (new Set(ws.map((w) => w.workId)).size !== ws.length) e[k('works')] = '同じ作品が2回選ばれています';
+  else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId)))) e[k('works')] = '選べない作品があります';
+}
+
+function isSelectable(w: { entry_mode: string; status: string } | undefined): boolean {
   return !!w && w.entry_mode === 'form' && w.status === 'open';
 }
 
@@ -152,10 +161,10 @@ async function sameEmailExists(eventKey: string, emailRaw: string): Promise<bool
   return !!r;
 }
 
-const personKey = (lastKana: string | null, firstKana: string | null) => normalizeKana(`${lastKana ?? ''}${firstKana ?? ''}`);
+export const personKey = (lastKana: string | null, firstKana: string | null) => normalizeKana(`${lastKana ?? ''}${firstKana ?? ''}`);
 
-/** 「normalizeKana(セイ＋メイ)＋生年月日」が同じ active の人がいる入力の番号 */
-async function samePersonIdx(eventKey: string, people: { lastKana: string; firstKana: string; birthday: string }[]): Promise<number[]> {
+/** 「normalizeKana(セイ＋メイ)＋生年月日」が同じ active の人（発表会の中の全部の世帯。自分の世帯の人も当たる）がいる入力の番号 */
+export async function samePersonIdx(eventKey: string, people: { lastKana: string; firstKana: string; birthday: string }[]): Promise<number[]> {
   const bds = [...new Set(people.map((p) => p.birthday).filter((b) => isIsoDate(b)))];
   if (bds.length === 0) return [];
   const rows = await getAll(
@@ -239,6 +248,46 @@ function feeCounts(casts: FeeCast[]): { counted: number; extraWorks: FeePerson['
   return { counted, extraWorks };
 }
 
+// ---------- 人を1人入れる（申込の「送る」・家族を足す・スタッフ・MOCCHIN が呼ぶ） ----------
+
+/** 足す人の形（申込フォームの画面2〜4の入力。連絡する人にはならない） */
+export type NewPersonInput = Omit<EntryPersonInput, 'tempId' | 'isContact'>;
+
+/**
+ * 人1人と、その人の出演を入れる（書き込みの中で呼ぶ）。人の seq は発表会の中の次の番号。確かめはしない（呼ぶ側が済ませる）。
+ * 会員の照合（match_status は pending のまま）は、呼ぶ側が書き込みのあとにする。feeClass は事前登録の特別な料金
+ * （呼ぶ側が書き込みの前に matchFeePreset で出した物。無ければ null）。
+ */
+export async function insertPersonTx(
+  tx: Transaction,
+  x: { eventKey: string; householdId: number; person: NewPersonInput; source: 'form' | 'mypage' | 'staff' | 'mocchin'; now: Date; feeClass?: FeeClass },
+): Promise<{ personId: number }> {
+  const p = x.person;
+  const at = nowUtcIso(x.now);
+  const last = p.lastName.trim();
+  const first = p.firstName.trim();
+  const insta = p.instaHandle == null || p.instaHandle.trim() === '' ? null : p.instaHandle.trim();
+  const [ps] = await rowsOf(tx, 'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM recital_people WHERE event_key = ?', [x.eventKey]);
+  const r = await tx.execute({
+    sql: `INSERT INTO recital_people (event_key, seq, household_id, category, match_status, last_name, first_name, last_kana, first_kana, birthday,
+          display_name, name_ok, photo_ok, sns_ok, insta_handle, tshirt_size, fee_class_override, status, created_at)
+          VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?, ?, 'active', ?)`,
+    args: [
+      x.eventKey, Number(ps.n), x.householdId, p.category, last, first, p.lastKana.trim(), p.firstKana.trim(), p.birthday,
+      `${last} ${first}`, insta, p.tshirtSize, x.feeClass ?? null, at,
+    ],
+  });
+  const personId = Number(r.lastInsertRowid);
+  if (p.works.length > 0) {
+    await tx.batch(p.works.map((w) => ({
+      sql: `INSERT INTO recital_casts (event_key, person_id, work_id, status, source, applied_at, decided_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [x.eventKey, personId, w.workId, w.status, x.source, at, w.status === 'in' ? at : null, at],
+    })));
+  }
+  return { personId };
+}
+
 // ---------- 送る ----------
 
 class EntryBusyError extends Error {}
@@ -317,15 +366,13 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
       if (again) return { kind: 'replay', householdId: Number(again.id) };
       if (r1.rows.length > 0) return { kind: 'same_email', householdId: Number(r1.rows[0].id) };
 
-      // (う) 読む2回目：世帯の seq・使用ずみの番号・人の seq
-      const [hs, refs, ps] = await tx.batch([
+      // (う) 読む2回目：世帯の seq・使用ずみの番号（人の seq は insertPersonTx が1人ずつ採る）
+      const [hs, refs] = await tx.batch([
         { sql: 'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM recital_households WHERE event_key = ?', args: [s.eventKey] },
         { sql: 'SELECT ref_code FROM recital_households WHERE event_key = ?', args: [s.eventKey] },
-        { sql: 'SELECT COALESCE(MAX(seq), 0) AS n FROM recital_people WHERE event_key = ?', args: [s.eventKey] },
       ]);
       const seq = Number(hs.rows[0].n);
       const used = new Set(refs.rows.map((r) => String(r.ref_code)));
-      const personSeq0 = Number(ps.rows[0].n);
 
       // (え) 世帯
       const token = randomBytes(24).toString('hex');
@@ -363,29 +410,14 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
         }
       }
 
-      // 人
-      const peopleRes = await tx.batch(s.people.map((p, i) => {
-        const last = p.lastName.trim();
-        const first = p.firstName.trim();
-        const insta = p.instaHandle == null || p.instaHandle.trim() === '' ? null : p.instaHandle.trim();
-        return {
-          sql: `INSERT INTO recital_people (event_key, seq, household_id, category, match_status, last_name, first_name, last_kana, first_kana, birthday,
-                display_name, name_ok, photo_ok, sns_ok, insta_handle, tshirt_size, fee_class_override, status, created_at)
-                VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?, ?, 'active', ?)`,
-          args: [
-            s.eventKey, personSeq0 + i + 1, householdId, p.category, last, first, p.lastKana.trim(), p.firstKana.trim(), p.birthday,
-            `${last} ${first}`, insta, p.tshirtSize, presetClasses[i], at,
-          ],
-        };
-      }));
-      const personIds = peopleRes.map((r) => Number(r.lastInsertRowid));
+      // 人と出演（1人ずつ insertPersonTx。人の seq は発表会の中の次の番号）
+      const personIds: number[] = [];
+      for (const [i, p] of s.people.entries()) {
+        const { personId } = await insertPersonTx(tx, { eventKey: s.eventKey, householdId, person: p, source: 'form', now, feeClass: presetClasses[i] });
+        personIds.push(personId);
+      }
 
-      // 出演・請求（FeePerson.personId〔並びの番号 1〜〕を INSERT した人の id に付けかえる）
-      const castStmts = s.people.flatMap((p, i) => p.works.map((w) => ({
-        sql: `INSERT INTO recital_casts (event_key, person_id, work_id, status, source, applied_at, decided_at, created_at)
-              VALUES (?, ?, ?, ?, 'form', ?, ?, ?)`,
-        args: [s.eventKey, personIds[i], w.workId, w.status, at, w.status === 'in' ? at : null, at],
-      })));
+      // 請求（FeePerson.personId〔並びの番号 1〜〕を INSERT した人の id に付けかえる）
       const chargeStmts = charges.lines.map((l) => ({
         sql: `INSERT INTO recital_charges (event_key, household_id, person_id, item_code, ref, label, qty, unit_amount, amount, due_on, status, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
@@ -394,7 +426,7 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
           l.qty, l.unitAmount, l.amount, settings.pay_due, at,
         ],
       }));
-      await tx.batch([...castStmts, ...chargeStmts]);
+      if (chargeStmts.length > 0) await tx.batch(chargeStmts);
       await logChangeTx(tx, {
         eventKey: s.eventKey, householdId, action: 'apply', actor: 'family',
         after: { people: s.people.length, casts: castCount, total: charges.total },
@@ -448,13 +480,14 @@ export async function submitEntry(s: EntrySubmission, now: Date = new Date()): P
 export type HouseholdEdit =
   | { type: 'cast_set'; personId: number; workId: number; status: 'in' | 'maybe' | 'out' }
   | { type: 'person'; personId: number; fields: Partial<{ last_name: string; first_name: string; last_kana: string; first_kana: string; birthday: string; display_name: string; tshirt_size: string | null; insta_handle: string | null; name_ok: number; photo_ok: number; sns_ok: number; staff_note: string }> }
-  | { type: 'contact'; fields: Partial<{ contact_last_name: string; contact_first_name: string; contact_last_kana: string; contact_first_kana: string; phone: string; staff_note: string; pay_due_override: string | null }> };
+  | { type: 'contact'; fields: Partial<{ contact_last_name: string; contact_first_name: string; contact_last_kana: string; contact_first_kana: string; phone: string; staff_note: string; pay_due_override: string | null }> }
+  | { type: 'person_add'; person: NewPersonInput };
 export type EditCtx = { actor: string; by: 'family' | 'staff'; reason?: string | null; receivedAt?: string | null; now?: Date; dryRun?: boolean };
 type EditFailCode = 'closed' | 'max_works' | 'paid_no_maybe' | 'last_work' | 'invalid';
 export type EditResult =
   | { ok: true; totalBefore: number; totalAfter: number }
   | { ok: true; totalBefore: number; totalAfter: number; remainingBefore: number; remainingAfter: number }
-  | { ok: false; code: EditFailCode; message: string };
+  | { ok: false; code: EditFailCode; message: string; fieldErrors?: Record<string, string> };
 
 // ---------- 失敗の文 ----------
 
@@ -464,13 +497,13 @@ function editFailMessage(code: EditFailCode, maxWorks: number): string {
     case 'max_works': return `1人${maxWorks}作品までです。`;
     case 'paid_no_maybe': return 'お支払いのあとは、『まだ迷っている』に戻せません。';
     case 'last_work': return '出演を全部やめるときは、公式LINEでお知らせください。';
-    case 'invalid': return MESSAGES.invalid;
+    case 'invalid': return ENTRY_MESSAGES.invalid;
   }
 }
 
 /** 書き込みの中で見つけた失敗。投げて巻き戻し、外で失敗の返り値にする */
 class EditFail extends Error {
-  constructor(readonly code: EditFailCode) { super(`recital_entry:${code}`); }
+  constructor(readonly code: EditFailCode, readonly fieldErrors?: Record<string, string>) { super(`recital_entry:${code}`); }
 }
 /** dryRun の印。計算が終わったら投げて巻き戻し、外で返り値にする */
 class DryRunDone extends Error {
@@ -529,6 +562,34 @@ function cleanField(key: string, v: unknown, settings: RecitalSettings, today: s
   return bad();
 }
 
+/**
+ * 家族を足す人を、入れる形にそろえる（欄の型だけを見る。中身の確かめは validatePerson）。型のおかしい物は null。
+ * 生年月日は normalizeBirthday（全角の数字・ハイフンも半角と同じに読む）。読めなければ元の字のまま（validatePerson が弾く）。
+ * 家庭から来た物の余計な欄は持ち込まない。
+ */
+function cleanNewPerson(v: unknown): NewPersonInput | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Record<string, unknown>;
+  const str = (x: unknown) => typeof x === 'string';
+  if (!str(p.lastName) || !str(p.firstName) || !str(p.lastKana) || !str(p.firstKana) || !str(p.birthday) || !str(p.category)) return null;
+  if (p.tshirtSize !== null && !str(p.tshirtSize)) return null;
+  if (p.instaHandle !== null && !str(p.instaHandle)) return null;
+  if (!Array.isArray(p.works) || p.works.length > 50) return null;
+  const works: NewPersonInput['works'] = [];
+  for (const w of p.works as unknown[]) {
+    if (!w || typeof w !== 'object') return null;
+    const { workId, status } = w as Record<string, unknown>;
+    if (!Number.isSafeInteger(workId) || (workId as number) < 1 || typeof status !== 'string') return null;
+    works.push({ workId: workId as number, status: status as 'in' | 'maybe' });
+  }
+  const bd = p.birthday as string;
+  return {
+    lastName: p.lastName as string, firstName: p.firstName as string, lastKana: p.lastKana as string, firstKana: p.firstKana as string,
+    birthday: normalizeBirthday(bd) ?? bd, category: p.category as NewPersonInput['category'],
+    tshirtSize: p.tshirtSize as string | null, instaHandle: p.instaHandle as string | null, works,
+  };
+}
+
 const sameValue = (a: unknown, b: unknown) => (a == null ? null : String(a)) === (b == null ? null : String(b));
 
 /**
@@ -540,19 +601,30 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
   const now = ctx.now ?? new Date();
   const h0 = await getOne('SELECT event_key FROM recital_households WHERE id = ?', [householdId]);
   const settings = h0 ? await getRecitalSettings(String(h0.event_key)) : null;
-  const fail = (code: EditFailCode): EditResult => ({ ok: false, code, message: editFailMessage(code, settings?.max_works_per_person ?? 5) });
+  const fail = (code: EditFailCode, fieldErrors?: Record<string, string>): EditResult => {
+    const r = { ok: false as const, code, message: editFailMessage(code, settings?.max_works_per_person ?? 5) };
+    return fieldErrors && Object.keys(fieldErrors).length > 0 ? { ...r, fieldErrors } : r;
+  };
 
   if (!h0 || !settings) return fail('invalid');
   if (!Array.isArray(edits) || edits.length === 0) return fail('invalid');
   if (ctx.by !== 'family' && ctx.by !== 'staff') return fail('invalid');
   if (typeof ctx.actor !== 'string' || ctx.actor.trim() === '') return fail('invalid');
   if (ctx.by === 'staff' && (ctx.reason ?? '').trim() === '') return fail('invalid');
-  if (ctx.by === 'family' && edits.some((e) => e?.type !== 'cast_set')) return fail('invalid');
+  // 家庭から通すのは、作品を足す・やめる（cast_set）と家族を足す（person_add）だけ
+  if (ctx.by === 'family' && edits.some((e) => e?.type !== 'cast_set' && e?.type !== 'person_add')) return fail('invalid');
 
   const eventKey = String(h0.event_key);
   const at = nowUtcIso(now);
   const today = todayJst(now);
   const reason = ctx.by === 'staff' ? (ctx.reason ?? '').trim() : null;
+  // 家族を足す人：形をそろえ（全角の数字・ハイフンの生年月日は半角に）、事前登録の特別な料金は書き込みの前に出す（submitEntry と同じ）
+  const adds = edits.flatMap((e) => (e?.type === 'person_add' ? [cleanNewPerson(e.person)] : []));
+  if (adds.some((a) => a === null)) return fail('invalid');
+  const addPeople = adds as NewPersonInput[];
+  const addClasses = addPeople.length > 0 ? (await buildEntryFeePeople(eventKey, addPeople)).presetClasses : [];
+  let addIdx = 0;
+  const added: { personId: number; person: NewPersonInput }[] = [];
   let out: { totalBefore: number; totalAfter: number; changed: Set<string> };
   try {
     out = await withWriteTx(async (tx) => {
@@ -676,6 +748,26 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
             await tx.execute({ sql: `UPDATE recital_households SET ${sets.join(', ')} WHERE id = ?`, args: [...args, householdId] });
             await log({ action: 'contact_edit', before, after });
           }
+        } else if (e?.type === 'person_add') {
+          const person = addPeople[addIdx];
+          const feeClass = addClasses[addIdx] ?? null;
+          addIdx++;
+          const errs: Record<string, string> = {};
+          validatePerson(errs, '', person, settings, works as Map<number, { entry_mode: string; status: string }>, today);
+          if (person.works.length > settings.max_works_per_person) throw new EditFail('max_works', errs);
+          if (Object.keys(errs).length > 0) throw new EditFail('invalid', errs);
+          // 同じ世帯に同じ人（カナ＋生年月日）がもういる時は足さない（二度押しの守りは呼ぶ側の replay。ここは書き込みの中の最後の守り）
+          const key = `${personKey(person.lastKana, person.firstKana)}|${person.birthday}`;
+          if ([...people.values()].some((q) => `${personKey(q.last_kana, q.first_kana)}|${q.birthday}` === key)) throw new EditFail('invalid');
+          const { personId } = await insertPersonTx(tx, {
+            eventKey, householdId, person, source: ctx.by === 'family' ? 'mypage' : 'staff', now, feeClass,
+          });
+          people.set(personId, { id: personId, last_kana: person.lastKana.trim(), first_kana: person.firstKana.trim(), birthday: person.birthday });
+          for (const w of person.works) casts.set(`${personId}:${w.workId}`, { id: 0, personId, workId: w.workId, status: w.status });
+          // 記録には名前・生年月日を入れない（人の id と作品の id だけ）
+          await log({ action: 'person_added', personId, after: { personId, works: person.works.map((w) => w.workId) } });
+          added.push({ personId, person });
+          changed.add('person_add');
         } else {
           throw new EditFail('invalid');
         }
@@ -691,9 +783,22 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
       return { totalBefore: r.totalBefore, totalAfter: r.totalAfter, changed };
     });
   } catch (e) {
-    if (e instanceof EditFail) return fail(e.code);
+    if (e instanceof EditFail) return fail(e.code, e.fieldErrors);
     if (e instanceof DryRunDone) return e.result;
     throw e;
+  }
+
+  // 足した人の会員の照合（書き込みのあと。失敗しても人は入っている＝pending のまま。submitEntry と同じ）
+  if (added.length > 0) {
+    try {
+      const members = await loadMembersLite();
+      await batch(added.map((a) => {
+        const m = matchMember(a.person, members);
+        return { sql: 'UPDATE recital_people SET member_id = ?, match_status = ? WHERE id = ?', args: [m.status === 'auto' ? m.memberId : null, m.status, a.personId] };
+      }));
+    } catch (e) {
+      console.error(`[recital] 照合に失敗しました household=${householdId}`, errText(e));
+    }
   }
 
   // 書き込みのあと（失敗しても直しは成り立っている）

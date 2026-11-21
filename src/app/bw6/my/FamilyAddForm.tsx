@@ -1,0 +1,235 @@
+'use client';
+
+// BW6 発表会のマイページの「ご家族を足す」（段階2 Task 8。設計書 2549〜2562行・2259行）。
+// 入れる物は申込フォームの画面2〜4と同じ（姓・名／セイ・メイ／生年月日／インスタ／作品の「出る・迷っている」／Tシャツ）。見た目も申込フォームの部品にそろえる。
+// 順は「えらぶ → 金額を見る（previewFamilyAddAction・書かない）→ 決定」。通すかどうかの確かめは全部サーバ（ここは見せ方だけ）。
+// 二度押しは、ここでボタンを止めるのと、サーバの applyFamilyAdd（同じ人がもういれば前の結果を返す）の2つで守る。
+// サーバのファイルの型は import type で読む。
+import { useRef, useState, useTransition, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import type { PublicWork } from '@/lib/recitalFamilyDb';
+import { toKatakana } from '@/lib/recitalEntryForm';
+import { yenJa } from '@/lib/recitalPublic';
+import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { WorkCard } from '@/components/recital/WorkCard';
+import { previewFamilyAddAction, saveFamilyAddAction, type FamilyAddInput } from './actions';
+
+const btnPrimary = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
+const btnSecondary = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
+const stopCls = 'rounded-xl border-2 border-brand-600 bg-brand-50 p-4 text-sm font-bold leading-relaxed text-navy-700';
+const errCls = 'mt-1 block text-sm font-bold text-red-700';
+const FAMILY_BEST_LINE = 'ご家族の中で、いちばんお得になる組み合わせで計算しています。';
+const FAILED = 'もう一度押してください';
+
+type Choice = 'in' | 'maybe' | 'out';
+type Preview = { totalBefore: number; totalAfter: number; remainingAfter: number };
+type Draft = { lastName: string; firstName: string; lastKana: string; firstKana: string; birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, Choice> };
+
+const EMPTY: Draft = { lastName: '', firstName: '', lastKana: '', firstKana: '', birthday: '', instaHandle: '', tshirtSize: null, works: {} };
+
+function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="block text-sm font-bold text-navy-700">{label}</span>
+      {hint && <span className="mt-0.5 block text-xs leading-relaxed text-navy-700">{hint}</span>}
+      <span className="mt-1 block">{children}</span>
+      {error && <span className={errCls}>{error}</span>}
+    </label>
+  );
+}
+
+export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWorks: number; tshirtSizes: string[]; todayYmd: string }) {
+  const { token, works, maxWorks, tshirtSizes, todayYmd } = props;
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [d, setD] = useState<Draft>(EMPTY);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [samePerson, setSamePerson] = useState(false);
+  const [confirmSame, setConfirmSame] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [done, setDone] = useState(false);
+  const [busy, startTransition] = useTransition();
+  const saving = useRef(false);
+
+  // 中身を変えたら、出した金額と確かめは消す（古い金額で決定させない）
+  const update = (f: (x: Draft) => Draft) => {
+    setD(f);
+    setPreview(null);
+    setError(null);
+    setDone(false);
+  };
+  const chosen = Object.values(d.works).filter((v) => v === 'in' || v === 'maybe').length;
+  const input = (): FamilyAddInput => ({
+    lastName: d.lastName.trim(), firstName: d.firstName.trim(), lastKana: toKatakana(d.lastKana).trim(), firstKana: toKatakana(d.firstKana).trim(),
+    birthday: d.birthday, instaHandle: d.instaHandle.trim() === '' ? null : d.instaHandle.trim(), tshirtSize: tshirtSizes.length > 0 ? d.tshirtSize : null,
+    works: Object.entries(d.works).filter(([, v]) => v === 'in' || v === 'maybe').map(([id, v]) => ({ workId: Number(id), status: v as 'in' | 'maybe' })),
+  });
+  const showFail = (r: { code: string; message: string; fieldErrors?: Record<string, string> }) => {
+    if (r.code === 'same_person') { setSamePerson(true); setError(null); return; }
+    setFieldErrors(r.fieldErrors ?? {});
+    setError(r.message);
+  };
+
+  const look = () => {
+    setError(null);
+    setPreview(null);
+    setFieldErrors({});
+    startTransition(async () => {
+      try {
+        const r = await previewFamilyAddAction(token, input(), confirmSame);
+        if (!r.ok) { showFail(r); return; }
+        setPreview({ totalBefore: r.totalBefore, totalAfter: r.totalAfter, remainingAfter: r.remainingAfter });
+      } catch {
+        setError(FAILED);
+      }
+    });
+  };
+
+  const save = () => {
+    if (saving.current) return;
+    saving.current = true;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const r = await saveFamilyAddAction(token, input(), confirmSame);
+        if (!r.ok) { setPreview(null); showFail(r); return; }
+        setD(EMPTY);
+        setPreview(null);
+        setSamePerson(false);
+        setConfirmSame(false);
+        setDone(true);
+        setOpen(false);
+        router.refresh();
+      } catch {
+        setError(FAILED);
+      } finally {
+        saving.current = false;
+      }
+    });
+  };
+
+  if (!open) {
+    return (
+      <div className="space-y-3">
+        {done && <p className={msgCls}>ご家族を足しました。変更の控えをメールでお送りします。</p>}
+        <button type="button" className={btnSecondary} onClick={() => { setOpen(true); setDone(false); }}>
+          ご家族を足す
+        </button>
+      </div>
+    );
+  }
+
+  const [by = '', bm = '', bd = ''] = d.birthday ? d.birthday.split('-') : [];
+  const setBirth = (part: 0 | 1 | 2, v: string) => {
+    const parts = [by, bm, bd];
+    parts[part] = v;
+    update((x) => ({ ...x, birthday: parts.every((s) => s === '') ? '' : parts.join('-') }));
+  };
+  const thisYear = Number(todayYmd.slice(0, 4));
+  const years = Array.from({ length: 91 }, (_, i) => String(thisYear - i));
+  const kanaInput = (value: string, onChange: (v: string) => void, placeholder: string) => (
+    <input type="text" className={RECITAL_INPUT_CLS} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onBlur={(e) => onChange(toKatakana(e.target.value))} />
+  );
+  const fe = (k: string) => fieldErrors[k];
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs">パンフレットとエンドロールに載ります</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="姓" error={fe('lastName')}>
+          <input type="text" className={RECITAL_INPUT_CLS} value={d.lastName} onChange={(e) => update((x) => ({ ...x, lastName: e.target.value }))} />
+        </Field>
+        <Field label="名" error={fe('firstName')}>
+          <input type="text" className={RECITAL_INPUT_CLS} value={d.firstName} onChange={(e) => update((x) => ({ ...x, firstName: e.target.value }))} />
+        </Field>
+        <Field label="セイ" error={fe('lastKana')}>
+          {kanaInput(d.lastKana, (v) => update((x) => ({ ...x, lastKana: v })), 'ヤマダ')}
+        </Field>
+        <Field label="メイ" error={fe('firstKana')}>
+          {kanaInput(d.firstKana, (v) => update((x) => ({ ...x, firstKana: v })), 'ハナコ')}
+        </Field>
+      </div>
+      <div>
+        <span className="block text-sm font-bold">生年月日</span>
+        <div className="mt-1 grid grid-cols-[2fr_1fr_1fr] gap-2">
+          <select aria-label="年" className={RECITAL_INPUT_CLS} value={by} onChange={(e) => setBirth(0, e.target.value)}>
+            <option value="">年</option>
+            {years.map((y) => <option key={y} value={y}>{y}年</option>)}
+          </select>
+          <select aria-label="月" className={RECITAL_INPUT_CLS} value={bm} onChange={(e) => setBirth(1, e.target.value)}>
+            <option value="">月</option>
+            {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map((m) => <option key={m} value={m}>{Number(m)}月</option>)}
+          </select>
+          <select aria-label="日" className={RECITAL_INPUT_CLS} value={bd} onChange={(e) => setBirth(2, e.target.value)}>
+            <option value="">日</option>
+            {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((x) => <option key={x} value={x}>{Number(x)}日</option>)}
+          </select>
+        </div>
+        <p className="mt-1 text-xs">生年月日は、学年べつの名簿、控室の部屋分け、会員の確認に使います</p>
+        {fe('birthday') && <p className={errCls}>{fe('birthday')}</p>}
+      </div>
+      <Field label="Instagram（任意）" hint="お子さまのアカウントが無いときは、保護者の方のものでもかまいません（どなたのものか、書いてください）。">
+        <input type="text" autoCapitalize="none" autoCorrect="off" className={RECITAL_INPUT_CLS} value={d.instaHandle} placeholder="@boom_sendai（母）" onChange={(e) => update((x) => ({ ...x, instaHandle: e.target.value }))} />
+      </Field>
+
+      <div className="space-y-2">
+        <span className="block text-sm font-bold">作品をえらぶ（1人{maxWorks}作品まで）</span>
+        <p className="text-xs leading-relaxed">分からないときは、『まだ迷っている』で大丈夫です。あとから変えられます。</p>
+        {works.map((w) => {
+          const v = d.works[w.id] ?? 'out';
+          return (
+            <WorkCard
+              key={w.id}
+              work={w}
+              value={v}
+              onChange={(x) => update((y) => ({ ...y, works: { ...y.works, [w.id]: x } }))}
+              disabled={chosen >= maxWorks && v === 'out'}
+            />
+          );
+        })}
+        {fe('works') && <p className={errCls}>{fe('works')}</p>}
+      </div>
+
+      {tshirtSizes.length > 0 && (
+        <Field label="Tシャツのサイズ" hint="色は、デザインが決まったらお知らせします" error={fe('tshirtSize')}>
+          <select className={RECITAL_INPUT_CLS} value={d.tshirtSize ?? ''} onChange={(e) => update((x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
+            <option value="">あとで決める</option>
+            {tshirtSizes.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </Field>
+      )}
+
+      {samePerson && (
+        <div className={stopCls}>
+          <p>同じお名前・同じ生年月日のお申し込みが、もうあります。ご家族が申し込んでいないか、確かめてください。</p>
+          <label className="mt-3 flex items-center gap-3">
+            <input type="checkbox" className="h-5 w-5 accent-navy-700" checked={confirmSame} onChange={(e) => { setConfirmSame(e.target.checked); setPreview(null); }} />
+            それでも進む
+          </label>
+        </div>
+      )}
+      {error && <p className={msgCls}>{error}</p>}
+
+      {!preview && (
+        <button type="button" className={btnSecondary} disabled={busy || chosen === 0 || (samePerson && !confirmSame)} onClick={look}>
+          金額を見る
+        </button>
+      )}
+      {preview && (
+        <div className="space-y-3 rounded-xl border border-sand-300 bg-sand-100 p-4 text-navy-700">
+          <p className="text-base font-bold">ご家族の合計　{yenJa(preview.totalBefore)} → {yenJa(preview.totalAfter)}</p>
+          <p className="text-base font-bold">足したあとのお支払いの残り　{yenJa(preview.remainingAfter)}</p>
+          <p className="text-xs">{FAMILY_BEST_LINE}</p>
+          <button type="button" className={btnPrimary} disabled={busy} onClick={save}>
+            決定する
+          </button>
+        </div>
+      )}
+      <button type="button" className="block w-full text-center text-sm font-bold text-navy-700 underline" disabled={busy} onClick={() => { setOpen(false); setD(EMPTY); setPreview(null); setSamePerson(false); setConfirmSame(false); setError(null); setFieldErrors({}); }}>
+        やめる
+      </button>
+    </div>
+  );
+}

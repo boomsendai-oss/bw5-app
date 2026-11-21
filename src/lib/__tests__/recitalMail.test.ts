@@ -337,6 +337,28 @@ it('変更の控え：前の控えより後の変えた記録から「変わっ�
   expect(c.text).not.toContain('TEST-BANK-TEXT');
 });
 
+it('マイページでできることの行に「ご家族を足す」が入る（段階2 Task 8）', async () => {
+  const hid = await seedHousehold('t-mail', { total: 26500, cast: 'in' });
+  await mail.sendRecitalMail({ kind: 'receipt', householdId: hid }, at('2026-12-20 10:00'));
+  expect(lastCall().text).toContain('■ マイページ（お支払い、インスタ、作品を足す・やめる、ご家族を足すはこちら）');
+});
+
+it('変更の控え：家族を足したら「足した人」の行が出る（段階2 Task 8）', async () => {
+  const entry = await import('../recitalEntryDb');
+  const hid = await seedHousehold('t-mail', { total: 26500, cast: 'in' });
+  await mail.sendRecitalMail({ kind: 'receipt', householdId: hid });
+  const w02 = Number((await core.getOne("SELECT id FROM recital_works WHERE event_key = 't-mail' AND work_code = 'W02'")).id);
+  const w03 = Number((await core.getOne("SELECT id FROM recital_works WHERE event_key = 't-mail' AND work_code = 'W03'")).id);
+  sendEmailNoBcc.mockClear();
+  const r = await entry.applyHouseholdEdits(hid, [{
+    type: 'person_add',
+    person: { lastName: 'テスト', firstName: 'ツギ', lastKana: 'テスト', firstKana: 'ツギ', birthday: '2016-02-02', category: 'student', tshirtSize: null, instaHandle: null, works: [{ workId: w02, status: 'in' }, { workId: w03, status: 'maybe' }] },
+  }], { actor: 'family', by: 'family' });
+  expect(r.ok).toBe(true);
+  expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
+  expect(lastCall().text).toContain('テスト ツギを、ご家族に足しました（『作品B（W02）』『作品C（W03）』）');
+});
+
 it('countRecitalMailsToday：夜に待ちになって次の朝に出したメールは、出した日に数える', async () => {
   await seedRecitalTestEvent('t-mail-day');
   const hid = await seedHousehold('t-mail-day', { total: 26500, cast: 'in' });

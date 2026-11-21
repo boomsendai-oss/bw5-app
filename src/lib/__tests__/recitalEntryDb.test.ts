@@ -617,3 +617,82 @@ describe('決まり', () => {
     expect((await core.getOne('SELECT edit_token t FROM recital_households WHERE id=?', [id])).t).toBe(old);
   });
 });
+
+// ---------- 段階2 Task 8：マイページの「家族を足す」（person_add） ----------
+
+describe('person_add（家族を足す）', () => {
+  let addSeq = 0;
+  /** 足す人（カナは毎回ちがう名にする）。作品は W01 を「出る」 */
+  const newKid = (over = {}) => {
+    addSeq++;
+    return {
+      lastName: 'テスト', firstName: `タス${addSeq}`, lastKana: 'テスト', firstKana: `タス${'アイウエオカキクケコ'[addSeq % 10]}${'サシスセソタチツテト'[Math.floor(addSeq / 10) % 10]}`,
+      birthday: '2016-06-01', category: 'student' as const, tshirtSize: null, instaHandle: null,
+      works: [{ workId: W.W01, status: 'in' as const }] as { workId: number; status: 'in' | 'maybe' }[], ...over,
+    };
+  };
+  const add = (id: number, person: ReturnType<typeof newKid>, o: { dryRun?: boolean; now?: Date } = {}) =>
+    entry.applyHouseholdEdits(id, [{ type: 'person_add', person }], { actor: 'family', by: 'family', now: o.now ?? NOW, dryRun: o.dryRun });
+
+  it('person_add：人が1人増え、1人目が入れかわって合計 32,500 → 37,500、差額 5,000 が残りに出る（払ったあと）', async () => {
+    const id = await apply(['W01', 'W02']); await pay(id, 32500);
+    const sister = newKid({ works: [{ workId: W.W03, status: 'in' }] });
+    expect(await add(id, sister, { dryRun: true })).toEqual({ ok: true, totalBefore: 32500, totalAfter: 37500, remainingBefore: 0, remainingAfter: 5000 });
+    expect(await core.getAll("SELECT id FROM recital_people WHERE household_id=? AND status='active'", [id])).toHaveLength(1);
+    expect(await add(id, sister)).toEqual({ ok: true, totalBefore: 32500, totalAfter: 37500 });
+    expect((await money(id)).m).toEqual({ total: 37500, paid: 32500, remaining: 5000, overpaid: 0 });
+    const ps = await core.getAll("SELECT id, seq, category, match_status, display_name, name_ok FROM recital_people WHERE household_id=? AND status='active' ORDER BY seq", [id]);
+    expect(ps).toHaveLength(2);
+    expect(Number(ps[1].seq)).toBeGreaterThan(Number(ps[0].seq));
+    expect(ps[1]).toMatchObject({ category: 'student', display_name: `テスト ${sister.firstName}`, name_ok: 1 });
+    expect(ps[1].match_status).not.toBe('pending'); // 照合は書き込みのあと
+    const casts = await core.getAll('SELECT work_id, status, decided_at FROM recital_casts WHERE person_id=?', [Number(ps[1].id)]);
+    expect(casts.map((c) => [Number(c.work_id), c.status, c.decided_at != null])).toEqual([[W.W03, 'in', true]]);
+  });
+
+  it('person_add：全角の生年月日「２０１５－０４－０１」を半角と同じに読む', async () => {
+    const id = await apply(['W01']);
+    expect((await add(id, newKid({ birthday: '２０１５－０４－０１' }))).ok).toBe(true);
+    const p = await core.getOne("SELECT birthday FROM recital_people WHERE household_id=? ORDER BY seq DESC LIMIT 1", [id]);
+    expect(p.birthday).toBe('2015-04-01');
+  });
+
+  it('person_add：生年月日が今日より後・作品 6つ・選べない作品は invalid／max_works', async () => {
+    const id = await apply(['W01']);
+    const before = await core.getAll('SELECT id FROM recital_people WHERE household_id=?', [id]);
+    const r1 = await add(id, newKid({ birthday: '2026-12-21' }));
+    expect(r1).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { birthday: '生年月日を確かめてください' } });
+    const six = ['W01', 'W02', 'W03', 'W04', 'W05', 'W06'].map((c) => ({ workId: W[c], status: 'in' as const }));
+    expect(await add(id, newKid({ works: six }))).toMatchObject({ ok: false, code: 'max_works', message: '1人5作品までです。' });
+    for (const c of ['W09', 'W10', 'W12']) {
+      expect(await add(id, newKid({ works: [{ workId: W[c], status: 'in' }] }))).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選べない作品があります' } });
+    }
+    expect(await add(id, newKid({ lastKana: 'abc' }))).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { lastKana: 'カタカナで入力してください' } });
+    expect(await core.getAll('SELECT id FROM recital_people WHERE household_id=?', [id])).toHaveLength(before.length);
+  });
+
+  it('person_add：家庭からは cast_set と person_add だけ。締切のあとの家庭は closed', async () => {
+    const id = await apply(['W01']);
+    expect(await add(id, newKid(), { now: new Date('2027-02-01T00:00:00+09:00') })).toMatchObject({ ok: false, code: 'closed' });
+    expect(await entry.applyHouseholdEdits(id, [{ type: 'contact', fields: { phone: '09011112222' } }], { actor: 'family', by: 'family', now: NOW })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('person_add：スタッフが足した人の出演の source は staff', async () => {
+    const id = await apply(['W01']);
+    expect((await entry.applyHouseholdEdits(id, [{ type: 'person_add', person: newKid() }], { actor: 'TARO', by: 'staff', reason: 'LINEで聞いた', now: NOW })).ok).toBe(true);
+    const c = await core.getOne("SELECT c.source FROM recital_casts c JOIN recital_people p ON p.id=c.person_id WHERE p.household_id=? ORDER BY c.id DESC LIMIT 1", [id]);
+    expect(c.source).toBe('staff');
+  });
+
+  it('insertPersonTx：人と出演を入れ、seq は発表会の中の次の番号', async () => {
+    const id = await apply(['W01']);
+    const max = Number((await core.getOne("SELECT MAX(seq) n FROM recital_people WHERE event_key='t-entry'")).n);
+    const { personId } = await core.withWriteTx((tx) => entry.insertPersonTx(tx, {
+      eventKey: 't-entry', householdId: id, person: newKid({ works: [{ workId: W.W02, status: 'maybe' }], instaHandle: '  @x ' }), source: 'mocchin', now: NOW,
+    }));
+    const p = await core.getOne('SELECT seq, insta_handle, match_status, created_at FROM recital_people WHERE id=?', [personId]);
+    expect(p).toMatchObject({ seq: max + 1, insta_handle: '@x', match_status: 'pending', created_at: NOW.toISOString() });
+    const c = await core.getOne('SELECT work_id, status, source, decided_at FROM recital_casts WHERE person_id=?', [personId]);
+    expect(c).toMatchObject({ work_id: W.W02, status: 'maybe', source: 'mocchin', decided_at: null });
+  });
+});
