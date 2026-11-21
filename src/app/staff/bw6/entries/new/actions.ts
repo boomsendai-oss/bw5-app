@@ -5,7 +5,7 @@
 // 受付の状態・中身・同じ電話／人／メール・金額・整理番号・控えのメールは submitEntryByStaff（recitalEntryDb.ts）の中でやる（ここで重ねて書かない）。
 // 鍵（edit_token）・メール・電話はログに出さない。返すのは世帯の id・整理番号・合計・見え方だけ（マイページの URL は世帯の画面で写す）。
 import { revalidatePath } from 'next/cache';
-import { jstToMs, pickStaffEventKey, RECITAL_STAFF_NAMES } from '@/lib/recital';
+import { pickStaffEventKey, receivedAtToIso, RECITAL_STAFF_NAMES } from '@/lib/recital';
 import { submitEntryByStaff, type EntryPersonInput } from '@/lib/recitalEntryDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 
@@ -25,14 +25,6 @@ export type StaffEntryInput = {
 export type StaffEntryResult =
   | { ok: true; householdId: number; refCode: string; total: number; replay: boolean }
   | { ok: false; code: string; message: string; fieldErrors?: Record<string, string> };
-
-/** datetime-local の JST → UTC ISO。空は null、読めなければ undefined */
-function receivedAtToIso(v: string): string | null | undefined {
-  if (typeof v !== 'string' || v.trim() === '') return null;
-  const ms = jstToMs(v.trim().replace('T', ' '));
-  if (Number.isNaN(ms)) return undefined;
-  return new Date(ms).toISOString();
-}
 
 export async function submitStaffEntryAction(ev: string, x: StaffEntryInput): Promise<StaffEntryResult> {
   await requireRecitalStaff();

@@ -149,12 +149,19 @@ export async function countUnconfirmedTargets(eventKey: string, now: Date): Prom
   return keys.filter((k) => !done.has(k)).length;
 }
 
+/** メールの無い世帯（スタッフが代わりに申し込んだ世帯など）の id。家庭宛の催促系は積まない（deliver の no_address は守りとして残す。段階2 Task 20） */
+async function noAddressHouseholds(eventKey: string): Promise<Set<number>> {
+  const rows = await getAll("SELECT id FROM recital_households WHERE event_key = ? AND (email IS NULL OR trim(email) = '')", [eventKey]);
+  return new Set(rows.map((r) => Number(r.id)));
+}
+
 /**
  * 催促（②）と「イ」を待ちに積む（積むだけ。出すのは flushWaitingMails）。全部の世帯にかかる止め（①の失敗・取り込みが古い朝・催促を止める・夜8時）は呼ぶ側が見る。
  * - 「払う」が開いていない（payGate が open でない。pay_ok_at が空の日など）は何も積まない（Task 16 の申し送り4）。
  * - unconfirmed：先に「イ」（bank_unconfirmed）。積んだ世帯は、その朝の②で unconfirmed_today になる。
  * - excludeHouseholds：②（kinds）を積まない世帯（その朝の見送りが落ちた世帯。Task 19 直しの1回目。追い打ち・翌朝で積まれる）。
  * - kinds：今日の催促（remindToday）のうち kinds に入っている物。送らない世帯は remindSkipReason（review で止めた世帯は skippedByReview に数える）。
+ * - メールの無い世帯には、イも②も積まない（noAddressHouseholds）。
  * considered＝②で見た世帯の数（今日が②の日でなければ 0）／queued＝積んだ数（イもふくむ）／duplicate＝もう積んであった数。
  */
 export async function queueRemindMails(
@@ -166,6 +173,7 @@ export async function queueRemindMails(
   const f = await loadFactsCore(eventKey, now);
   if (payGate(f.s, now.getTime()) !== 'open') return out;
   const today = todayJst(now);
+  const noAddress = await noAddressHouseholds(eventKey);
 
   const put = async (kind: MailKind, householdId: number, dedupeKey: string): Promise<'waiting' | 'duplicate' | 'error'> => {
     try {
@@ -182,6 +190,7 @@ export async function queueRemindMails(
 
   if (opts.unconfirmed) {
     for (const c of unconfirmedCandidates(f, now)) {
+      if (noAddress.has(c.h.householdId)) continue;
       if ((await put('bank_unconfirmed', c.h.householdId, c.dedupeKey)) === 'waiting') {
         out.unconfirmedQueued++;
         c.h.unconfirmedToday = true;
@@ -193,7 +202,7 @@ export async function queueRemindMails(
   if (plan.length > 0) out.considered = f.households.length;
   for (const p of plan) {
     for (const h of f.households) {
-      if (opts.excludeHouseholds?.includes(h.householdId)) continue;
+      if (opts.excludeHouseholds?.includes(h.householdId) || noAddress.has(h.householdId)) continue;
       const why = remindSkipReason(h, { kind: p.kind, now, s: f.s });
       if (why === 'review') { out.skippedByReview++; continue; }
       if (why !== null) continue;
@@ -241,7 +250,9 @@ export async function queueMaybeNotices(eventKey: string, now: Date): Promise<{ 
   const f = await loadFactsCore(eventKey, now);
   const today = todayJst(now);
   if (f.s.remind_paused || !remindToday(f.s, today).some((p) => p.kind === 'maybe_notice')) return out;
+  const noAddress = await noAddressHouseholds(eventKey);
   for (const h of f.households) {
+    if (noAddress.has(h.householdId)) continue;
     if (remindSkipReason(h, { kind: 'maybe_notice', now, s: f.s }) !== null || maybeNoticeSkip(h, f.s) !== null) continue;
     try {
       const r = await sendRecitalMail({ kind: 'maybe_notice', householdId: h.householdId, dedupeKey: remindDedupeKey('maybe_notice', h.householdId, { dateJst: today }), forceWait: true }, now);

@@ -61,7 +61,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export default function StaffEntryForm({ ev, works, settings }: { ev: string; works: StaffEntryWork[]; settings: Settings }) {
+/** afterClose＝締切のあと（「まだ迷っている」は出さない。次の朝の見送りで黙って passed になるため。サーバも断る） */
+export default function StaffEntryForm({ ev, works, settings, afterClose }: { ev: string; works: StaffEntryWork[]; settings: Settings; afterClose: boolean }) {
   const [submitKey] = useState(newKey);
   const [contact, setContact] = useState({ lastName: '', firstName: '', lastKana: '', firstKana: '', email: '', phone: '' });
   const [people, setPeople] = useState<PersonDraft[]>([emptyPerson()]);
@@ -205,7 +206,7 @@ export default function StaffEntryForm({ ev, works, settings }: { ev: string; wo
                       >
                         <option value="">出ない</option>
                         <option value="in">出る</option>
-                        <option value="maybe">まだ迷っている</option>
+                        {!afterClose && <option value="maybe">まだ迷っている</option>}
                       </select>
                     </li>
                   );
@@ -250,18 +251,18 @@ export default function StaffEntryForm({ ev, works, settings }: { ev: string; wo
           </div>
         )}
         <label className="flex items-start gap-3 text-sm font-bold">
-          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} />
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={consentChecked} onChange={(e) => { setConsentChecked(e.target.checked); setArmed(false); }} />
           家庭の人に同意の文を見せて、口で確かめました（お支払いのあとはお返しできないことも）
         </label>
         {askNotFamily && (
           <label className="flex items-start gap-3 text-sm font-bold">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={confirmNotFamily} onChange={(e) => setConfirmNotFamily(e.target.checked)} />
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={confirmNotFamily} onChange={(e) => { setConfirmNotFamily(e.target.checked); setArmed(false); }} />
             同じ電話番号の世帯は、この家族ではないと確かめました
           </label>
         )}
         {askSamePerson && (
           <label className="flex items-start gap-3 text-sm font-bold">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={confirmSamePerson} onChange={(e) => setConfirmSamePerson(e.target.checked)} />
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={confirmSamePerson} onChange={(e) => { setConfirmSamePerson(e.target.checked); setArmed(false); }} />
             同じ名前・同じ生年月日の人は、別の人だと確かめました（進むと「同じ人かも」に出ます）
           </label>
         )}
@@ -269,13 +270,13 @@ export default function StaffEntryForm({ ev, works, settings }: { ev: string; wo
 
       <section className={BOX}>
         <Field label="理由（必ず）" hint="例：公式LINEで相談・教室で受けた">
-          <input type="text" className={RECITAL_INPUT_CLS} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <input type="text" className={RECITAL_INPUT_CLS} value={reason} onChange={(e) => { setReason(e.target.value); setArmed(false); }} />
         </Field>
         <Field label="家庭から聞いた日時（任意）">
-          <input type="datetime-local" className={RECITAL_INPUT_CLS} value={receivedAtJst} onChange={(e) => setReceivedAtJst(e.target.value)} />
+          <input type="datetime-local" className={RECITAL_INPUT_CLS} value={receivedAtJst} onChange={(e) => { setReceivedAtJst(e.target.value); setArmed(false); }} />
         </Field>
         <div className="flex flex-wrap items-center gap-3">
-          <StaffNamePicker value={staffName} onChange={setStaffName} />
+          <StaffNamePicker value={staffName} onChange={(n) => { setStaffName(n); setArmed(false); }} />
           {!armed ? (
             <button type="button" className={BTN_MAIN} disabled={!ready || pending} onClick={() => setArmed(true)}>申し込む</button>
           ) : (

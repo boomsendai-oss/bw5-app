@@ -8,7 +8,7 @@
 // 段階2 Task 7 は、出演とりやめ・取りやめを戻す・返金を記録・返す分を作る（6番）・この世帯は待つ・延長を、ファイルの終わりに足した。
 import { revalidatePath } from 'next/cache';
 import { isIsoDate, todayJst } from '@/lib/dateJst';
-import { RECITAL_STAFF_NAMES, jstToMs, recitalMyUrl, type FeeClass } from '@/lib/recital';
+import { RECITAL_STAFF_NAMES, jstToMs, receivedAtToIso, recitalMyUrl, type FeeClass } from '@/lib/recital';
 import { cancelBankPayment } from '@/lib/recitalBankDb';
 import { loadHouseholdDetail, searchHouseholds, type HouseholdHit } from '@/lib/recitalDb';
 import { applyHouseholdEdits, changeHouseholdEmail, type HouseholdEdit } from '@/lib/recitalEntryDb';
@@ -45,14 +45,6 @@ async function activeCheck(householdId: number): Promise<string | null> {
 
 function done(householdId: number): void {
   revalidatePath('/staff/bw6/entries/' + householdId);
-}
-
-/** datetime-local の 'YYYY-MM-DDTHH:MM'（JST）→ UTC ISO。空は null、読めなければ NaN の印として undefined */
-function receivedAtToIso(v: string | null): string | null | undefined {
-  if (v == null || v.trim() === '') return null;
-  const ms = jstToMs(v.trim().replace('T', ' '));
-  if (Number.isNaN(ms)) return undefined;
-  return new Date(ms).toISOString();
 }
 
 /**

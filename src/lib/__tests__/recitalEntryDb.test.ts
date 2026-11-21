@@ -746,6 +746,32 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
     expect(log).toMatchObject({ is_exception: 0 });
   });
 
+  it('締切のあと（closed）は「まだ迷っている」を受けない・受付の間は受ける（直しの2回目）', async () => {
+    const maybe = () => ssub({ people: [skid({ works: [{ workId: S.W01, status: 'in' }, { workId: S.W02, status: 'maybe' }] })] });
+    expect(await entry.submitEntryByStaff(maybe(), X, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '締切のあとは『出る』だけ選べます' } });
+    expect(await entry.submitEntryByStaff(maybe(), X, NOW)).toMatchObject({ ok: true, total: 26500 });
+  });
+
+  it('受付前でもスタッフは作れて is_exception=1（直しの2回目）', async () => {
+    const { workIds: B } = await seedRecitalTestEvent('t-entry-staff-before', { settings: { entry_open_at: '2026-12-25 12:00' } });
+    const s = { ...ssub(), eventKey: 't-entry-staff-before', people: [skid({ works: [{ workId: B.W01, status: 'in' }] })] };
+    const r = await entry.submitEntryByStaff(s, X, NOW);
+    expect(r).toMatchObject({ ok: true, total: 26500 });
+    expect(await core.getOne("SELECT is_exception FROM recital_changes WHERE household_id=? AND action='staff_entry'", [r.ok && r.householdId])).toMatchObject({ is_exception: 1 });
+  });
+
+  it('事前登録（特別な料金）の人をスタッフが入れると、その料金で請求ができる（直しの2回目）', async () => {
+    const m = await core.execute(
+      "INSERT INTO boom_members (hacomono_member_id, full_name, full_name_kana, birthday, status) VALUES ('t-20', 'テスト ヒキ', 'テスト ヒキ', '2013-08-08', 'active')",
+    );
+    await core.execute("INSERT INTO recital_fee_presets (event_key, member_id, fee_class, created_at) VALUES (?, ?, 'free', ?)", [EV, Number(m.lastInsertRowid), new Date().toISOString()]);
+    const r = await entry.submitEntryByStaff(ssub({ people: [skid({ lastKana: 'テスト', firstKana: 'ヒキ', birthday: '2013-08-08' })] }), X, AFTER);
+    expect(r).toMatchObject({ ok: true, total: 0 });
+    const p = await core.getOne('SELECT fee_class_override, match_status FROM recital_people WHERE household_id=?', [r.ok && r.householdId]);
+    expect(p).toMatchObject({ fee_class_override: 'free', match_status: 'auto' });
+    expect(await core.getOne("SELECT COALESCE(SUM(amount),0) AS t FROM recital_charges WHERE household_id=? AND status='active'", [r.ok && r.householdId])).toMatchObject({ t: 0 });
+  });
+
   it('メールが空でも作れる・email 列は NULL・控えのメールは出ない', async () => {
     for (const email of [null, '　']) {
       sendRecitalMail.mockClear();

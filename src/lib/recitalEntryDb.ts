@@ -19,6 +19,7 @@ import {
   parseRecitalSettings,
   RECITAL_STAFF_NAMES,
   type CastStatus,
+  type EntryPhase,
   type FeeClass,
   type HouseholdView,
   type RecitalSettings,
@@ -103,7 +104,7 @@ function checkKana(errors: Record<string, string>, key: string, v: string): void
  */
 function validate(
   s: Omit<EntrySubmission, 'consentAccepted' | 'contact'> & { contact: Omit<EntrySubmission['contact'], 'email'> & { email: string | null } }, settings: RecitalSettings, works: Map<number, WorkRow>, today: string,
-  mode: EntryMode,
+  mode: EntryMode, phase: EntryPhase,
 ): Record<string, string> {
   const e: Record<string, string> = {};
   const c = s.contact;
@@ -128,9 +129,18 @@ function validate(
 
   const people = Array.isArray(s.people) ? s.people : [];
   if (people.length < 1 || people.length > MAX_PEOPLE) e.people = `出る人は1〜${MAX_PEOPLE}人で入力してください`;
-  people.slice(0, MAX_PEOPLE).forEach((p, i) => validatePerson(e, `people.${i}.`, p, settings, works, today, mode.by));
+  people.slice(0, MAX_PEOPLE).forEach((p, i) => {
+    validatePerson(e, `people.${i}.`, p, settings, works, today, mode.by);
+    // 締切のあとにスタッフが入れる「まだ迷っている」は、次の朝の見送り（applyPassedAuto）で黙って passed になるので受けない（段階2 Task 20 直しの2回目の裁定）
+    if (mode.by === 'staff' && phase === 'closed' && !e[`people.${i}.works`] && Array.isArray(p.works) && p.works.some((w) => w.status === 'maybe')) {
+      e[`people.${i}.works`] = STAFF_AFTER_CLOSE_MAYBE;
+    }
+  });
   return e;
 }
+
+/** 締切のあとのスタッフの申込で「まだ迷っている」を選んだ時の文（仮） */
+export const STAFF_AFTER_CLOSE_MAYBE = '締切のあとは『出る』だけ選べます';
 
 /** スタッフの申込のメールが空（null か空白だけ。全角の空白も） */
 const isBlankEmail = (v: unknown) => v == null || (typeof v === 'string' && v.replace(/[\s\u3000]/g, '') === '');
@@ -409,7 +419,7 @@ async function createEntry(
   // 2. 中身
   const today = todayJst(now);
   const works = new Map((await listWorks(s.eventKey)).map((w) => [Number(w.id), w]));
-  const errors = validate(s, settings, works, today, mode);
+  const errors = validate(s, settings, works, today, mode, phase);
   if (Object.keys(errors).length > 0) return fail('invalid', errors);
 
   // 3. 同じ電話・同じ人

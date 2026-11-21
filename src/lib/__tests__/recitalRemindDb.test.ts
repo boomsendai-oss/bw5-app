@@ -377,16 +377,21 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
   });
 });
 
-describe('メールの無い世帯（段階2 Task 20 の直しの1回目）', () => {
-  it('催促の日が来ても failed にならず cancelled（no_address）・届かなかったメールの一覧に出ない', async () => {
+describe('メールの無い世帯（段階2 Task 20 の直しの1回目・2回目）', () => {
+  it('催促の日が来ても積まない（イも②も）・積まれた待ちは送る直前に cancelled（no_address）・届かなかったメールの一覧に出ない', async () => {
     const { listMailTrouble } = await import('../recitalMoneyView');
+    const { sendRecitalMail } = await import('../recitalMail');
     for (const isTest of [0, 1] as const) {
       sendEmailNoBcc.mockClear();
       const ek = await newEvent({ isTest });
       const none = await seedHousehold(ek, { total: 26500, cast: 'in' });
       await core.execute('UPDATE recital_households SET email = NULL WHERE id = ?', [none]);
+      await told(none, '2027-01-11 10:00', 26500); // イの対象にもなる印
       const has = await seedHousehold(ek, { total: 26500, cast: 'in' });
-      expect((await queueRemindMails(ek, JAN15, ALL)).queued).toBe(2);
+      expect(await queueRemindMails(ek, JAN15, ALL)).toMatchObject({ queued: 1, unconfirmedQueued: 0 });
+      expect((await logs(ek)).map((l) => Number(l.household_id))).toEqual([has]);
+      // 守り：ほかの道で待ちに積まれていても、送る直前に取りやめ
+      await sendRecitalMail({ kind: 'receipt', householdId: none, forceWait: true }, JAN15);
       expect(await flushWaitingMails(ek, JAN15, 20)).toEqual({ sent: 1, failed: 0 });
       const ls = await logs(ek);
       expect(ls.find((l) => Number(l.household_id) === none)).toMatchObject({ status: 'cancelled', error: 'no_address' });

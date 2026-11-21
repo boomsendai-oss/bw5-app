@@ -406,6 +406,17 @@ export function jstToMs(jst: string): number {
   return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h ?? 0) - 9, Number(mi ?? 0));
 }
 
+/**
+ * スタッフの画面の「家庭から聞いた日時」（datetime-local の 'YYYY-MM-DDTHH:MM'・JST）→ UTC ISO。
+ * 空は null、読めなければ undefined（呼ぶ側が「日時を確かめてください」にする）。代わりに直す・代わりに申し込むの両方が使う。
+ */
+export function receivedAtToIso(v: string | null | undefined): string | null | undefined {
+  if (v == null || typeof v !== 'string' || v.trim() === '') return null;
+  const ms = jstToMs(v.trim().replace('T', ' '));
+  if (Number.isNaN(ms)) return undefined;
+  return new Date(ms).toISOString();
+}
+
 /** その分の終わり／日付だけならその日 23:59:59.999（JST）。 */
 export function deadlineMs(jst: string): number {
   const base = jstToMs(jst);

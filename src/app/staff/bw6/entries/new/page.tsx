@@ -54,6 +54,7 @@ export default async function StaffEntryNewPage(props: { searchParams: Promise<R
             <StaffEntryForm
               ev={ev}
               works={choices}
+              afterClose={phase === 'closed'}
               settings={{
                 tshirtSizes: settings.tshirt_sizes,
                 maxWorks: settings.max_works_per_person,
