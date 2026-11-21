@@ -608,4 +608,12 @@ describe('決まり', () => {
     expect(token).toMatch(/^[0-9a-f]{48}$/); expect(token).not.toBe(old);
     expect(await core.getOne('SELECT id FROM recital_households WHERE edit_token=?', [old])).toBeNull();
   });
+  it('まとめた世帯の鍵を作り直すのは拒む（メールを直すのは段階1でもう拒んでいる）', async () => {
+    const id = await apply(['W01']);
+    await core.execute("UPDATE recital_households SET status = 'merged' WHERE id = ?", [id]);
+    const old = (await core.getOne('SELECT edit_token t FROM recital_households WHERE id=?', [id])).t;
+    await expect(entry.regenerateToken(id, 'TARO')).rejects.toThrow('recital_entry:not_active');
+    await expect(entry.changeHouseholdEmail(id, 'merged-new@example.com', 'TARO')).rejects.toThrow('recital_entry:not_active');
+    expect((await core.getOne('SELECT edit_token t FROM recital_households WHERE id=?', [id])).t).toBe(old);
+  });
 });

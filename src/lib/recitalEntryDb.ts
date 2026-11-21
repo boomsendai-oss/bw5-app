@@ -837,12 +837,14 @@ export async function changeHouseholdEmail(householdId: number, email: string, s
   return { token };
 }
 
-/** 鍵（マイページの URL）を作り直す。メールは送らない（スタッフが URL を写す） */
+/** 鍵（マイページの URL）を作り直す。メールは送らない（スタッフが URL を写す）。active でない世帯は recital_entry:not_active */
 export async function regenerateToken(householdId: number, staffName: string): Promise<{ token: string }> {
   const token = randomBytes(24).toString('hex');
   await withWriteTx(async (tx) => {
-    const [h] = await rowsOf(tx, 'SELECT event_key FROM recital_households WHERE id = ?', [householdId]);
+    const [h] = await rowsOf(tx, 'SELECT event_key, status FROM recital_households WHERE id = ?', [householdId]);
     if (!h) throw new Error('recital_entry:no_household');
+    // まとめた世帯（Task 20）の鍵は作り直さない（まとめ先の世帯で作り直す。changeHouseholdEmail と同じ守り）
+    if (String(h.status) !== 'active') throw new Error('recital_entry:not_active');
     await tx.execute({ sql: 'UPDATE recital_households SET edit_token = ? WHERE id = ?', args: [token, householdId] });
     await logChangeTx(tx, { eventKey: String(h.event_key), householdId, action: 'token_regenerated', actor: staffName });
   });

@@ -1,7 +1,7 @@
 'use client';
 
 // BW6 発表会の「見てほしい入金」のカード（Task 29。決まりの紙 2-19・2-24）。
-// ② 人が決める入金（候補はラジオ。どれも初めは選ばない）③ 候補の無い入金（②と同じカード。探す欄で世帯を選んで当てられる・
+// ② 人が決める入金（候補はラジオ。どれも初めは選ばない。もどした行は「もどした行」の印と「名義を打ち直す」）③ 候補の無い入金（②と同じカード。探す欄で世帯を選んで当てられる・
 // 「まとめて選ぶ」で、まとめて「発表会ではない」）④ 片づいた入金（たたむ）。
 // どのボタンも2段階：押すと中身と名前の欄が開き、名前を選んで、もう1回押すと記録する（confirm() は使わない）。
 // 種類・候補・印は listReviewRows（28）の返りをそのまま出す（ここで計算し直さない）。残高は出さない。
@@ -11,7 +11,7 @@ import type { ReviewRowView } from '@/lib/recitalBankDb';
 import type { ReviewKind } from '@/lib/recitalBankMatch';
 import StaffNamePicker from '@/components/recital/StaffNamePicker';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
-import { assignAction, mergeManualAction, restoreAction, searchHouseholdsForBankAction, setStateAction, splitAction } from './actions';
+import { assignAction, mergeManualAction, restoreAction, retypeNameAction, searchHouseholdsForBankAction, setStateAction, splitAction } from './actions';
 
 /** 種類の言葉（決まりの紙 6-6 の表のまま） */
 const KIND_LABEL: Record<ReviewKind, string> = {
@@ -108,7 +108,15 @@ function RowFacts({ row }: { row: ReviewRowView }) {
         <span className="min-w-0 break-words">名義 {row.nameRaw && row.nameRaw.trim() !== '' ? row.nameRaw : '（なし）'}</span>
         {row.state === 'hold' && <span className="rounded bg-sand-100 px-2 text-xs text-sand-800">保留</span>}
       </div>
-      {row.reviewKind && <p><span className="rounded bg-navy-50 px-2 py-0.5 text-xs font-bold text-navy-700">{KIND_LABEL[row.reviewKind]}</span></p>}
+      {/* 人がもどした行は「手で打った行」と分けて「もどした行」と出す（種類は manual でも、手で打った行ではない） */}
+      {(row.humanRestored || row.reviewKind) && (
+        <p className="flex flex-wrap gap-1">
+          {row.humanRestored && <span className="rounded bg-sand-100 px-2 py-0.5 text-xs font-bold text-navy-700">もどした行</span>}
+          {row.reviewKind && !(row.humanRestored && row.reviewKind === 'manual') && (
+            <span className="rounded bg-navy-50 px-2 py-0.5 text-xs font-bold text-navy-700">{KIND_LABEL[row.reviewKind]}</span>
+          )}
+        </p>
+      )}
       {flag && <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-red-900">{flag}</p>}
       {row.checkFlag === 'manual_twin' && row.flagPair && (
         <p className="rounded-md bg-sand-50 px-2 py-1 text-navy-700">
@@ -130,7 +138,7 @@ function RowFacts({ row }: { row: ReviewRowView }) {
   );
 }
 
-type Mode = null | 'assign' | 'split' | 'not_recital' | 'hold' | 'void' | 'restore' | 'merge';
+type Mode = null | 'assign' | 'split' | 'not_recital' | 'hold' | 'void' | 'restore' | 'merge' | 'retype';
 
 /** ③のカードの「まとめて選ぶ」（まとめて「発表会ではない」にするため） */
 type Bulk = { checked: boolean; disabled: boolean; onChange: (on: boolean) => void };
@@ -148,6 +156,7 @@ function ReviewCard({ row, ev, bulk }: { row: ReviewRowView; ev: string; bulk?: 
   const [sendRemaining, setSendRemaining] = useState<boolean | null>(null);
   const [memo, setMemo] = useState('');
   const [reason, setReason] = useState('');
+  const [retypeName, setRetypeName] = useState('');
   const [split, setSplit] = useState<{ a: number | null; b: number | null; amtA: string; amtB: string }>({ a: null, b: null, amtA: '', amtB: '' });
   const [pending, startTransition] = useTransition();
 
@@ -295,6 +304,7 @@ function ReviewCard({ row, ev, bulk }: { row: ReviewRowView; ev: string; bulk?: 
               <button type="button" onClick={() => open('void')} className={BTN}>読みまちがいにする</button>
               {row.state === 'hold' && <button type="button" onClick={() => open('restore')} className={BTN}>もとにもどす</button>}
               {manualPair && <button type="button" onClick={() => open('merge')} className={BTN}>同じ入金にする</button>}
+              {row.humanRestored && <button type="button" onClick={() => { setRetypeName(row.nameRaw ?? ''); open('retype'); }} className={BTN}>名義を打ち直す</button>}
             </>
           )}
         </div>
@@ -395,6 +405,21 @@ function ReviewCard({ row, ev, bulk }: { row: ReviewRowView; ev: string; bulk?: 
             />
           )}
 
+          {mode === 'retype' && (
+            <>
+              <input
+                type="text"
+                value={retypeName}
+                onChange={(e) => setRetypeName(e.target.value)}
+                maxLength={100}
+                placeholder="明細のとおりの名義（カナ）"
+                aria-label="名義"
+                className={RECITAL_INPUT_CLS}
+              />
+              <p className="text-xs text-sand-800">整理番号・金額は変わりません。打ち直しても自動では当てません（候補が新しい名義で出ます）</p>
+            </>
+          )}
+
           {mode === 'merge' && manualPair && row.flagPair && (
             <p>手で打った行と、明細から入った行（{mdJa(row.flagPair.rowDate)}・{yen(row.flagPair.amount)}）を、同じ入金にします。メールは出しません。</p>
           )}
@@ -408,6 +433,7 @@ function ReviewCard({ row, ev, bulk }: { row: ReviewRowView; ev: string; bulk?: 
                 || (mode === 'assign' && !canAssign)
                 || (mode === 'split' && !splitOk)
                 || (mode === 'restore' && reason.trim() === '')
+                || (mode === 'retype' && retypeName.trim() === '')
               }
               onClick={() => {
                 if (mode === 'assign' && chosen) {
@@ -420,6 +446,8 @@ function ReviewCard({ row, ev, bulk }: { row: ReviewRowView; ev: string; bulk?: 
                   run(() => setStateAction({ rowIds: [row.rowId], state: 'hold', memo, staffName: name }));
                 } else if (mode === 'restore') {
                   run(() => restoreAction({ rowId: row.rowId, reason, staffName: name }));
+                } else if (mode === 'retype') {
+                  run(() => retypeNameAction({ rowId: row.rowId, nameRaw: retypeName, staffName: name }));
                 } else if (mode === 'merge' && manualPair) {
                   run(() => mergeManualAction({ ...manualPair, staffName: name }));
                 }

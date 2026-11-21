@@ -3,12 +3,13 @@
 // BW6 発表会のスタッフの「見てほしい入金」（/staff/bw6/bank）の Server Actions（Task 29）。
 // /staff/* は proxy（cookie の有無）で覆われているが、proxy は DB を見られないので、どれも1行目で requireRecitalStaff() を呼ぶ（規約4.5）。
 // 当てる・状態を変える・もとにもどす・同じ入金にするの中身は 28 の関数（assignBankRow・setBankRowState・restoreBankRow・mergeManualRow）がする。
+// 名義の打ち直し（retypeNameAction）は段階2 Task 2 の retypeBankRowName。
 // ここでは名前と形を確かめ、まとめた世帯を拒み、投げられた語を日本語の文に直す（生の例外の文を画面に出さない）。
 // ログに名義・世帯の名前・金額を出さない（行の番号と短い語だけ）。
 // 「同じ入金にする」は mergeManualAction（世帯の画面の「世帯をまとめる」とは別の名前）。
 import { revalidatePath } from 'next/cache';
 import { RECITAL_STAFF_NAMES, pickStaffEventKey } from '@/lib/recital';
-import { assignBankRow, mergeManualRow, restoreBankRow, setBankRowState } from '@/lib/recitalBankDb';
+import { assignBankRow, mergeManualRow, restoreBankRow, retypeBankRowName, setBankRowState } from '@/lib/recitalBankDb';
 import { loadHouseholdDetail, readMoneyByHousehold, searchHouseholds } from '@/lib/recitalDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 
@@ -20,6 +21,7 @@ const BANK_RACE = 'ほかの人が、いま同じ入金を当てました。画�
 const NOT_ACTIVE = 'この世帯はまとめた（または有効でない）ので、当てられません';
 const MEMO_MAX = 200;
 const REASON_MAX = 200;
+const BANK_NAME_MAX = 100;
 
 const isId = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
 const isYen = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
@@ -36,6 +38,8 @@ function toMessage(e: unknown, where: string): { error: string; code?: 'confirm_
   if (m === 'not_found') return { error: '入金か世帯が見つかりません。画面を開き直してください' };
   if (m === 'has_payment') return { error: 'この入金は、もう当ててあります。画面を開き直してください' };
   if (m === 'reason_required') return { error: 'もどす理由を書いてください' };
+  if (m === 'recital_bank:not_restored') return { error: 'もどした行ではないので、名義を打ち直せません。画面を開き直してください' };
+  if (m === 'recital_bank:name_required') return { error: '名義を入れてください' };
   if (m === 'key_taken') return { error: '同じ入金の行が、もう台帳にあります。この行はもどせません' };
   if (m.includes('recital_money:negative')) return { error: '払った額が 0 円より少なくなるため、できません。作る人に知らせてください' };
   console.error(`[recital] 見てほしい入金の操作ができませんでした action=${where}`, m.startsWith('recital_') ? m : 'error');
@@ -176,6 +180,24 @@ export async function mergeManualAction(x: { manualRowId: number; newRowId: numb
     await mergeManualRow(x.manualRowId, x.newRowId, x.staffName);
   } catch (e) {
     return { ok: false, ...toMessage(e, 'merge_manual') };
+  }
+  done();
+  return { ok: true };
+}
+
+/**
+ * 「打ち直す」（もどした行の名義。段階2 Task 2・K214）。番号・金額は変えない。打ち直した行も自動では当てない（候補だけが新しい名義で出る）。
+ * 名義はログにも記録にも出さない。
+ */
+export async function retypeNameAction(x: { rowId: number; nameRaw: string; staffName: string }): Promise<Result> {
+  await requireRecitalStaff();
+  if (!okName(x?.staffName)) return { ok: false, error: NAME_ERROR };
+  if (!isId(x.rowId)) return { ok: false, error: '入金が見つかりません。画面を開き直してください' };
+  if (typeof x.nameRaw !== 'string' || x.nameRaw.trim() === '') return { ok: false, error: '名義を入れてください' };
+  try {
+    await retypeBankRowName(x.rowId, x.nameRaw.trim().slice(0, BANK_NAME_MAX), x.staffName);
+  } catch (e) {
+    return { ok: false, ...toMessage(e, 'retype_name') };
   }
   done();
   return { ok: true };

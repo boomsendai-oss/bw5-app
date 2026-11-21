@@ -700,7 +700,17 @@ export type ReviewRowView = {
   candidates: (Candidate & { refCode: string; contactName: string; remaining: number })[];
   notice: string | null; memo: string | null;
   overInfo: { paidOn: string; totalChangedAt: string | null; sameDay: boolean } | null;
+  /** 人がもどした行（isHumanRestored）。「もとにもどす」でもどした行と、入金の取り消しで new に戻った行。名義を打ち直せるのはこの行だけ（段階2 Task 2） */
+  humanRestored: boolean;
 };
+
+/**
+ * 人がもどした行か（段階2 Task 2・K214）：state='new'・decided_by が入っていて 'system' でない・source が 'manual' でない。
+ * restoreBankRow（もとにもどす）と cancelBankPayment（取り消して new）の行が入る。しくみが手の確認に回した行（decided_by='system'）と手で打った行は入らない。
+ */
+function isHumanRestored(r: { state: unknown; decided_by: unknown; source: unknown }): boolean {
+  return String(r.state) === 'new' && r.decided_by != null && String(r.decided_by) !== 'system' && String(r.source) !== 'manual';
+}
 
 const BUSY_RE = /SQLITE_BUSY|database is locked/i;
 function isBusyError(e: unknown): boolean {
@@ -807,7 +817,7 @@ export async function listReviewRows(eventKey: string): Promise<ReviewRowView[]>
         refRead: ref, refHouseholdId: h ? h.id : null,
         nameMismatch: !!h && !surnameMatches(mr.nameRaw, h.surnamesKana, h.told?.name ?? null),
         candidates: cand.list.map((c) => ({ ...c, refCode: byId.get(c.householdId)?.refCode ?? '', contactName: contactOf.get(c.householdId) ?? '', remaining: byId.get(c.householdId)?.remaining ?? 0 })),
-        notice: cand.notice, memo: r.memo == null ? null : String(r.memo), overInfo,
+        notice: cand.notice, memo: r.memo == null ? null : String(r.memo), overInfo, humanRestored: isHumanRestored(r),
       });
     }
     if (updates.length > 0) {
@@ -823,7 +833,7 @@ export async function listReviewRows(eventKey: string): Promise<ReviewRowView[]>
     out.push({
       group: 'closed', rowId: Number(r.id), rowDate: String(r.row_date), amount: Number(r.amount), leftover: 0, isLeftover: false,
       nameRaw: null, state: asState(r.state), reviewKind: null, checkFlag: null, flagPair: null, refRead: null, refHouseholdId: null,
-      nameMismatch: false, candidates: [], notice: null, memo: null, overInfo: null,
+      nameMismatch: false, candidates: [], notice: null, memo: null, overInfo: null, humanRestored: false,
     });
   }
   const order = { review: 0, no_candidate: 1, closed: 2 } as const;
@@ -1059,6 +1069,32 @@ export async function restoreBankRow(rowId: number, reason: string, staffName: s
       eventKey: String(row.event_key), action: 'bank_row_decided', actor: staffName, reason: reason.trim(),
       before: { rowId, state: from }, after: { rowId, state: 'new' },
     });
+  });
+}
+
+/**
+ * 名義を打ち直す（段階2 Task 2・K214）。人がもどした行（isHumanRestored）だけ。ちがえば recital_bank:not_restored。
+ * 書くのは desc_raw の名義の所と、それから readRefFromDesc で作り直した desc_norm だけ。頭の番号は今の ref_read のまま（ref_read・ref_ok は変えない）。
+ * 金額・日付・残高・decided_by は変えない（decided_by が残るので、打ち直した行も自動では当てない。候補の計算だけが新しい名義で動く）。
+ * 変えた記録は bank_name_retyped（前後の名義は入れない。{ rowId } だけ）。
+ */
+export async function retypeBankRowName(rowId: number, nameRaw: string, staffName: string): Promise<void> {
+  if (!Number.isInteger(rowId)) fail28('not_found');
+  const name = typeof nameRaw === 'string' ? nameRaw.trim() : '';
+  if (name === '') fail28('recital_bank:name_required');
+  await writeOrBusy(async (tx) => {
+    const row = (await tx.execute({ sql: 'SELECT id, event_key, dir, kind, state, source, decided_by, ref_read FROM recital_bank_rows WHERE id = ?', args: [rowId] })).rows[0];
+    if (!row) fail28('not_found');
+    if (!isTransferIn({ dir: String(row.dir), kind: String(row.kind) }) || !isHumanRestored({ state: row.state, decided_by: row.decided_by, source: row.source })) fail28('recital_bank:not_restored');
+    const ref = row.ref_read == null ? null : String(row.ref_read);
+    // 名義が数字で始まる時は区切りを入れる（番号と数字がつながると、頭の番号として読めなくなる）
+    const sep = /^\d/.test(name.normalize('NFKC')) ? '-' : ' ';
+    const descRaw = ref === null ? name : `${ref}${sep}${name}`;
+    await tx.execute({
+      sql: "UPDATE recital_bank_rows SET desc_raw = ?, desc_norm = ? WHERE id = ? AND state = 'new'",
+      args: [descRaw, readRefFromDesc(descRaw).descNorm, rowId],
+    });
+    await logChangeTx(tx, { eventKey: String(row.event_key), action: 'bank_name_retyped', actor: staffName, after: { rowId } });
   });
 }
 

@@ -10,10 +10,11 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { getOne } from '@/lib/db';
 import { todayJst } from '@/lib/dateJst';
-import { canFamilyEdit, deadlineMs, type CastStatus, entryPhase, householdViewLabel, payButtonState, payGate, payableAmount } from '@/lib/recital';
-import { getRecitalSettings, listWorks, type HouseholdDetail, type PersonRow, type WorkRow } from '@/lib/recitalDb';
+import { RECITAL_EVENT, canFamilyEdit, deadlineMs, type CastStatus, entryPhase, householdViewLabel, payButtonState, payGate, payableAmount } from '@/lib/recital';
+import { getRecitalEvent, getRecitalSettings, listWorks, type HouseholdDetail, type PersonRow, type WorkRow } from '@/lib/recitalDb';
 import { markMyPageOpened } from '@/lib/recitalFamilyDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
+import { recitalPreviewKey } from '@/lib/recitalPreview';
 import { CARD_CHECKING_TEXT, CARD_PAID_RETURN_TEXT, syncCardCheckout } from '@/lib/recitalPayDb';
 import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, longJpDate, myTopLines, nextTodos, payAreaText } from '@/lib/recitalMyPage';
 import { FAMILY_ADD_LINE, fiveLines } from '@/lib/recitalPublic';
@@ -48,7 +49,18 @@ function personName(p: PersonRow): string {
   return `${p.last_name} ${p.first_name ?? ''}`.trim();
 }
 
-function Notice({ title, lines }: { title?: string; lines: ReactNode[] }) {
+/**
+ * 「マイページのURLを受け取る」のリンク先。試しの発表会（is_test=1）の世帯なら、その発表会の ?ev= と試しの鍵 ?pv= を付ける
+ * （付けないと送り直しの画面が本番の発表会を向く）。本番の世帯・世帯が分からない時は付けない。
+ */
+async function resendHrefFor(eventKey: string | null): Promise<string> {
+  if (!eventKey || eventKey === RECITAL_EVENT.live) return '/bw6/resend';
+  const ev = await getRecitalEvent(eventKey);
+  if (ev?.is_test !== 1) return '/bw6/resend';
+  return `/bw6/resend?ev=${encodeURIComponent(eventKey)}&pv=${encodeURIComponent(recitalPreviewKey(eventKey))}`;
+}
+
+function Notice({ title, lines, resendHref = '/bw6/resend' }: { title?: string; lines: ReactNode[]; resendHref?: string }) {
   return (
     <main className="space-y-4 text-navy-700">
       {title && <h1 className="text-xl font-bold">{title}</h1>}
@@ -57,7 +69,7 @@ function Notice({ title, lines }: { title?: string; lines: ReactNode[] }) {
           {l}
         </p>
       ))}
-      <Link href="/bw6/resend" className={linkBtnCls}>
+      <Link href={resendHref} className={linkBtnCls}>
         マイページのURLを受け取る
       </Link>
     </main>
@@ -168,8 +180,10 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
     // まとめ先の整理番号だけを読む（まとめ先の鍵・URL・中身は出さない）
     const into = first.household.merged_into;
     const to = into == null ? null : await getOne('SELECT ref_code FROM recital_households WHERE id = ?', [into]);
+    const resendHref = await resendHrefFor(first.household.event_key);
     return (
       <Notice
+        resendHref={resendHref}
         lines={[
           `ご家族のお申し込みは、整理番号 ${to ? String(to.ref_code) : ''} のマイページに1つにまとめました。新しいマイページのURLは、メールでお送りしています。`,
           '届いていないときは、こちらからもう一度受け取れます。',

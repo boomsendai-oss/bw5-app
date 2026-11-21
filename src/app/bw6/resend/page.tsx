@@ -5,6 +5,8 @@ import { getRecitalPublicContext } from '../context';
 import { ResendForm } from './ResendForm';
 
 export const dynamic = 'force-dynamic';
+// 送り直しのボタン（resendUrlAction）がメールを送る。Server Action はこの画面の時間を使うので、ふつうの時間で切れないように
+export const maxDuration = 60;
 
 export default async function Bw6ResendPage({ searchParams }: { searchParams: Promise<{ ev?: string; pv?: string }> }) {
   const ctx = await getRecitalPublicContext(await searchParams);

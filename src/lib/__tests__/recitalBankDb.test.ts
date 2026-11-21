@@ -43,7 +43,7 @@ const { readHouseholdMoney } = await import('../recitalMoneyDb');
 const { buildRowKey } = await import('../recitalBankBatch');
 const { pickRef } = await import('../recitalRef');
 const bankDb = await import('../recitalBankDb');
-const { ingestBankBatch, bankStartDate, loadMatchHouseholds, listReviewRows, assignBankRow, setBankRowState, restoreBankRow, mergeManualRow, cancelBankPayment, getBankAskFacts } = bankDb;
+const { ingestBankBatch, bankStartDate, loadMatchHouseholds, listReviewRows, assignBankRow, setBankRowState, restoreBankRow, mergeManualRow, cancelBankPayment, getBankAskFacts, retypeBankRowName } = bankDb;
 const { recordManualPayment } = await import('../recitalMoneyDb');
 const { sendPaidMail } = await import('../recitalMail');
 const { readRefFromDesc } = await import('../recitalRef');
@@ -983,5 +983,73 @@ describe('見てほしい入金の画面：候補の無い行を、探した世�
     expect((await readHouseholdMoney(A)).m.remaining).toBe(6500);
     // 同じ行をもう一度（別の画面で押した形）：生の語ではなく、ほかの人の文
     expect(await act.assignAction(x)).toEqual({ ok: false, error: expect.stringContaining('ほかの人が、いま同じ入金を当てました') });
+  });
+});
+
+describe('名義の打ち直し（段階2 Task 2・K214）', () => {
+  const NOON = new Date('2026-12-16T12:00:00+09:00');
+  const rowView = async (ev: string, rowId: number) => (await listReviewRows(ev)).find((x) => x.rowId === rowId)!;
+  const hasSurnameCand = (v: { candidates: { householdId: number; why: string[] }[] }, hid: number) =>
+    v.candidates.some((c) => c.householdId === hid && c.why.includes('surname'));
+
+  it('「発表会ではない」からもどした行の名義を打ち直せる。番号・金額は変わらず、候補が新しい名義で出る', async () => {
+    // A＝ヤマダ・合計 32,500（金額では候補にならない）。27 の束で「振込 ４８２７ ヤマダ」（検査に合わない番号）の 26,500 の行
+    const ev = 't-bank-rt1'; await seedEvent(ev);
+    const A = await seedHousehold(ev, { ref: '4823', lastKana: 'ヤマダ', charges: [32500] });
+    const rows = SAMPLE.map((x) => (x.pos === '1-1' ? { ...x, desc: '振込　４８２７　ヤマダ' } : x));
+    await ingestBankBatch({ ...b(rows, { event_key: ev }), first_ok: true }, 'commit', 'test', NOON);
+    const rowId = Number((await getOne(`SELECT id FROM recital_bank_rows WHERE event_key=? AND amount=26500`, [ev]))?.id);
+    const before = await getOne(`SELECT ref_read, ref_ok, amount, row_date, balance FROM recital_bank_rows WHERE id=?`, [rowId]);
+    expect(before?.ref_read).toBe('4827');
+    await setBankRowState([rowId], 'not_recital', null, 'TARO');                 // 名義が消える
+    await restoreBankRow(rowId, '押しまちがい', 'TARO');
+    const restored = await rowView(ev, rowId);
+    expect(restored.humanRestored).toBe(true);
+    expect(hasSurnameCand(restored, A)).toBe(false);                            // 名義が空なので名字では出ない
+    await retypeBankRowName(rowId, 'ヤマダ ハナコ', 'TARO');
+    const after = await getOne(`SELECT ref_read, ref_ok, amount, row_date, balance, desc_norm, state, decided_by FROM recital_bank_rows WHERE id=?`, [rowId]);
+    expect(after).toMatchObject({ ...before, state: 'new', decided_by: 'TARO' });
+    expect(String(after?.desc_norm)).toContain('ヤマダハナコ');
+    const v = await rowView(ev, rowId);
+    expect(v.nameRaw).toBe('ヤマダハナコ');
+    expect(v.refRead).toBe('4827');
+    expect(hasSurnameCand(v, A)).toBe(true);
+    const ch = await getAll(`SELECT before_json, after_json, actor FROM recital_changes WHERE event_key=? AND action='bank_name_retyped'`, [ev]);
+    expect(ch).toHaveLength(1);
+    expect(ch[0].before_json).toBeNull();
+    expect(JSON.parse(String(ch[0].after_json))).toEqual({ rowId });
+    expect(ch[0].actor).toBe('TARO');
+    // 打ち直した行も自動では当てない（次の「はい」の束でも当たらない）
+    expect((await ingestBankBatch({ ...b(rows, { event_key: ev }), first_ok: true }, 'commit', 'test', NOON)).auto_matched).toBe(0);
+    expect(await rowState(rowId)).toBe('new');
+  });
+
+  it('取り消しで new に戻った行も打ち直せる', async () => {
+    // 「４８２７」は検査に合わない番号（決まりの紙 2-16）なので自動では当たらない → 人が当てる → 読みまちがいで取り消す
+    const ev = 't-bank-rt2'; await seedEvent(ev);
+    const A = await seedHousehold(ev, { ref: '4823', lastKana: 'ヤマダ', charges: [26500] });
+    const rowId = await insertLedgerRow(ev, { amount: 26500, desc_raw: '振込 ４８２７ ヤマダ' });
+    const { paymentIds: [p] } = await assignBankRow(rowId, [{ householdId: A, amount: 26500 }], o, 'KEIKO');
+    expect(await cancelBankPayment(p, 'misread', 'KEIKO')).toEqual({ ok: true });
+    expect(await rowState(rowId)).toBe('new');
+    expect((await rowView(ev, rowId)).humanRestored).toBe(true);
+    await retypeBankRowName(rowId, 'ヤマダ タロウ', 'KEIKO');
+    expect((await rowView(ev, rowId)).nameRaw).toBe('ヤマダタロウ');
+    expect((await getOne(`SELECT ref_read FROM recital_bank_rows WHERE id=?`, [rowId]))?.ref_read).toBe('4827');
+  });
+
+  it('もどしていない行・手で打った行・しくみが回した行は打ち直せない', async () => {
+    const ev = 't-bank-rt3'; await seedEvent(ev);
+    const fresh = await insertLedgerRow(ev, { amount: 26500, balance: 150000, desc_raw: '振込 ４８２７ ヤマダ' });           // state='new'・decided_by が空
+    const manual = await insertLedgerRow(ev, { amount: 7000, balance: null, source: 'manual', desc_raw: '振込 ４８２７ ヤマダ' });
+    await execute(`UPDATE recital_bank_rows SET decided_by='KEIKO', review_kind='manual' WHERE id=?`, [manual]);       // 手で打った行（人が決めた印があっても）
+    const sys = await insertLedgerRow(ev, { amount: 5000, balance: 155000, desc_raw: '振込 ４８２７ ヤマダ' });
+    await execute(`UPDATE recital_bank_rows SET decided_by='system', review_kind='manual' WHERE id=?`, [sys]);         // しくみが手の確認に回した行
+    const views = await listReviewRows(ev);
+    for (const id of [fresh, manual, sys]) {
+      expect(views.find((x) => x.rowId === id)?.humanRestored).toBe(false);
+      await expect(retypeBankRowName(id, 'ヤマダ ハナコ', 'TARO')).rejects.toThrow('recital_bank:not_restored');
+    }
+    expect(await count(`SELECT COUNT(*) n FROM recital_changes WHERE event_key=? AND action='bank_name_retyped'`, [ev])).toBe(0);
   });
 });
