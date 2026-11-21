@@ -612,6 +612,50 @@ describe('runPatrol', () => {
       expect(notify.mock.calls.some((c) => (c[0] as { subject: string }).subject.includes('今朝の見回りが失敗しました'))).toBe(true);
     });
 
+    it('Task 19 直し1：見送りが落ちた世帯には、その朝の②（pay_request）を積まない・ほかの世帯には積む・追い打ちで積まれる', async () => {
+      const { PassedAutoError } = await import('../recitalRemindDb');
+      const ek = await ev();
+      await okBatch(ek, at('2027-01-31 18:00'));
+      const addMaybe = async (hid: number) => {
+        const p = await core.getOne('SELECT id FROM recital_people WHERE household_id = ?', [hid]);
+        const w = await core.getOne("SELECT id FROM recital_works WHERE event_key = ? AND work_code = 'W02'", [ek]);
+        await core.execute("INSERT INTO recital_casts (event_key, person_id, work_id, status, source, applied_at, created_at) VALUES (?, ?, ?, 'maybe', 'form', ?, ?)", [ek, p.id, w.id, 'x', 'x']);
+      };
+      const bad = await seedHousehold(ek, { total: 26500, cast: 'in' });
+      const good = await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await addMaybe(bad);
+      await addMaybe(good);
+      const passed = vi.spyOn(patrolSteps, 'passed').mockImplementationOnce(async () => { throw new PassedAutoError([bad]); });
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runPatrol(ek, at('2027-02-01 08:00'));
+      } finally {
+        err.mockRestore();
+      }
+      expect((await familyLogs(ek)).map((l) => [Number(l.household_id), l.mail_kind])).toEqual([[good, 'pay_request']]);
+      expect((await patrolRows(ek))[0].check_result).toBe('running');
+      // 追い打ち：見送りが通れば、外した世帯にも積まれる
+      await runPatrol(ek, at('2027-02-01 08:05'), { from: 'retry' });
+      passed.mockRestore();
+      expect((await familyLogs(ek)).map((l) => [Number(l.household_id), l.mail_kind])).toEqual([[good, 'pay_request'], [bad, 'pay_request']]);
+      expect((await patrolRows(ek))[0].check_result).toBe('ok');
+
+      // どの世帯か分からない落ち方なら、その朝の②は全部とばす（running）
+      const ek2 = await ev();
+      await okBatch(ek2, at('2027-01-31 18:00'));
+      await seedHousehold(ek2, { total: 26500, cast: 'in' });
+      const passed2 = vi.spyOn(patrolSteps, 'passed').mockRejectedValueOnce(new Error('boom'));
+      const err2 = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runPatrol(ek2, at('2027-02-01 08:00'));
+      } finally {
+        err2.mockRestore();
+        passed2.mockRestore();
+      }
+      expect(await familyLogs(ek2)).toEqual([]);
+      expect((await patrolRows(ek2))[0].check_result).toBe('running');
+    });
+
     it('Task 19：1/24 の朝、①が失敗しても・取り込みが古い朝でも maybe_notice を積む（延長の世帯には積まない）', async () => {
       // 取り込みが古い朝（イの世帯があるので止める物がある＝ok:stale）
       const ek = await ev({ fresh: false });

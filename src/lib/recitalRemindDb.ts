@@ -153,13 +153,14 @@ export async function countUnconfirmedTargets(eventKey: string, now: Date): Prom
  * 催促（②）と「イ」を待ちに積む（積むだけ。出すのは flushWaitingMails）。全部の世帯にかかる止め（①の失敗・取り込みが古い朝・催促を止める・夜8時）は呼ぶ側が見る。
  * - 「払う」が開いていない（payGate が open でない。pay_ok_at が空の日など）は何も積まない（Task 16 の申し送り4）。
  * - unconfirmed：先に「イ」（bank_unconfirmed）。積んだ世帯は、その朝の②で unconfirmed_today になる。
+ * - excludeHouseholds：②（kinds）を積まない世帯（その朝の見送りが落ちた世帯。Task 19 直しの1回目。追い打ち・翌朝で積まれる）。
  * - kinds：今日の催促（remindToday）のうち kinds に入っている物。送らない世帯は remindSkipReason（review で止めた世帯は skippedByReview に数える）。
  * considered＝②で見た世帯の数（今日が②の日でなければ 0）／queued＝積んだ数（イもふくむ）／duplicate＝もう積んであった数。
  */
 export async function queueRemindMails(
   eventKey: string,
   now: Date,
-  opts: { kinds: RemindKind[]; unconfirmed: boolean },
+  opts: { kinds: RemindKind[]; unconfirmed: boolean; excludeHouseholds?: readonly number[] },
 ): Promise<{ considered: number; queued: number; duplicate: number; skippedByReview: number; unconfirmedQueued: number }> {
   const out = { considered: 0, queued: 0, duplicate: 0, skippedByReview: 0, unconfirmedQueued: 0 };
   const f = await loadFactsCore(eventKey, now);
@@ -192,6 +193,7 @@ export async function queueRemindMails(
   if (plan.length > 0) out.considered = f.households.length;
   for (const p of plan) {
     for (const h of f.households) {
+      if (opts.excludeHouseholds?.includes(h.householdId)) continue;
       const why = remindSkipReason(h, { kind: p.kind, now, s: f.s });
       if (why === 'review') { out.skippedByReview++; continue; }
       if (why !== null) continue;
@@ -252,6 +254,15 @@ export async function queueMaybeNotices(eventKey: string, now: Date): Promise<{ 
   return out;
 }
 
+/** 見送りが落ちた世帯があった（householdIds＝落ちた世帯。見回りはその朝の②からその世帯を外す） */
+export class PassedAutoError extends Error {
+  readonly householdIds: number[];
+  constructor(householdIds: number[]) {
+    super('recital_passed:failed');
+    this.householdIds = householdIds;
+  }
+}
+
 /** 見送りの記録の reason（設計書 757行の言葉） */
 const PASSED_AUTO_REASON = '見送り（2/1（月）の朝の見回り）';
 
@@ -260,7 +271,7 @@ const PASSED_AUTO_REASON = '見送り（2/1（月）の朝の見回り）';
  * 締め（延長の世帯は延長の日時）の次の朝を過ぎた世帯の、迷っている出演（active の世帯・active の人・dropped でない作品）を passed にし decided_at を入れる。
  * 世帯ごとに1つの書き込み：出演を passed（status='maybe' の時だけ。2回動いても重ならない）→ 記録 passed_auto（after に { castIds }。Task 14 の countPassedPeople が読む）→
  * 念のため請求の作り直し（迷っている出演は請求に入らないので、ふつうは変わらない）。合計が変わった世帯だけ afterMoneyChanged(id, 'total')。メールは足さない（K219）。
- * 1世帯が落ちても、ほかの世帯は続け、最後に投げる（見回りの行を running のまま残し、追い打ちがやり直す）。返すのは数だけ。
+ * 1世帯が落ちても、ほかの世帯は続け、最後に PassedAutoError（落ちた世帯の id を持つ）を投げる（見回りの行を running のまま残し、追い打ちがやり直す）。返すのは数だけ。
  */
 export async function applyPassedAuto(eventKey: string, now: Date): Promise<{ households: number; casts: number }> {
   const out = { households: 0, casts: 0 };
@@ -278,7 +289,7 @@ export async function applyPassedAuto(eventKey: string, now: Date): Promise<{ ho
     const hid = Number(r.household_id);
     byH.set(hid, [...(byH.get(hid) ?? []), Number(r.id)]);
   }
-  let failed = 0;
+  const failed: number[] = [];
   for (const [hid, ids] of byH) {
     try {
       const r = await withWriteTx(async (tx) => {
@@ -298,11 +309,11 @@ export async function applyPassedAuto(eventKey: string, now: Date): Promise<{ ho
       out.casts += r.casts;
       if (r.totalChanged) await afterMoneyChanged(hid, 'total');
     } catch (e) {
-      failed++;
+      failed.push(hid);
       console.error(`[recital-remind] 見送りにできませんでした event=${eventKey} household=${hid}`, errText(e));
     }
   }
-  if (failed > 0) throw new Error('recital_passed:failed');
+  if (failed.length > 0) throw new PassedAutoError(failed);
   return out;
 }
 

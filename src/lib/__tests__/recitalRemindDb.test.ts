@@ -358,6 +358,21 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     expect(await flushWaitingMails(ek, FEB1, 20)).toEqual({ sent: 1, failed: 0 });
     const m = sendEmailNoBcc.mock.calls[0][0];
     expect(m.subject).toBe('【BOOM】BW6 お支払いのお願い（2月10日（水）まで）');
-    expect(m.text).toContain('\n　作品B（W02）は、決まらなかったので、入っていません。\n');
+    expect(m.text).toContain('\n　作品B（W02）は、決まらなかったので、入っていません。\n■ 金額　26,500円\n');
+  });
+
+  it('払い終わった世帯（in と maybe・残り0）にも maybe_notice が1通行き、見送りで total_changed は出ない', async () => {
+    const { applyPassedAuto, queueMaybeNotices } = await import('../recitalRemindDb');
+    const ek = await newEvent();
+    const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
+    await addCast(h, 'W02', 'maybe');
+    await cardPay(h, 26500);
+    const jan24 = at('2027-01-24 08:00');
+    expect(await queueMaybeNotices(ek, jan24)).toEqual({ queued: 1, duplicate: 0 });
+    expect(await flushWaitingMails(ek, jan24, 20)).toEqual({ sent: 1, failed: 0 });
+    expect(sendEmailNoBcc.mock.calls[0][0].subject).toMatch(/^【BOOM】BW6 迷っている作品があります/);
+    expect(await applyPassedAuto(ek, FEB1)).toEqual({ households: 1, casts: 1 });
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'total_changed'", [h])).toEqual([]);
+    expect((await loadRemindFacts(ek, FEB1)).households.find((x) => x.householdId === h)?.remaining).toBe(0);
   });
 });

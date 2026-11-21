@@ -21,7 +21,7 @@ import {
   PATROL_NG_RECHECK, PATROL_OK, PATROL_OK_NIGHT, PATROL_OK_RECHECK_LATE, PATROL_OK_STALE, PATROL_RUNNING, isPatrolFinished, patrolFailedMail,
 } from '@/lib/recitalPatrol';
 import { isStaleMorning, remindToday, type RemindKind } from '@/lib/recitalRemind';
-import { applyPassedAuto, countUnconfirmedTargets, loadRemindFacts, queueMaybeNotices, queueRemindMails } from '@/lib/recitalRemindDb';
+import { PassedAutoError, applyPassedAuto, countUnconfirmedTargets, loadRemindFacts, queueMaybeNotices, queueRemindMails } from '@/lib/recitalRemindDb';
 
 export type PatrolResult = {
   date: string;
@@ -45,7 +45,7 @@ type PatrolSteps = {
   /** イ「振り込みました」の見直し。積んだ数ともう積んであった数（Task 17） */
   unconfirmed: (eventKey: string, now: Date) => Promise<UnconfirmedStepResult>;
   /** ② 催促（今日の pay_guide・pay_request・pay_remind。今日が②の日でなければ何もしない）。見た世帯・積んだ数・もう積んであった数・7番で止めた世帯（Task 17） */
-  remind: (eventKey: string, now: Date) => Promise<RemindStepResult>;
+  remind: (eventKey: string, now: Date, excludeHouseholds?: readonly number[]) => Promise<RemindStepResult>;
 };
 
 /** ②で出すメール（maybe_notice は ②とは別の段 patrolSteps.maybe。取り込みが古い朝にも止めない） */
@@ -66,8 +66,8 @@ export const patrolSteps: PatrolSteps = {
     const r = await queueRemindMails(eventKey, now, { kinds: [], unconfirmed: true });
     return { queued: r.unconfirmedQueued, existing: r.duplicate };
   },
-  async remind(eventKey, now) {
-    const r = await queueRemindMails(eventKey, now, { kinds: PATROL_REMIND_KINDS, unconfirmed: false });
+  async remind(eventKey, now, excludeHouseholds) {
+    const r = await queueRemindMails(eventKey, now, { kinds: PATROL_REMIND_KINDS, unconfirmed: false, excludeHouseholds });
     return { considered: r.considered, reminded: r.queued, existing: r.duplicate, skippedByRow7: r.skippedByReview };
   },
 };
@@ -181,9 +181,9 @@ async function runUnconfirmed(eventKey: string, now: Date): Promise<UnconfirmedS
 }
 
 /** ②を積む。投げたら null（runUnconfirmed と同じ扱い） */
-async function runRemind(eventKey: string, now: Date): Promise<RemindStepResult | null> {
+async function runRemind(eventKey: string, now: Date, excludeHouseholds?: readonly number[]): Promise<RemindStepResult | null> {
   try {
-    return await patrolSteps.remind(eventKey, now);
+    return await patrolSteps.remind(eventKey, now, excludeHouseholds);
   } catch (e) {
     console.error(`[recital-patrol] 催促を積めませんでした event=${eventKey}`, errText(e));
     return null;
@@ -284,12 +284,16 @@ export async function runPatrol(
   const lateRecheck = row.checkResult === PATROL_NG_RECHECK;
 
   // 見送り（①の前）。投げても①と失敗の知らせは止めない。①が通った朝に投げたら行を running のまま残す（追い打ちがやり直す・Task 17 の決まり）
+  // 落ちた世帯には、その朝の②（pay_request など）を積まない（迷っていた作品が黙って消えたメールになるのを防ぐ。鍵が同じなので翌朝は出し直されないため）。
+  // どの世帯か分からない落ち方（世帯を読む前に投げた）なら、その朝の②を全部とばす。どちらも行は running のまま＝追い打ち・翌朝で積まれる
   let passedFailed = false;
+  let passedFailedHouseholds: number[] | 'all' = [];
   if (!lateRecheck) {
     try {
       await patrolSteps.passed(eventKey, now);
     } catch (e) {
       passedFailed = true;
+      passedFailedHouseholds = e instanceof PassedAutoError ? e.householdIds : 'all';
       console.error(`[recital-patrol] 見送りができませんでした event=${eventKey}`, errText(e));
     }
   }
@@ -321,7 +325,7 @@ export async function runPatrol(
   // イと②（止める決まりの順に見る）
   let result = recheckOk ? PATROL_OK : PATROL_NG_RECHECK;
   let notifyStale = false;
-  let stepFailed = passedFailed;   // 見送り・イ・②・迷っている作品の知らせのどれかが投げた（行を running のまま残す）
+  let stepFailed = false;   // イ・②・迷っている作品の知らせのどれかが投げた（見送りが投げたことと合わせて、行を running のまま残す）
   const counts = { read: 0, inserted: 0, existing: 0, rejected: 0 };
   if (s.remind_paused) {
     out.stoppedBy = 'paused';
@@ -349,8 +353,8 @@ export async function runPatrol(
         counts.existing += u.existing;
       }
       // ② 催促（①が失敗した朝は止める。払った家に催促が届くのを防ぐため）
-      if (recheckOk && !stepFailed) {
-        const r = await runRemind(eventKey, now);
+      if (recheckOk && !stepFailed && passedFailedHouseholds !== 'all') {
+        const r = await runRemind(eventKey, now, passedFailedHouseholds);
         if (r === null) stepFailed = true;
         else {
           out.reminded = r.reminded;
@@ -379,6 +383,7 @@ export async function runPatrol(
 
   // 見送り・イ・②・迷っている作品の知らせが投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない。
   // ただし①が失敗した朝は、投げても ng:recheck を書く（「今朝の催促は、止まりました」を送るので、あとで①が通っても②は出さない＝ok:recheck_late）
+  if (passedFailed) stepFailed = true;
   const upd = stepFailed && recheckOk
     ? { rowsAffected: 0 }
     : await execute(
