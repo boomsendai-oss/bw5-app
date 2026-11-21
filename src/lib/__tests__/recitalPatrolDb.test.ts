@@ -441,7 +441,7 @@ describe('runPatrol', () => {
       expect((await patrolRows(ek))[0]).toMatchObject({ check_result: 'ok', inserted: 1 });
     });
 
-    it('イが投げても、①の失敗の知らせは出す（行は running のまま）', async () => {
+    it('①が失敗した朝はイが投げても ng:recheck・①の失敗の知らせは出す・追い打ちで①が通っても②は積まない（ok:recheck_late）', async () => {
       const ek = await ev({ settings: { staff_mail_to: '' } });
       const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
       await core.execute(
@@ -457,9 +457,31 @@ describe('runPatrol', () => {
         err.mockRestore();
         unconfirmed.mockRestore();
       }
-      expect((await patrolRows(ek))[0].check_result).toBe('running');
+      expect((await patrolRows(ek))[0].check_result).toBe('ng:recheck');
       expect(notify).toHaveBeenCalledTimes(1);
-      expect(String((notify.mock.calls[0][0] as { subject: string }).subject)).toContain('今朝の見回りが失敗しました');
+      expect(String((notify.mock.calls[0][0] as { body: string }).body)).toContain('今朝の催促は、止まりました。');
+      // 8:05 の追い打ちで①が通っても、②は出さない（先に送った「止まりました」とくいちがわない）
+      retrieve.mockResolvedValue(OPEN);
+      await runPatrol(ek, at('2027-01-15 08:05'), { from: 'retry' });
+      expect((await patrolRows(ek))[0].check_result).toBe('ok:recheck_late');
+      expect(await familyLogs(ek)).toEqual([]);
+    });
+
+    it('催促を止めた知らせは発表会・日付ごとに1日1回（追い打ちでまた古いと見ても2通目を出さない）', async () => {
+      const ek = await ev({ fresh: false });
+      await seedHousehold(ek, { total: 26500, cast: 'in' });
+      await runPatrol(ek, JAN15);
+      expect(notify).toHaveBeenCalledTimes(1);
+      // 止めた回の途中で切れて running に戻った行を、追い打ちがやり直す（まだ古い＝また ok:stale）
+      await core.execute("UPDATE recital_imports SET check_result = 'running' WHERE event_key = ? AND kind = 'patrol'", [ek]);
+      await runPatrol(ek, at('2027-01-15 15:15'), { from: 'retry' });
+      expect((await patrolRows(ek))[0].check_result).toBe('ok:stale');
+      expect(notify).toHaveBeenCalledTimes(1);
+      // 次の日はまた出る
+      await runPatrol(ek, at('2027-01-16 08:00'));
+      expect(notify).toHaveBeenCalledTimes(1);   // 1/16 は②の日でもイの世帯も無いので止めた物が無い＝知らせない
+      await runPatrol(ek, at('2027-02-05 08:00'));   // 催促の回1の朝（まだ古い）
+      expect(notify).toHaveBeenCalledTimes(2);
     });
 
     it('K211：止めた回の途中で切れたら（②が投げた）行は running で残り、残りが次の回（追い打ち）で積まれる', async () => {

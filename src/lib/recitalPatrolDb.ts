@@ -140,9 +140,16 @@ async function flushSafely(eventKey: string, now: Date, limit?: number): Promise
   }
 }
 
-/** 取り込みが古い朝の、催促を止めた知らせ（TARO へ。試しでない発表会だけ・呼ぶ側が1回にする）。文に金額と名前は無い */
+/**
+ * 取り込みが古い朝の、催促を止めた知らせ（TARO へ。試しでない発表会だけ）。文に金額と名前は無い。
+ * 発表会・JST の日付ごとに1日1回だけ（拾い直しの知らせ tellTaroOncePerDay と同じく settings 表に鍵を1行入れ、入れられた時だけ知らせる。
+ * 止めた回の途中で切れて running に戻った行を追い打ちがやり直し、また古いと見た時に2通目を出さないため）。
+ */
 async function tellStale(eventKey: string, now: Date, remindDay: boolean): Promise<void> {
   try {
+    const key = `recital_notify:stale_notice:${eventKey}:${todayJst(now)}`;
+    const r = await execute('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, nowUtcIso(now)]);
+    if (r.rowsAffected === 0) return;
     const f = await getBankAskFacts(eventKey, now);
     await notifyTaro({
       ...buildStaleNotice({ remindDay, startDate: f.startDate, lastShotOn: f.lastShotOn, url: STAFF_HOME_URL }),
@@ -335,8 +342,9 @@ export async function runPatrol(
   // ア 待っていたメール（今積んだ物も、古い順に）
   out.flushed = await flushSafely(eventKey, now, flushLimit);
 
-  // イか②が投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない
-  const upd = stepFailed
+  // イか②が投げた朝は行を running のまま残す（新しい言葉は足さない。8:05 からの追い打ちがやり直し、8:30 を過ぎれば7番に出る）。①と失敗の知らせは止めない。
+  // ただし①が失敗した朝は、投げても ng:recheck を書く（「今朝の催促は、止まりました」を送るので、あとで①が通っても②は出さない＝ok:recheck_late）
+  const upd = stepFailed && recheckOk
     ? { rowsAffected: 0 }
     : await execute(
         'UPDATE recital_imports SET check_result = ?, read_rows = ?, inserted = ?, existing = ?, rejected = ? WHERE id = ? AND check_result = ?',
