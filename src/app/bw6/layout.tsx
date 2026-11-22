@@ -18,7 +18,7 @@ export default function Bw6Layout({ children }: { children: ReactNode }) {
       {/* アプリ全体の body は BW5 オレンジの下地・白文字。/bw6 配下だけ生成り色（sand-50）の下地に紺（navy-700）の文字にする。
           印刷の時は背景を白にする。 */}
       <style>{'html, body { background: #faf6f1 !important; color: #101040 !important; } @media print { html, body { background: #fff !important; } }'}</style>
-      <div className="max-w-xl mx-auto px-4 py-6">{children}</div>
+      <div className="mx-auto w-full max-w-xl px-4 py-6">{children}</div>
     </>
   );
 }

@@ -7,13 +7,12 @@ import { todayJst } from '@/lib/dateJst';
 import { listPublicWorks } from '@/lib/recitalFamilyDb';
 import { fiveLines, jpOpenLabel } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from '../context';
+import { Bw6Band, Bw6Notice, Bw6Page } from '@/components/recital/Bw6Look';
 import { EntryForm } from './EntryForm';
 
 export const dynamic = 'force-dynamic';
 // この画面のボタンの処理（メール・お金が変わったあとの仕事）が、ふつうの時間で切れないように（Server Action はこの画面の時間を使う）
 export const maxDuration = 60;
-
-const noticeCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-6 text-center text-base font-bold text-navy-700';
 
 export default async function Bw6EntryPage({ searchParams }: { searchParams: Promise<{ ev?: string; pv?: string }> }) {
   const ctx = await getRecitalPublicContext(await searchParams);
@@ -42,12 +41,17 @@ export default async function Bw6EntryPage({ searchParams }: { searchParams: Pro
       );
     }
     return (
-      <main className="space-y-6 text-navy-700">
-        <Link href={`/bw6${qs}`} className="inline-block text-sm font-bold text-navy-700 underline">
-          ← 発表会のページ
-        </Link>
-        <div className={noticeCls}>{body}</div>
-      </main>
+      <Bw6Page>
+        <Bw6Band title="出演のお申し込み" />
+        <main className="space-y-5 px-4 pt-5 text-navy-700">
+          <Bw6Notice>
+            <p className="font-bold">{body}</p>
+          </Bw6Notice>
+          <Link href={`/bw6${qs}`} className="block text-center text-sm font-bold text-navy-700 underline">
+            ← 発表会のページへもどる
+          </Link>
+        </main>
+      </Bw6Page>
     );
   }
 

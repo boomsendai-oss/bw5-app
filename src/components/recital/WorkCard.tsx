@@ -29,9 +29,9 @@ export function WorkCard({
   const isDraft = work.status === 'draft';
   const selected = value !== 'out';
   return (
-    <div className={`rounded-xl border bg-white p-4 text-navy-700 ${selected ? 'border-brand-600 ring-1 ring-brand-600' : 'border-sand-300'}`}>
+    <div className={`rounded-2xl border-2 bg-white p-4 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.06)] ${selected ? 'border-brand-600' : 'border-transparent'}`}>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-base font-bold leading-snug">{work.title}</p>
+        <p className="text-lg font-black leading-snug">{work.title}</p>
         {work.feeType === 'extra' && work.extraFee != null && (
           <span className="shrink-0 rounded-md bg-sand-100 px-2 py-1 text-xs font-bold text-navy-700">別料金 {yenJa(work.extraFee)}</span>
         )}
@@ -63,8 +63,8 @@ export function WorkCard({
                 aria-checked={on}
                 disabled={off}
                 onClick={() => onChange(c.v)}
-                className={`rounded-lg border px-1 py-2 text-sm font-bold ${
-                  on ? 'border-navy-700 bg-navy-700 text-white' : 'border-sand-300 bg-white text-navy-700'
+                className={`min-h-12 rounded-xl border-2 px-1 py-2 text-sm font-bold ${
+                  on ? (c.v === 'maybe' ? 'border-amber-400 bg-amber-100 text-navy-700' : c.v === 'in' ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-400 bg-slate-100 text-navy-700') : 'border-slate-300 bg-white text-navy-700'
                 } ${off ? 'opacity-40' : ''}`}
               >
                 {c.label}

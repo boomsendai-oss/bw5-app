@@ -78,3 +78,48 @@ export function Bw6MoneySteps({ changeCloseLabel, payDueLabel }: { changeCloseLa
     </Bw6Card>
   );
 }
+
+/** 上の紺の帯（小見出し・大見出し・下に添える物） */
+export function Bw6Band({ kicker = 'BOOM WOP vol.6', title, children }: { kicker?: string; title: string; children?: ReactNode }) {
+  return (
+    <header className="bg-navy-700 px-4 pb-6 pt-5 text-white">
+      <p className="text-sm font-bold text-brand-300">{kicker}</p>
+      <h1 className="mt-1 text-3xl font-black leading-tight">{title}</h1>
+      {children && <div className="mt-3 text-sm">{children}</div>}
+    </header>
+  );
+}
+
+/** フォームの進み具合（例「2 / 6 ご連絡先」と棒） */
+export function Bw6Progress({ pos, count, label }: { pos: number; count: number; label: string }) {
+  const pct = Math.max(0, Math.min(100, Math.round((pos / count) * 100)));
+  return (
+    <div className="rounded-2xl bg-white px-4 py-3 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-base font-black">{label}</p>
+        <p className="shrink-0 text-sm font-bold text-brand-700">
+          {pos} / {count}
+        </p>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200" aria-hidden>
+        <div className="h-full rounded-full bg-brand-600" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** 大きなボタンの見た目（主・副）。a・button・Link のどれにも付けられる */
+export const BW6_BTN_PRIMARY =
+  'flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-brand-600 px-4 py-3 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+export const BW6_BTN_SECONDARY =
+  'flex min-h-12 w-full items-center justify-center rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+
+/** 知らせの箱（URLがちがう・受付前など） */
+export function Bw6Notice({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <Bw6Card className="space-y-2 text-center">
+      {title && <p className="text-lg font-black">{title}</p>}
+      <div className="space-y-1 text-base leading-relaxed">{children}</div>
+    </Bw6Card>
+  );
+}

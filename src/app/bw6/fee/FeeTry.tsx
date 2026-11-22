@@ -3,6 +3,8 @@
 // BW6 発表会の料金の早見「金額を試す」。家族それぞれの作品の数を入れると合計が出る（公開・書かない）。
 import { useState } from 'react';
 import { yenJa } from '@/lib/recitalPublic';
+import { BW6_BTN_PRIMARY } from '@/components/recital/Bw6Look';
+import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { quoteTryAction } from './actions';
 
 type Quote = { total: number; perPerson: { idx: number; amount: number; first: boolean }[] };
@@ -39,16 +41,15 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
   }
 
   return (
-    <section className="space-y-3 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-bold">料金を計算する</h2>
-      <p className="text-sm">ご家族それぞれの出演作品数を選択してください。</p>
+    <section className="space-y-4 rounded-2xl bg-white p-5 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+      <p className="text-sm text-navy-700/80">ご家族それぞれの出演作品数を選択してください。</p>
       <ul className="space-y-2">
         {counts.map((c, i) => (
-          <li key={i} className="flex items-center gap-2">
-            <label htmlFor={`fee-try-${i}`} className="w-16 text-sm font-bold">{i + 1}人目</label>
+          <li key={i} className="flex items-center gap-3">
+            <label htmlFor={`fee-try-${i}`} className="w-16 shrink-0 text-base font-bold">{i + 1}人目</label>
             <select
               id={`fee-try-${i}`}
-              className="rounded-lg border border-sand-300 bg-white px-3 py-2 text-base text-navy-900"
+              className={`${RECITAL_INPUT_CLS} !w-auto flex-1`}
               value={c}
               onChange={(e) => set(counts.map((x, j) => (j === i ? Number(e.target.value) : x)))}
             >
@@ -57,7 +58,7 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
               ))}
             </select>
             {counts.length > 1 && (
-              <button type="button" className="text-sm text-navy-700 underline" onClick={() => set(counts.filter((_, j) => j !== i))}>
+              <button type="button" className="min-h-12 shrink-0 px-2 text-sm font-bold text-navy-700 underline" onClick={() => set(counts.filter((_, j) => j !== i))}>
                 削除
               </button>
             )}
@@ -65,7 +66,7 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
         ))}
       </ul>
       {counts.length < 5 && (
-        <button type="button" className="text-sm font-bold text-brand-700 underline" onClick={() => set([...counts, 1])}>
+        <button type="button" className="min-h-12 text-base font-bold text-brand-700 underline" onClick={() => set([...counts, 1])}>
           ＋ ご家族を追加（5人まで）
         </button>
       )}
@@ -74,15 +75,22 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
           type="button"
           disabled={busy}
           onClick={calc}
-          className="w-full rounded-lg bg-brand-600 px-4 py-3 text-base font-bold text-white disabled:opacity-60"
+          className={BW6_BTN_PRIMARY}
         >
           計算する
         </button>
       </div>
-      {error && <p role="alert" className="text-sm font-bold text-navy-900">{error}</p>}
+      {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
       {quote && (
-        <div aria-live="polite" className="space-y-1">
-          <p className="text-2xl font-bold">{quote.total === 0 ? '出演作品を1つ以上選択してください' : `合計 ${yenJa(quote.total)}`}</p>
+        <div aria-live="polite" className="space-y-2 rounded-xl bg-brand-50 p-4 text-center">
+          {quote.total === 0 ? (
+            <p className="text-base font-bold">出演作品を1つ以上選択してください</p>
+          ) : (
+            <>
+              <p className="text-sm font-bold text-navy-700/70">合計</p>
+              <p className="text-4xl font-black text-brand-700">{yenJa(quote.total)}</p>
+            </>
+          )}
           {quote.total > 0 && (
             <>
               <ul className="text-sm">
@@ -95,7 +103,7 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
           )}
         </div>
       )}
-      <p className="text-sm">特別料金の対象の方は、お申し込み後にマイページに表示される金額が正式な金額となります。</p>
+      <p className="text-xs leading-relaxed text-navy-700/70">特別料金の対象の方は、お申し込み後にマイページに表示される金額が正式な金額となります。</p>
     </section>
   );
 }

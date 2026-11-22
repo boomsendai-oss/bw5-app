@@ -6,6 +6,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { BW6_BTN_PRIMARY, Bw6Heading } from '@/components/recital/Bw6Look';
 import { weekdayJst } from '@/lib/dateJst';
 import {
   REHEARSAL_CAN_LABEL, REHEARSAL_STAY_LABEL, REHEARSAL_TIME_MAX, SONG_MAX, type RehearsalCan, type RehearsalDay, type RehearsalStay,
@@ -13,8 +14,8 @@ import {
 import type { InstructorForms } from '@/lib/recitalInstructorAnswersDb';
 import { saveAnswerAction } from './actions';
 
-const boxCls = 'space-y-3 rounded-xl border border-sand-200 bg-white p-4 text-navy-700';
-const btnCls = 'rounded-xl bg-navy-700 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
+const boxCls = 'space-y-3 rounded-2xl bg-white p-5 shadow-[0_2px_12px_rgba(16,16,64,0.08)] text-navy-700';
+const btnCls = BW6_BTN_PRIMARY;
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
 function dayLabel(d: string): string {
@@ -51,8 +52,7 @@ export function AnswerForms({ token, forms }: { token: string; forms: Instructor
   if (!forms.songs && !forms.tshirt && !forms.rehearsal) return null;
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-bold">ここで入れるもの</h2>
-      <p className="text-sm leading-relaxed">あとから何度でも直せます。</p>
+      <Bw6Heading sub="あとから何度でも直せます。">ここで入れるもの</Bw6Heading>
       {forms.songs && forms.songs.length > 0 && <SongBox token={token} songs={forms.songs} />}
       {forms.tshirt && <TshirtBox token={token} tshirt={forms.tshirt} />}
       {forms.rehearsal && <RehearsalBox token={token} rehearsal={forms.rehearsal} />}
@@ -63,7 +63,7 @@ export function AnswerForms({ token, forms }: { token: string; forms: Instructor
 function SongBox({ token, songs }: { token: string; songs: NonNullable<InstructorForms['songs']> }) {
   return (
     <div className={boxCls}>
-      <h3 className="font-bold">使う曲（決まっている人だけ）</h3>
+      <h3 className="text-lg font-black">使う曲（決まっている人だけ）</h3>
       <p className="text-sm leading-relaxed">イントラ同士で曲がかぶらないかを見るためです。パンフには載せません。曲名とアーティストを書いてください。</p>
       {songs.map((s) => <SongLine key={s.workId} token={token} song={s} />)}
     </div>
@@ -74,9 +74,9 @@ function SongLine({ token, song }: { token: string; song: NonNullable<Instructor
   const [text, setText] = useState(song.song);
   const { save, pending, message } = useSave(token);
   return (
-    <div className="space-y-2 border-t border-sand-200 pt-3">
+    <div className="space-y-2 border-t border-slate-200 pt-4">
       <label className="block space-y-1">
-        <span className="text-sm font-bold">{song.title}（{song.workCode}）</span>
+        <span className="block text-base font-bold">{song.title}（{song.workCode}）</span>
         <input type="text" className={RECITAL_INPUT_CLS} value={text} maxLength={SONG_MAX} placeholder="例：曲名 / アーティスト"
           onChange={(e) => setText(e.target.value)} disabled={pending} />
       </label>
@@ -94,9 +94,9 @@ function TshirtBox({ token, tshirt }: { token: string; tshirt: NonNullable<Instr
   const { save, pending, message } = useSave(token);
   return (
     <div className={boxCls}>
-      <h3 className="font-bold">自分のTシャツのサイズ</h3>
+      <h3 className="text-lg font-black">自分のTシャツのサイズ</h3>
       <label className="block space-y-1">
-        <span className="text-sm font-bold">サイズ</span>
+        <span className="block text-base font-bold">サイズ</span>
         <select className={RECITAL_INPUT_CLS} value={size} onChange={(e) => setSize(e.target.value)} disabled={pending}>
           <option value="">選んでください</option>
           {tshirt.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -130,7 +130,7 @@ function RehearsalBox({ token, rehearsal }: { token: string; rehearsal: NonNulla
   if (rehearsal.dates.length === 0) {
     return (
       <div className={boxCls}>
-        <h3 className="font-bold">リハに出られる日</h3>
+        <h3 className="text-lg font-black">リハに出られる日</h3>
         <p className="text-sm leading-relaxed">リハの日が決まったら、ここで聞きます。</p>
       </div>
     );
@@ -150,27 +150,27 @@ function RehearsalBox({ token, rehearsal }: { token: string; rehearsal: NonNulla
 
   return (
     <div className={boxCls}>
-      <h3 className="font-bold">リハに出られる日</h3>
+      <h3 className="text-lg font-black">リハに出られる日</h3>
       <p className="text-sm leading-relaxed">リハの時間割を組むために聞いています。日ごとに選んでください。</p>
       {rehearsal.dates.map((d) => {
         const x = dayOf(d);
         return (
-          <fieldset key={d} className="space-y-2 border-t border-sand-200 pt-3" disabled={pending}>
-            <legend className="font-bold">{dayLabel(d)}</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <fieldset key={d} className="space-y-2 border-t border-slate-200 pt-4" disabled={pending}>
+            <legend className="text-base font-black">{dayLabel(d)}</legend>
+            <div className="grid grid-cols-3 gap-2">
               {CANS.map((c) => (
-                <label key={c} className="flex items-center gap-1.5">
-                  <input type="radio" name={`can-${d}`} checked={x.can === c} onChange={() => set(d, { can: c })} />
+                <label key={c} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-3 py-2 font-bold has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50 justify-center whitespace-nowrap !gap-1.5 !px-1.5">
+                  <input type="radio" className="h-4 w-4 shrink-0 accent-brand-600" name={`can-${d}`} checked={x.can === c} onChange={() => set(d, { can: c })} />
                   {REHEARSAL_CAN_LABEL[c]}
                 </label>
               ))}
             </div>
             {(x.can === 'yes' || x.can === 'maybe') && (
-              <div className="space-y-2 rounded-lg bg-sand-100 p-2">
-                <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <div className="space-y-2 rounded-xl bg-slate-100 p-3">
+                <div className="grid gap-2">
                   {STAYS.map((st) => (
-                    <label key={st} className="flex items-center gap-1.5">
-                      <input type="radio" name={`stay-${d}`} checked={x.stay === st} onChange={() => set(d, { stay: st })} />
+                    <label key={st} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-3 py-2 font-bold has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+                      <input type="radio" className="h-5 w-5 accent-brand-600" name={`stay-${d}`} checked={x.stay === st} onChange={() => set(d, { stay: st })} />
                       {REHEARSAL_STAY_LABEL[st]}
                     </label>
                   ))}

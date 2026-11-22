@@ -21,7 +21,7 @@ import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, lon
 import { slashDate } from '@/lib/recitalPublic';
 import { workEditOptions, type EditWorkLite } from '@/lib/recitalWorkEdit';
 import { MOCCHIN_MY_LINE, hasMocchinCast } from '@/lib/recitalMocchin';
-import { Bw6Heading, Bw6MoneySteps, Bw6Page } from '@/components/recital/Bw6Look';
+import { Bw6Band, Bw6Heading, Bw6MoneySteps, Bw6Notice, Bw6Page } from '@/components/recital/Bw6Look';
 import { MoneyBox } from '@/components/recital/MoneyBox';
 import { FamilyAddForm } from './FamilyAddForm';
 import { InstaEditor } from './InstaEditor';
@@ -67,17 +67,19 @@ async function resendHrefFor(eventKey: string | null): Promise<string> {
 
 function Notice({ title, lines, resendHref = '/bw6/resend' }: { title?: string; lines: ReactNode[]; resendHref?: string }) {
   return (
-    <main className="space-y-4 text-navy-700">
-      {title && <h1 className="text-xl font-bold">{title}</h1>}
-      {lines.map((l, i) => (
-        <p key={i} className="text-base leading-relaxed">
-          {l}
-        </p>
-      ))}
-      <Link href={resendHref} className={linkBtnCls}>
-        マイページのURLを受け取る
-      </Link>
-    </main>
+    <Bw6Page>
+      <Bw6Band title="マイページ" />
+      <main className="space-y-5 px-4 pt-5 text-navy-700">
+        <Bw6Notice title={title}>
+          {lines.map((l, i) => (
+            <p key={i}>{l}</p>
+          ))}
+        </Bw6Notice>
+        <Link href={resendHref} className={linkBtnCls}>
+          マイページのURLを受け取る
+        </Link>
+      </main>
+    </Bw6Page>
   );
 }
 

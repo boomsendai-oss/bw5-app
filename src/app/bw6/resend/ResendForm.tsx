@@ -4,10 +4,11 @@
 // 押したら答えの文を出し、ボタンは押せなくする。答えはいつも同じ文（申込があるかは出さない。resendUrlAction）。
 import { useState, useTransition } from 'react';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { BW6_BTN_PRIMARY } from '@/components/recital/Bw6Look';
 import { RECITAL_MSG } from '@/lib/recitalPublic';
 import { resendUrlAction } from './actions';
 
-const btnCls = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-base font-bold text-white disabled:opacity-40';
+const btnCls = BW6_BTN_PRIMARY;
 
 export function ResendForm({ eventKey, pv }: { eventKey: string; pv: string | null }) {
   const [email, setEmail] = useState('');
@@ -25,9 +26,9 @@ export function ResendForm({ eventKey, pv }: { eventKey: string; pv: string | nu
   };
 
   return (
-    <div className="space-y-3">
-      <label className="block space-y-1">
-        <span className="text-sm font-bold">メールアドレス</span>
+    <div className="space-y-4">
+      <label className="block space-y-1.5">
+        <span className="block text-base font-bold">メールアドレス</span>
         <input
           type="email"
           inputMode="email"
@@ -41,7 +42,7 @@ export function ResendForm({ eventKey, pv }: { eventKey: string; pv: string | nu
       <button type="button" className={btnCls} onClick={send} disabled={pending || message !== null || email.trim() === ''}>
         送信する
       </button>
-      {message && <p className="rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-center text-base font-bold">{message}</p>}
+      {message && <p className="rounded-xl bg-brand-50 px-4 py-3 text-center text-base font-bold">{message}</p>}
     </div>
   );
 }

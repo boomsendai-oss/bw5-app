@@ -11,6 +11,7 @@ import { todayJst } from '@/lib/dateJst';
 import { askNowCount, dueLabel, isLinkPreviewAgent, type InstructorPage } from '@/lib/recitalInstructor';
 import { loadInstructorPage } from '@/lib/recitalInstructorDb';
 import { loadInstructorForms } from '@/lib/recitalInstructorAnswersDb';
+import { Bw6Band, Bw6Heading, Bw6Marker, Bw6Notice, Bw6Page } from '@/components/recital/Bw6Look';
 import { AnswerForms } from './AnswerForms';
 import { EmailForm } from './EmailForm';
 
@@ -22,8 +23,8 @@ export const metadata: Metadata = {
   referrer: 'no-referrer',
 };
 
-const boxCls = 'rounded-xl border border-sand-200 bg-white p-4 text-navy-700';
-const noticeCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-sm font-bold leading-relaxed text-navy-700';
+const boxCls = 'rounded-2xl bg-white p-5 shadow-[0_2px_12px_rgba(16,16,64,0.08)] text-navy-700';
+const noticeCls = 'rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold leading-relaxed text-navy-700';
 
 /** 同じ名前の引数が2つ来ると配列になるので、文字1つだけを受ける */
 function one(v: unknown): string {
@@ -71,9 +72,14 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
   if (!page) {
     // 鍵が合わない・止めた鍵：中身は何も出さない（名前も出さない）
     return (
-      <main className="text-navy-700">
-        <p className="text-base leading-relaxed">このURLは使えません。</p>
-      </main>
+      <Bw6Page>
+        <Bw6Band kicker="BW6" title="イントラのページ" />
+        <main className="px-4 pt-5 text-navy-700">
+          <Bw6Notice>
+            <p>このURLは使えません。</p>
+          </Bw6Notice>
+        </main>
+      </Bw6Page>
     );
   }
 
@@ -81,11 +87,13 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
   const nowCount = askNowCount(page.asks, todayJst(now));
 
   return (
-    <main className="space-y-6 text-navy-700">
-      <header className="space-y-2">
-        <h1 className="text-xl font-bold">{page.name}さんのページ</h1>
-        <p className="text-base leading-relaxed">おつかれさまです。いまお願いしたいのは {nowCount}つ です。</p>
-      </header>
+    <Bw6Page>
+      <Bw6Band kicker="BW6 イントラのページ" title={`${page.name}さんのページ`}>
+        <p className="text-base">
+          おつかれさまです。いまお願いしたいのは <span className="text-2xl font-black text-brand-300">{nowCount}</span>つ です。
+        </p>
+      </Bw6Band>
+    <main className="space-y-8 px-4 pt-5 text-navy-700">
 
       {page.firstOpen && (
         <p className={noticeCls}>このページは、みんなが目の前の生徒さんに集中できるように作りました。入れるのは、期限の近いものだけで大丈夫です。分からない所は空のままでOKです</p>
@@ -93,16 +101,19 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
       {page.firstOpen && <EmailForm token={token} />}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">自分の作品の名簿</h2>
+        <Bw6Heading>自分の作品の名簿</Bw6Heading>
         {page.passedCount != null && page.passedCount > 0 && <p className={noticeCls}>迷っていた {page.passedCount}人が外れました</p>}
-        <p className="font-bold">出る {page.totals.inCount}人／迷っている {page.totals.maybeCount}人。1/31（日）までは、人数が動きます。</p>
-        <p className="text-sm leading-relaxed">
+        <p className="text-lg font-black">
+          <Bw6Marker>出る {page.totals.inCount}人／迷っている {page.totals.maybeCount}人</Bw6Marker>
+          <span className="block text-sm font-bold text-navy-700/70">1/31（日）までは、人数が動きます。</span>
+        </p>
+        <p className="text-sm leading-relaxed text-navy-700/80">
           1/31（日）までは、人数が動きます。名簿に無い人も、振り入れに入れてください。本人への確認は、こちらでします。気になる人がいたら、TARO・KEIKO に直接（口か LINE で）知らせてください。
         </p>
         {page.works.length === 0 && <p className={boxCls}>担当の作品は、まだありません。</p>}
         {page.works.map((w) => (
           <details key={w.workCode} className={boxCls}>
-            <summary className="cursor-pointer font-bold">
+            <summary className="min-h-11 cursor-pointer text-base font-bold">
               {w.title}（{w.workCode}）
               <span className="ml-2 font-normal">出る {w.inCount}人／迷っている {w.maybeCount}人</span>
             </summary>
@@ -128,11 +139,11 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
       {forms && <AnswerForms token={token} forms={forms} />}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">出す物と期限</h2>
+        <Bw6Heading>出す物と期限</Bw6Heading>
         {page.asks.length === 0 && <p className={boxCls}>いまお願いしている物はありません。</p>}
         {askGroups(page.asks).map((g) => (
           <div key={g.title} className={boxCls}>
-            <h3 className="mb-2 font-bold">{g.title}</h3>
+            <h3 className="mb-2 text-base font-black text-brand-700">{g.title}</h3>
             <ul className="space-y-2">
               {g.items.map((a) => <AskItem key={a.askNo} a={a} />)}
             </ul>
@@ -140,7 +151,8 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
         ))}
       </section>
 
-      <p className="border-t border-sand-200 pt-4 text-sm font-bold">現金は受け取らずに、公式LINEを案内してください。</p>
+      <p className="rounded-2xl bg-white p-4 text-sm font-bold shadow-[0_2px_12px_rgba(16,16,64,0.08)]">現金は受け取らずに、公式LINEを案内してください。</p>
     </main>
+    </Bw6Page>
   );
 }

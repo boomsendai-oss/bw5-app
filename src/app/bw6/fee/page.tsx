@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { FeeTry } from './FeeTry';
 import { FeeTable } from '@/components/recital/FeeTable';
+import { Bw6Band, Bw6Card, Bw6Heading, Bw6Page } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
 import { feeTableFromRules } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from '../context';
@@ -19,19 +20,25 @@ export default async function Bw6FeePage({ searchParams }: { searchParams: Promi
   const table = feeTableFromRules(rules, s.max_works_per_person);
 
   return (
-    <main className="space-y-6 text-navy-700">
-      {ctx.preview && (
-        <p className="rounded-lg bg-brand-600 px-3 py-2 text-center text-sm font-bold text-white">試し用の表示です</p>
-      )}
-      <Link href={`/bw6${qs}`} className="inline-block text-sm font-bold text-navy-700 underline">
-        ← 発表会のページ
-      </Link>
-      <header>
-        <p className="text-sm font-bold text-brand-700">{event.title}</p>
-        <h1 className="mt-1 text-2xl font-bold">料金表</h1>
-      </header>
-      <FeeTable table={table} payDue={s.pay_due} extraCostsText={s.extra_costs_text} />
-      <FeeTry eventKey={ctx.eventKey} pv={ctx.pv} maxWorks={s.max_works_per_person} />
-    </main>
+    <Bw6Page>
+      {ctx.preview && <p className="bg-brand-600 px-3 py-1.5 text-center text-xs font-bold text-white">試し用の表示です</p>}
+      <Bw6Band title="料金表">
+        <Link href={`/bw6${qs}`} className="font-bold underline">
+          ← 発表会のページ
+        </Link>
+      </Bw6Band>
+      <main className="space-y-8 px-4 pt-5 text-navy-700">
+        <section>
+          <Bw6Heading>料金の早見</Bw6Heading>
+          <Bw6Card>
+            <FeeTable table={table} payDue={s.pay_due} extraCostsText={s.extra_costs_text} />
+          </Bw6Card>
+        </section>
+        <section>
+          <Bw6Heading>料金を計算する</Bw6Heading>
+          <FeeTry eventKey={ctx.eventKey} pv={ctx.pv} maxWorks={s.max_works_per_person} />
+        </section>
+      </main>
+    </Bw6Page>
   );
 }

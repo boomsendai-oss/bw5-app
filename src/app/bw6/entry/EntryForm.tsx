@@ -19,7 +19,7 @@ import {
   type DraftPerson,
   type EntryDraft,
 } from '@/lib/recitalEntryForm';
-import { FiveLines } from '@/components/recital/FiveLines';
+import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6Marker, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { WorkCard } from '@/components/recital/WorkCard';
 import { precheckEntryAction, quoteEntryAction, submitEntryAction } from './actions';
@@ -36,12 +36,15 @@ type Step = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 type Quote = { lines: ChargeLine[]; total: number; totalIfAllIn: number };
 type Done = { token: string; refCode: string; view: HouseholdView; total: number; hasMaybe: boolean; gate: PayGate };
 
-const btnPrimary = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-base font-bold text-white disabled:opacity-40';
-const btnSecondary = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
-const btnSmall = 'rounded-lg border border-navy-700 bg-white px-3 py-1 text-sm font-bold text-navy-700';
-const boxCls = 'rounded-xl border border-sand-200 bg-white p-4';
-const stopCls = 'rounded-xl border-2 border-brand-600 bg-brand-50 p-4 text-sm font-bold leading-relaxed text-navy-700';
-const errCls = 'mt-1 text-sm font-bold text-red-700';
+const btnPrimary = BW6_BTN_PRIMARY;
+const btnSecondary = BW6_BTN_SECONDARY;
+const btnSmall = 'min-h-10 rounded-xl border-2 border-navy-700 bg-white px-4 py-1.5 text-sm font-bold text-navy-700';
+const boxCls = 'rounded-2xl bg-white p-5 shadow-[0_2px_12px_rgba(16,16,64,0.08)]';
+const stopCls = 'rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-sm font-bold leading-relaxed text-navy-700';
+const errCls = 'mt-1.5 block text-sm font-bold text-red-700';
+const leadCls = 'space-y-1 text-sm leading-relaxed text-navy-700/80';
+/** 段の名前（進み具合の表示に出す） */
+const STEP_LABEL: Record<Step, string> = { 0: 'はじめに', 1: 'ご連絡先', 2: '出演者', 3: '出演作品の選択', 4: 'Tシャツ', 5: '金額のご確認', 6: '確認と同意', 7: '受付完了' };
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
 const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
 const STOP_SAME_EMAIL = 'すでにお申し込みがあります。マイページのURLをメールでお送りしました。';
@@ -91,18 +94,30 @@ function fieldLabel(key: string, d: EntryDraft): string {
   return key;
 }
 
-function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: ReactNode }) {
+/** 必須・任意の小さな札 */
+function ReqTag({ optional }: { optional?: boolean }) {
+  return optional ? (
+    <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 align-middle text-[11px] font-bold text-slate-600">任意</span>
+  ) : (
+    <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 align-middle text-[11px] font-bold text-white">必須</span>
+  );
+}
+
+function Field({ label, hint, error, optional, children }: { label: string; hint?: ReactNode; error?: string; optional?: boolean; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-sm font-bold text-navy-700">{label}</span>
-      {hint && <span className="mt-0.5 block text-xs leading-relaxed text-navy-700">{hint}</span>}
-      <span className="mt-1 block">{children}</span>
+      <span className="block text-base font-bold text-navy-700">
+        {label}
+        <ReqTag optional={optional} />
+      </span>
+      {hint && <span className="mt-0.5 block text-sm leading-relaxed text-navy-700/70">{hint}</span>}
+      <span className="mt-1.5 block">{children}</span>
       {error && <span className={errCls}>{error}</span>}
     </label>
   );
 }
 
-export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, works, fiveLines, settings: st }: Props) {
+export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, works, settings: st }: Props) {
   const storageKey = `bw6-entry-draft:${eventKey}`;
   const hasTshirt = st.tshirtSizes.length > 0;
   const stepCount = hasTshirt ? 7 : 6;
@@ -425,17 +440,18 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     body = (
       <section className="space-y-4">
         <div className={`${boxCls} space-y-3 text-sm leading-relaxed`}>
+          <p className="text-base font-black">お申し込みの前に</p>
           <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から {jpDate(st.payDue)}までの間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
           <p>
-            ごきょうだい・ご家族は、<strong>1回のお申し込みでまとめて</strong>ご登録ください。別々にお申し込みいただくと、ご家族の料金が適用されません。お申し込みはお子さま1人につき1回です。ご家族のどなたがお申し込みされるかをお決めのうえ、お進みください。
+            ごきょうだい・ご家族は、<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください。別々にお申し込みいただくと、ご家族の料金が適用されません。お申し込みはお子さま1人につき1回です。ご家族のどなたがお申し込みされるかをお決めのうえ、お進みください。
           </p>
           <p>振付を見てから出演を決めたい方は、「検討中」を選んでお申し込みください。{slashDate(st.changeCloseAt)}までに、マイページで「出演する」に変更いただけます。お支払いは出演が決まってからで構いません（お支払い期限：{jpDate(st.payDue)}）。</p>
         </div>
-        <button type="button" onClick={() => setShowFive((v) => !v)} className="text-sm font-bold text-navy-700 underline">
-          詳細はこちら
+        <button type="button" onClick={() => setShowFive((v) => !v)} className="text-sm font-bold text-navy-700 underline" aria-expanded={showFive}>
+          {showFive ? 'お申し込みの流れを閉じる' : 'お申し込みの流れを見る'}
         </button>
-        {showFive && <FiveLines lines={fiveLines} />}
-        <div className="space-y-1 text-xs text-navy-700">
+        {showFive && <Bw6MoneySteps changeCloseLabel={slashDate(st.changeCloseAt)} payDueLabel={slashDate(st.payDue)} />}
+        <div className="space-y-1 text-sm text-navy-700/70">
           <p>入力の途中で中断しても、続きから再開できます</p>
           <p>金額は、送信前に画面でご確認いただけます</p>
         </div>
@@ -455,11 +471,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const c = draft.contact;
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">ご連絡先</h2>
-        <div className="space-y-1 text-sm leading-relaxed">
+        <div className={leadCls}>
           <p>お子さまが出演される場合は、保護者の方の情報をご入力ください。ご本人が成人の場合は、ご本人の情報をご入力ください。</p>
           <p>高校生の方は、保護者の方と一緒にご入力ください。</p>
         </div>
+        <div className={`${boxCls} space-y-4`}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="姓" error={err('lastName', 'contact.')}>
             <input type="text" autoComplete="family-name" className={RECITAL_INPUT_CLS} value={c.lastName} onChange={(e) => setContact('lastName', e.target.value)} />
@@ -480,6 +496,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <Field label="電話番号" hint="本番当日に連絡のつく番号" error={err('phone', 'contact.')}>
           <input type="tel" inputMode="tel" autoComplete="tel" className={RECITAL_INPUT_CLS} value={c.phone} onChange={(e) => setContact('phone', e.target.value)} />
         </Field>
+        </div>
         {sameEmailStop ? (
           <div className="space-y-3">
             <div className={stopCls}>
@@ -510,11 +527,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const someoneElseIsContact = draft.people.some((x, i) => i !== personIdx && x.sameAsContact);
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">出演者{draft.people.length > 1 ? `（${personIdx + 1}人目）` : ''}</h2>
+        {draft.people.length > 1 && <p className="text-base font-black">{personIdx + 1}人目の出演者</p>}
         {!someoneElseIsContact && (
           <button
             type="button"
-            className={`w-full rounded-xl border-2 px-4 py-3 text-base font-bold ${p.sameAsContact ? 'border-navy-700 bg-navy-700 text-white' : 'border-navy-700 bg-white text-navy-700'}`}
+            className={`min-h-12 w-full rounded-2xl border-2 px-4 py-3 text-base font-bold ${p.sameAsContact ? 'border-brand-600 bg-brand-600 text-white' : 'border-navy-700 bg-white text-navy-700'}`}
             aria-pressed={p.sameAsContact}
             onClick={() => updatePerson(personIdx, (x) => ({ ...x, sameAsContact: !x.sameAsContact }))}
           >
@@ -526,11 +543,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         {p.sameAsContact ? (
           <div className={`${boxCls} text-sm`}>
             <p className="font-bold">{draft.contact.lastName} {draft.contact.firstName}（{toKatakana(draft.contact.lastKana)} {toKatakana(draft.contact.firstKana)}）</p>
-            <p className="mt-1 text-xs">パンフレットとエンドロールに掲載します</p>
+            <p className="mt-1 text-sm text-navy-700/70">お名前は、パンフレットとエンドロールに掲載します</p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <p className="text-xs">パンフレットとエンドロールに掲載します</p>
+          <div className={`${boxCls} space-y-3`}>
+            <p className="text-sm text-navy-700/70">お名前は、パンフレットとエンドロールに掲載します</p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="姓" error={err('lastName', `people.${personIdx}.`)}>
                 <input type="text" className={RECITAL_INPUT_CLS} value={p.lastName} onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, lastName: e.target.value }))} />
@@ -547,8 +564,12 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             </div>
           </div>
         )}
+        <div className={`${boxCls} space-y-5`}>
         <div>
-          <span className="block text-sm font-bold">生年月日</span>
+          <span className="block text-base font-bold">
+            生年月日
+            <ReqTag />
+          </span>
           <div className="mt-1 grid grid-cols-[2fr_1fr_1fr] gap-2">
             <select aria-label="年" className={RECITAL_INPUT_CLS} value={by} onChange={(e) => setBirth(0, e.target.value)}>
               <option value="">年</option>
@@ -563,11 +584,12 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
               {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((d) => <option key={d} value={d}>{Number(d)}日</option>)}
             </select>
           </div>
-          <p className="mt-1 text-xs">生年月日は、学年別の名簿、控室の割り当て、会員情報の確認に使用します</p>
+          <p className="mt-1.5 text-sm text-navy-700/70">生年月日は、学年別の名簿、控室の割り当て、会員情報の確認に使用します</p>
           {err('birthday', `people.${personIdx}.`) && <p className={errCls}>{err('birthday', `people.${personIdx}.`)}</p>}
         </div>
         <Field
-          label="Instagram（任意）"
+          label="Instagram"
+          optional
           hint={
             <>
               発表会の投稿でタグ付けさせていただくため、Instagram をお持ちの方はアカウントをご登録ください（任意）。
@@ -578,6 +600,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         >
           <input type="text" autoCapitalize="none" autoCorrect="off" className={RECITAL_INPUT_CLS} value={p.instaHandle} placeholder="@boom_sendai（母）" onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, instaHandle: e.target.value }))} />
         </Field>
+        </div>
         <button type="button" className={btnPrimary} onClick={nextFrom2}>
           次へ
         </button>
@@ -595,22 +618,22 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const notice = workCountNotice(p);
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">出演作品の選択（{personName(draft, p)}さん）</h2>
-        <div className="space-y-1 text-sm leading-relaxed">
+        <p className="text-lg font-black">{personName(draft, p)}さんの出演作品</p>
+        <div className={leadCls}>
           <p>通っているクラスの作品をお選びください。ご不明な場合は、担当インストラクターにおたずねください。</p>
           <p>迷われている場合は「検討中」のまま送信いただけます。あとから変更いただけます。</p>
           <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
         </div>
         <div className={`${boxCls} space-y-3`}>
-          <p className="text-sm font-bold">絞り込み</p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="曜日">
+          <p className="text-base font-bold">作品の絞り込み</p>
+          <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="曜日">
             {WEEKDAYS.map((d) => (
               <button
                 key={d}
                 type="button"
                 aria-pressed={fDay === d}
                 onClick={() => setFDay((x) => (x === d ? '' : d))}
-                className={`h-9 w-9 rounded-full border text-sm font-bold ${fDay === d ? 'border-navy-700 bg-navy-700 text-white' : 'border-sand-300 bg-white text-navy-700'}`}
+                className={`aspect-square w-full rounded-full border-2 text-base font-bold ${fDay === d ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-navy-700'}`}
               >
                 {d}
               </button>
@@ -639,8 +662,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         {errors.works && <p className={errCls}>{errors.works}</p>}
         {serverErrors[`people.${personIdx}.works`] && <p className={errCls}>{serverErrors[`people.${personIdx}.works`]}</p>}
         <div className={`${boxCls} space-y-2`}>
-          <p className="text-sm font-bold">ご家族の合計（現在）</p>
-          <p className="text-3xl font-bold">{totalText}</p>
+          <p className="text-sm font-bold text-navy-700/70">ご家族の合計（現在）</p>
+          <p className="text-4xl font-black text-brand-700">{totalText}</p>
           {draft.people.length > 1 && <p className="text-xs">{FAMILY_BEST_LINE}</p>}
           <p className="pt-2 text-sm font-bold">{personName(draft, p)}さんの内訳</p>
           {lineList(personLines(personIdx))}
@@ -657,16 +680,17 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   } else if (step === 4) {
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">Tシャツ</h2>
-        <p className="text-sm">色は、デザインが決まり次第お知らせします</p>
+        <p className={leadCls}>色は、デザインが決まり次第お知らせします</p>
+        <div className={`${boxCls} space-y-4`}>
         {draft.people.map((p, i) => (
-          <Field key={p.tempId} label={`${personName(draft, p)}さんのサイズ`} error={serverErrors[`people.${i}.tshirtSize`]}>
+          <Field key={p.tempId} label={`${personName(draft, p)}さんのサイズ`} optional error={serverErrors[`people.${i}.tshirtSize`]}>
             <select className={RECITAL_INPUT_CLS} value={p.tshirtSize ?? ''} onChange={(e) => updatePerson(i, (x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
               <option value="">あとで選ぶ</option>
               {st.tshirtSizes.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </Field>
         ))}
+        </div>
         <button type="button" className={btnPrimary} onClick={() => go(5)}>
           次へ
         </button>
@@ -676,10 +700,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   } else if (step === 5) {
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">金額</h2>
         <div className={`${boxCls} space-y-3`}>
-          <p className="text-sm font-bold">ご家族の合計</p>
-          <p className="text-4xl font-bold">{totalText}</p>
+          <p className="text-sm font-bold text-navy-700/70">ご家族の合計</p>
+          <p className="text-5xl font-black text-brand-700">{totalText}</p>
           {draft.people.map((p, i) => (
             <div key={p.tempId} className="border-t border-sand-200 pt-2">
               <p className="text-sm font-bold">{personName(draft, p)}さん</p>
@@ -693,8 +716,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             </div>
           )}
         </div>
-        <div className="space-y-2 text-sm leading-relaxed">
-          <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から {jpDate(st.payDue)}までの間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
+        <div className={`${boxCls} space-y-2 text-sm leading-relaxed`}>
+          <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>の間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
           <p>{FAMILY_BEST_LINE}</p>
           {coopLine && <p>{coopLine.label}。{COOP_LINE}</p>}
           {hasMaybe && quote && !quoteFailed && (
@@ -724,7 +747,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const serverErrList = Object.entries(serverErrors);
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">確認と同意</h2>
         <div className={`${boxCls} space-y-2`}>
           <div className="flex items-center justify-between">
             <p className="text-sm font-bold">ご連絡先</p>
@@ -753,8 +775,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           </div>
         ))}
         <div className={boxCls}>
-          <p className="text-sm font-bold">合計</p>
-          <p className="text-2xl font-bold">{totalText}</p>
+          <p className="text-sm font-bold text-navy-700/70">合計</p>
+          <p className="text-3xl font-black text-brand-700">{totalText}</p>
         </div>
 
         {st.privacyText.trim() !== '' && (
@@ -772,12 +794,12 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           </div>
         )}
         <div className="space-y-3">
-          <label className="flex items-start gap-3 text-sm font-bold">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-navy-700" checked={chkRefund} onChange={(e) => setChkRefund(e.target.checked)} />
+          <label className="flex min-h-12 items-start gap-3 rounded-2xl bg-white p-4 text-base font-bold shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+            <input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0 accent-brand-600" checked={chkRefund} onChange={(e) => setChkRefund(e.target.checked)} />
             お支払い後のご返金はいたしかねることを確認しました
           </label>
-          <label className="flex items-start gap-3 text-sm font-bold">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-navy-700" checked={chkOthers} onChange={(e) => setChkOthers(e.target.checked)} />
+          <label className="flex min-h-12 items-start gap-3 rounded-2xl bg-white p-4 text-base font-bold shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+            <input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0 accent-brand-600" checked={chkOthers} onChange={(e) => setChkOthers(e.target.checked)} />
             上記の同意事項をすべて確認しました
           </label>
           {serverErrors.consentAccepted && <p className={errCls}>{serverErrors.consentAccepted}</p>}
@@ -797,7 +819,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <div className={stopCls}>
             <p>{SAME_PHONE_LINE}</p>
             <label className="mt-3 flex items-center gap-3">
-              <input type="checkbox" className="h-5 w-5 accent-navy-700" checked={confirmNotFamily} onChange={(e) => setConfirmNotFamily(e.target.checked)} />
+              <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={confirmNotFamily} onChange={(e) => setConfirmNotFamily(e.target.checked)} />
               家族ではない
             </label>
           </div>
@@ -806,7 +828,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <div className={stopCls}>
             <p>{SAME_PERSON_LINE}</p>
             <label className="mt-3 flex items-center gap-3">
-              <input type="checkbox" className="h-5 w-5 accent-navy-700" checked={confirmSamePerson} onChange={(e) => setConfirmSamePerson(e.target.checked)} />
+              <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={confirmSamePerson} onChange={(e) => setConfirmSamePerson(e.target.checked)} />
               このまま進む
             </label>
           </div>
@@ -830,12 +852,12 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const ds = doneScreen({ view: done.view, total: done.total, gate: done.gate, payOpenAt: st.payOpenAt, payDue: st.payDue, hasMaybe: done.hasMaybe });
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">お申し込みを受け付けました</h2>
+        <p className="text-center text-2xl font-black text-brand-700">お申し込みを受け付けました</p>
         <div className={`${boxCls} space-y-2 text-center`}>
           <p className="text-sm font-bold">整理番号</p>
-          <p className="text-4xl font-bold tracking-widest">{done.refCode}</p>
-          <p className="pt-2 text-sm font-bold">現在の金額</p>
-          <p className="text-2xl font-bold">{yenJa(done.total)}</p>
+          <p className="text-5xl font-black tracking-widest">{done.refCode}</p>
+          <p className="pt-2 text-sm font-bold text-navy-700/70">現在の金額</p>
+          <p className="text-3xl font-black text-brand-700">{yenJa(done.total)}</p>
         </div>
         <div className="space-y-2 text-sm leading-relaxed">
           {ds.lines.map((l, i) => <p key={i}>{l}</p>)}
@@ -873,18 +895,18 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   }
 
   return (
-    <main className="space-y-5 text-navy-700">
-      {preview && <p className="rounded-lg bg-brand-600 px-3 py-2 text-center text-sm font-bold text-white">試し用の表示です</p>}
-      <header className="space-y-2">
-        <p className="text-sm font-bold text-brand-700">BOOMダンススクール 発表会</p>
-        <h1 className="text-2xl font-bold">出演のお申し込み</h1>
+    <Bw6Page>
+      {preview && <p className="bg-brand-600 px-3 py-1.5 text-center text-xs font-bold text-white">試し用の表示です</p>}
+      <Bw6Band title="出演のお申し込み">
         {step !== 7 && (
-          <p className="rounded-lg bg-sand-100 px-3 py-2 text-sm font-bold">{slashDateTime(st.entryCloseAt)} までに送信してください。</p>
+          <p className="inline-block rounded-lg bg-amber-50 px-3 py-1.5 font-bold text-navy-700">{slashDateTime(st.entryCloseAt)} までに送信してください</p>
         )}
-        {step >= 1 && <p className="text-right text-sm font-bold">{pos}／{stepCount}</p>}
-      </header>
-      {body}
-      {msg && <p className="rounded-xl border border-red-300 bg-white p-3 text-sm font-bold text-red-700">{msg}</p>}
-    </main>
+      </Bw6Band>
+      <main className="space-y-5 px-4 pt-5 text-navy-700">
+        {step >= 1 && step <= 6 && <Bw6Progress pos={pos} count={stepCount} label={STEP_LABEL[step]} />}
+        {body}
+        {msg && <p className="rounded-2xl border-2 border-red-300 bg-white p-4 text-sm font-bold text-red-700">{msg}</p>}
+      </main>
+    </Bw6Page>
   );
 }
