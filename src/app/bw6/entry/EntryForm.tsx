@@ -6,7 +6,7 @@
 // サーバのファイルの型は import type で読む（ふつうの import だとサーバのコードがブラウザ用に入る）。
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { PayGate, HouseholdView } from '@/lib/recital';
+import { RECITAL_EVENT, type PayGate, type HouseholdView } from '@/lib/recital';
 import type { ChargeLine } from '@/lib/recitalFee';
 import type { PublicWork, QuotePerson } from '@/lib/recitalFamilyDb';
 import { RECITAL_MSG, jpDate, slashDate, slashDateTime, yenJa } from '@/lib/recitalPublic';
@@ -118,6 +118,7 @@ function Field({ label, hint, error, optional, children }: { label: string; hint
 }
 
 export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, works, settings: st }: Props) {
+  const sampleOk = preview && eventKey !== RECITAL_EVENT.live;
   const storageKey = `bw6-entry-draft:${eventKey}`;
   const hasTshirt = st.tshirtSizes.length > 0;
   const stepCount = hasTshirt ? 7 : 6;
@@ -324,9 +325,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     });
   }
 
-  // ---------- 試し用：見本を入れる（preview の時だけ画面に出す。本番の表示には出さない） ----------
+  // ---------- 試し用：見本を入れる（試しの発表会の preview の時だけ。本番の発表会は試しの鍵でも出さない＝本番DBに架空の申込を作らない） ----------
   function fillSample() {
-    if (!preview) return;
+    if (!sampleOk) return;
     const rnd = Math.random().toString(36).slice(2, 8);
     if (step === 1) {
       setSameEmailStop(false);
@@ -945,7 +946,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       </Bw6Band>
       <main className="space-y-5 px-4 pt-5 text-navy-700">
         {step >= 1 && step <= 6 && <Bw6Progress pos={pos} count={stepCount} label={STEP_LABEL[step]} />}
-        {preview && step >= 1 && step <= 6 && step !== 5 && (
+        {sampleOk && step >= 1 && step <= 6 && step !== 5 && (
           <button
             type="button"
             onClick={fillSample}
