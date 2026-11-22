@@ -6,7 +6,7 @@ describe('公式LINEの返事のひな形（付録 D）', () => {
     expect(RECITAL_LINE_REPLIES).toHaveLength(11);
     expect(RECITAL_LINE_REPLIES[0].title).toBe('振り込みました。届いていますか');
     expect(RECITAL_LINE_REPLIES[4].title).toBe('整理番号を付け忘れました（まちがえました）／去年の振込先に振り込みました');
-    expect(RECITAL_LINE_REPLIES[10]).toMatchObject({ key: 'tsunagi', text: '確認して、お返事します。' });
+    expect(RECITAL_LINE_REPLIES[10]).toMatchObject({ key: 'tsunagi', text: '確認のうえ、ご連絡いたします。' });
   });
   it('期限は pay_due から曜日を計算して入れる・送り直しのURLを入れる・{ } が残らない', () => {
     const d = { refCode: '1007', remaining: 3000, payDue: '2027-02-10', resendUrl: 'https://example.test/bw6/resend' };

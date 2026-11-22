@@ -75,7 +75,7 @@ export function entryStepErrors(
     return e;
   }
   const n = chosenCount(p);
-  if (n === 0) e.works = '作品を1つ以上えらんでください（迷っているだけでも送れます）';
+  if (n === 0) e.works = '作品を1つ以上お選びください（「検討中」のみでもお申し込みいただけます）';
   else if (n > ctx.maxWorks) e.works = `1人${ctx.maxWorks}作品までです。`;
   return e;
 }
@@ -130,8 +130,8 @@ export function draftToSubmission(
   };
 }
 
-const TENTATIVE_LINE = 'お申し込みを受け付けました。いまは『仮受付』です。お支払いが済むと、『申込完了』になります。';
-const MAYBE_LINE = '迷っている作品がある方は、決まってからお支払いください。お支払いのあとは、お返しできません。';
+const TENTATIVE_LINE = 'お申し込みを受け付けました。現在は「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。';
+const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
 
 /**
  * 画面7 の文とボタン（04 4-2 の世帯ごとのちがい）。
@@ -145,19 +145,19 @@ export function doneScreen(x: {
   }
   if (x.total === 0 && x.hasMaybe) {
     return {
-      lines: ['いまは『仮受付』です。迷っている作品を、1月31日（日）までに決めてください。出る作品が決まったら、マイページからお支払いいただけます。'],
+      lines: ['現在は「仮受付」です。検討中の作品は、1月31日（日）までにご決定ください。出演が決まりましたら、マイページからお支払いいただけます。'],
       button: 'マイページを見る',
     };
   }
   const lines = [TENTATIVE_LINE];
   let button: 'マイページでお支払いへ進む' | 'マイページを見る' = 'マイページを見る';
   if (x.gate === 'open') {
-    lines.push(`お支払いは、${jpDate(x.payDue)}までです。今すぐでも、あとからでも大丈夫です。`);
+    lines.push(`お支払い期限は${jpDate(x.payDue)}です。今すぐでも、期限までのご都合のよいときでもお支払いいただけます。`);
     button = 'マイページでお支払いへ進む';
   } else if (x.gate === 'before') {
-    lines.push(`お支払いは、${jpDate(x.payOpenAt)}から、マイページでできます。`);
+    lines.push(`お支払いは、${jpDate(x.payOpenAt)}からマイページで承ります。`);
   } else {
-    lines.push('お支払いは、準備ができしだい、マイページでできます。');
+    lines.push('お支払いの準備が整い次第、マイページで承ります。');
   }
   if (x.hasMaybe) lines.push(MAYBE_LINE);
   return { lines, button };

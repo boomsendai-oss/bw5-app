@@ -43,7 +43,7 @@ describe('画面2 出る人（18歳より下は「連絡する人と同じ」で
 
 describe('画面3 作品', () => {
   it('出る・迷っているが0なら止める', () => {
-    expect(entryStepErrors(3, draft([person({ works: {} })]), 0, ctx).works).toBe('作品を1つ以上えらんでください（迷っているだけでも送れます）');
+    expect(entryStepErrors(3, draft([person({ works: {} })]), 0, ctx).works).toBe('作品を1つ以上お選びください（「検討中」のみでもお申し込みいただけます）');
   });
   it('迷っているだけでも進める', () => {
     expect(entryStepErrors(3, draft([person({ works: { 1: 'maybe' } })]), 0, ctx)).toEqual({});
@@ -72,23 +72,23 @@ describe('画面7（04 4-2 の世帯ごとのちがい）', () => {
   const base = { payOpenAt: '2026-12-15 12:00', payDue: '2027-02-10', hasMaybe: false };
   it('払うが開いている仮受付', () => {
     expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'open' })).toEqual({
-      lines: ['お申し込みを受け付けました。いまは『仮受付』です。お支払いが済むと、『申込完了』になります。', 'お支払いは、2月10日（水）までです。今すぐでも、あとからでも大丈夫です。'],
+      lines: ['お申し込みを受け付けました。現在は「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。', 'お支払い期限は2月10日（水）です。今すぐでも、期限までのご都合のよいときでもお支払いいただけます。'],
       button: 'マイページでお支払いへ進む',
     });
   });
   it('迷っている作品もあれば1行足す', () => {
-    expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'open', hasMaybe: true }).lines[2]).toBe('迷っている作品がある方は、決まってからお支払いください。お支払いのあとは、お返しできません。');
+    expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'open', hasMaybe: true }).lines[2]).toBe('検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。');
   });
   it('払うがまだ開いていない／時刻を過ぎて準備中', () => {
     expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'before' })).toEqual({
-      lines: ['お申し込みを受け付けました。いまは『仮受付』です。お支払いが済むと、『申込完了』になります。', 'お支払いは、12月15日（火）から、マイページでできます。'],
+      lines: ['お申し込みを受け付けました。現在は「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。', 'お支払いは、12月15日（火）からマイページで承ります。'],
       button: 'マイページを見る',
     });
-    expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'preparing' }).lines[1]).toBe('お支払いは、準備ができしだい、マイページでできます。');
+    expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'preparing' }).lines[1]).toBe('お支払いの準備が整い次第、マイページで承ります。');
   });
   it('迷っている作品だけ（0円）', () => {
     expect(doneScreen({ ...base, view: 'tentative', total: 0, gate: 'open', hasMaybe: true })).toEqual({
-      lines: ['いまは『仮受付』です。迷っている作品を、1月31日（日）までに決めてください。出る作品が決まったら、マイページからお支払いいただけます。'],
+      lines: ['現在は「仮受付」です。検討中の作品は、1月31日（日）までにご決定ください。出演が決まりましたら、マイページからお支払いいただけます。'],
       button: 'マイページを見る',
     });
   });
