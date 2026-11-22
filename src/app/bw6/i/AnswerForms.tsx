@@ -31,13 +31,15 @@ function useSave(token: string) {
     startTransition(async () => {
       try {
         const r = await saveAnswerAction(token, input);
-        if (r.ok) { setMessage({ ok: true, text: okText }); router.refresh(); } else setMessage({ ok: false, text: r.message });
+        setMessage(r.ok ? { ok: true, text: okText } : { ok: false, text: r.message });
+        // 入らなかった時も読み直す（リハの日が変わった時に、今の日の欄を出すため）
+        router.refresh();
       } catch {
         setMessage({ ok: false, text: 'しばらくしてから、もう一度入れてください。' });
       }
     });
   };
-  return { save, pending, message };
+  return { save, pending, message, setMessage };
 }
 
 function Message({ m }: { m: { ok: boolean; text: string } | null }) {
@@ -110,21 +112,20 @@ function TshirtBox({ token, tshirt }: { token: string; tshirt: NonNullable<Instr
 }
 
 type DayState = { can: RehearsalCan | ''; stay: RehearsalStay | ''; time: string };
+const EMPTY_DAY: DayState = { can: '', stay: '', time: '' };
 const CANS: RehearsalCan[] = ['yes', 'maybe', 'no'];
 const STAYS: RehearsalStay[] = ['all', 'mine', 'time'];
 
 function RehearsalBox({ token, rehearsal }: { token: string; rehearsal: NonNullable<InstructorForms['rehearsal']> }) {
-  const initial = (): Record<string, DayState> => {
-    const out: Record<string, DayState> = {};
-    for (const d of rehearsal.dates) {
-      const a = rehearsal.days.find((x) => x.date === d);
-      out[d] = { can: a?.can ?? '', stay: a?.stay ?? '', time: a?.time ?? '' };
-    }
-    return out;
+  // 入れてある答え。読み直しで日が足された時も、ここから引く（state は最初の1回しか作らないため）
+  const fromProps = (d: string): DayState => {
+    const a = rehearsal.days.find((x) => x.date === d);
+    return a ? { can: a.can, stay: a.stay ?? '', time: a.time ?? '' } : EMPTY_DAY;
   };
-  const [state, setState] = useState<Record<string, DayState>>(initial);
-  const { save, pending, message } = useSave(token);
-  const set = (d: string, patch: Partial<DayState>) => setState((s) => ({ ...s, [d]: { ...s[d], ...patch } }));
+  const [state, setState] = useState<Record<string, DayState>>({});
+  const { save, pending, message, setMessage } = useSave(token);
+  const dayOf = (d: string): DayState => state[d] ?? fromProps(d);
+  const set = (d: string, patch: Partial<DayState>) => setState((s) => ({ ...s, [d]: { ...(s[d] ?? fromProps(d)), ...patch } }));
 
   if (rehearsal.dates.length === 0) {
     return (
@@ -136,8 +137,9 @@ function RehearsalBox({ token, rehearsal }: { token: string; rehearsal: NonNulla
   }
 
   const send = () => {
+    if (rehearsal.dates.some((d) => dayOf(d).can === '')) { setMessage({ ok: false, text: 'まだ選んでいない日があります。' }); return; }
     const days: RehearsalDay[] = rehearsal.dates.map((d) => {
-      const x = state[d];
+      const x = dayOf(d);
       const day: RehearsalDay = { date: d, can: x.can as RehearsalCan };
       if (x.can !== 'no' && x.stay !== '') day.stay = x.stay;
       if (x.stay === 'time') day.time = x.time;
@@ -151,7 +153,7 @@ function RehearsalBox({ token, rehearsal }: { token: string; rehearsal: NonNulla
       <h3 className="font-bold">リハに出られる日</h3>
       <p className="text-sm leading-relaxed">リハの時間割を組むために聞いています。日ごとに選んでください。</p>
       {rehearsal.dates.map((d) => {
-        const x = state[d];
+        const x = dayOf(d);
         return (
           <fieldset key={d} className="space-y-2 border-t border-sand-200 pt-3" disabled={pending}>
             <legend className="font-bold">{dayLabel(d)}</legend>

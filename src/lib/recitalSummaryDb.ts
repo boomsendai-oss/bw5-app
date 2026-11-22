@@ -102,7 +102,7 @@ export async function getSummaryFacts(eventKey: string, now: Date): Promise<Summ
     outputsLines: await outputsLinesOf(eventKey, today),
     askLines: instructorAskLines(
       (await listAsks(eventKey))
-        .filter((a) => a.stage === ASK_LINES_STAGE)
+        .filter((a) => a.stage === ASK_LINES_STAGE && a.required)
         .map((a) => ({ title: a.title, dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate) })),
       today,
     ),

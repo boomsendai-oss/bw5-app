@@ -137,8 +137,8 @@ describe('askListOf', () => {
     const out = askListOf({ asks, answers, workIds: [1, 2], linkId: 5 });
     expect(out.map((a) => a.askNo)).toEqual([2, 4, 13, 5, 3, 8, 1]);
     expect(out.map((a) => a.done)).toEqual([false, false, false, false, false, false, true]);
-    expect(out[0]).toEqual({ askNo: 2, title: '頼みごと2', dueOn: '2027-01-31', dueNote: null, done: false, tentativeOk: false });
-    expect(out[4]).toEqual({ askNo: 3, title: '頼みごと3', dueOn: null, dueNote: 'リハの候補日が出てから1週間', done: false, tentativeOk: false });
+    expect(out[0]).toEqual({ askNo: 2, title: '頼みごと2', dueOn: '2027-01-31', dueNote: null, done: false, tentativeOk: false, optional: false });
+    expect(out[4]).toEqual({ askNo: 3, title: '頼みごと3', dueOn: null, dueNote: 'リハの候補日が出てから1週間', done: false, tentativeOk: false, optional: false });
     expect(out[1].tentativeOk).toBe(true);
   });
   it('askListOf：作品の無い鍵では、作品ごとの頼みごとはすんだにならない・イントラごとはその鍵の答えで決まる', () => {
@@ -149,11 +149,24 @@ describe('askListOf', () => {
     });
     expect(out.map((a) => [a.askNo, a.done])).toEqual([[1, false], [2, true]]);
   });
+  it('askListOf：入れなくてもよい頼みごと（required=0）は optional・まだの物は期限の無い物のうしろ（すんだ物の前）', () => {
+    const out = askListOf({
+      asks: [
+        { ...ask(1, 1, 'work', null, 'パンフの入稿の前') },
+        { ...ask(2, 2, 'work', '2027-01-10', '決まったら'), required: false },
+        { ...ask(7, 7, 'instructor', '2027-02-28') },
+        { ...ask(8, 8, 'instructor', null) },
+      ],
+      answers: [{ askId: 8, workId: null, instructorLinkId: 5, status: 'submitted' }],
+      workIds: [1], linkId: 5,
+    });
+    expect(out.map((a) => [a.askNo, a.done, a.optional])).toEqual([[7, false, false], [1, false, false], [2, false, true], [8, true, false]]);
+  });
 });
 
 describe('askNowCount', () => {
   it('すんでいない物のうち、いちばん近い期限のくくりの数（期限を過ぎた物もふくむ）', () => {
-    const a = (dueOn: string | null, done: boolean) => ({ askNo: 1, title: 'x', dueOn, dueNote: null, done, tentativeOk: false });
+    const a = (dueOn: string | null, done: boolean) => ({ askNo: 1, title: 'x', dueOn, dueNote: null, done, tentativeOk: false, optional: false });
     // 1/31 のくくり2つ＋過ぎた 12/7 の1つ。2/21 は次のくくり・すんだ物・期限の無い物は数えない
     expect(askNowCount([a('2027-01-31', false), a('2027-01-31', false), a('2027-02-21', false), a('2027-01-10', true), a(null, false), a('2026-12-07', false)], '2026-12-28')).toBe(3);
     // 今日が期限の物も、いちばん近いくくり
@@ -162,6 +175,11 @@ describe('askNowCount', () => {
     expect(askNowCount([a('2026-12-07', false), a('2026-12-20', false), a(null, false)], '2027-01-05')).toBe(2);
     expect(askNowCount([a(null, false), a('2027-01-31', true)], '2027-01-05')).toBe(0);
     expect(askNowCount([], '2027-01-31')).toBe(0);
+  });
+  it('入れなくてもよい頼みごと（optional）は、期限があっても数えない', () => {
+    const a = (dueOn: string | null, optional: boolean) => ({ askNo: 1, title: 'x', dueOn, dueNote: null, done: false, tentativeOk: false, optional });
+    expect(askNowCount([a('2027-01-31', true), a('2027-02-21', false)], '2027-01-05')).toBe(1);
+    expect(askNowCount([a('2026-12-07', true)], '2027-01-05')).toBe(0);
   });
 });
 

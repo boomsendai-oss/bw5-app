@@ -1,7 +1,7 @@
 // BW6 発表会：イントラがページで入れる3つ（使う曲・Tシャツ・リハに出られる日）の純関数の試験。名前・曲名は架空の字だけ。
 import { describe, it, expect } from 'vitest';
 import {
-  checkRehearsalAnswer, checkSong, checkTshirtSize, readRehearsalDays, rehearsalCellText, rehearsalTable, songBoard, songKey, tshirtTally,
+  checkRehearsalAnswer, checkSong, mergeRehearsalAnswer, rehearsalCovers, checkTshirtSize, readRehearsalDays, rehearsalCellText, rehearsalTable, songBoard, songKey, tshirtTally,
 } from '../recitalInstructorAnswers';
 
 describe('songKey・songBoard（同じ曲の見分け）', () => {
@@ -82,5 +82,38 @@ describe('tshirtTally・rehearsalTable', () => {
   it('イントラ × 日。答えの無い日は null', () => {
     expect(rehearsalTable(['2027-02-28', '2027-03-07'], [{ name: '先生A', days: [{ date: '2027-03-07', can: 'no' }] }, { name: '先生B', days: [] }]))
       .toEqual([{ name: '先生A', cells: [null, { date: '2027-03-07', can: 'no' }] }, { name: '先生B', cells: [null, null] }]);
+  });
+});
+
+describe('リハの日が変わったとき（直しの回1）', () => {
+  const D1 = '2027-02-28'; const D2 = '2027-03-07'; const D3 = '2027-03-14';
+  it('rehearsalCovers：今の日を全部答えている時だけ true', () => {
+    expect(rehearsalCovers([{ date: D1, can: 'no' }, { date: D2, can: 'yes', stay: 'all' }], [D1, D2])).toBe(true);
+    expect(rehearsalCovers([{ date: D1, can: 'no' }, { date: D2, can: 'no' }], [D1, D2, D3])).toBe(false);
+    expect(rehearsalCovers([{ date: D1, can: 'no' }, { date: D2, can: 'no' }], [D2])).toBe(true);
+  });
+  it('mergeRehearsalAnswer：送った日が今の日と同じなら全部入る（stale:false・complete:true）', () => {
+    expect(mergeRehearsalAnswer([{ date: D2, can: 'no' }, { date: D1, can: 'yes', stay: 'mine' }], [D1, D2], [])).toEqual({
+      ok: true, stale: false, complete: true, days: [{ date: D1, can: 'yes', stay: 'mine' }, { date: D2, can: 'no' }],
+    });
+  });
+  it('mergeRehearsalAnswer：日が変わっていたら、残っている日の答えは残し、消えた日は捨てる（stale:true）。前の答えで足りない日を埋める', () => {
+    // 今の日は D1・D3。送ったのは D1・D2（D2 は消えた日）。D3 は前の答えがあればそれを残す
+    expect(mergeRehearsalAnswer([{ date: D1, can: 'maybe', stay: 'all' }, { date: D2, can: 'no' }], [D1, D3], [{ date: D3, can: 'no' }])).toEqual({
+      ok: true, stale: true, complete: true, days: [{ date: D1, can: 'maybe', stay: 'all' }, { date: D3, can: 'no' }],
+    });
+    expect(mergeRehearsalAnswer([{ date: D1, can: 'maybe', stay: 'all' }, { date: D2, can: 'no' }], [D1, D3], [])).toEqual({
+      ok: true, stale: true, complete: false, days: [{ date: D1, can: 'maybe', stay: 'all' }],
+    });
+  });
+  it('mergeRehearsalAnswer：開いている間に日が足された（送った日が足りない）も stale で、送った日は残す', () => {
+    expect(mergeRehearsalAnswer([{ date: D1, can: 'no' }], [D1, D2], [])).toEqual({ ok: true, stale: true, complete: false, days: [{ date: D1, can: 'no' }] });
+  });
+  it('mergeRehearsalAnswer：選んでいない日（can が空）・形のちがう日・同じ日の2回は落とす（書かない）', () => {
+    expect(mergeRehearsalAnswer([{ date: D1, can: '' }, { date: D2, can: 'no' }], [D1, D2], []).ok).toBe(false);
+    expect(mergeRehearsalAnswer([{ date: D1, can: 'yes' }, { date: D2, can: 'no' }], [D1, D2], []).ok).toBe(false);
+    expect(mergeRehearsalAnswer([{ date: D1, can: 'no' }, { date: D1, can: 'no' }], [D1, D2], []).ok).toBe(false);
+    expect(mergeRehearsalAnswer('x', [D1], []).ok).toBe(false);
+    expect(mergeRehearsalAnswer([], [], []).ok).toBe(false);
   });
 });

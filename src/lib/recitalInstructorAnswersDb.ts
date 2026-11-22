@@ -9,7 +9,7 @@ import { RECITAL_STAFF_NAMES } from '@/lib/recital';
 import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { isTokenShape } from '@/lib/recitalGuard';
 import {
-  ASK_KEY_REHEARSAL, ASK_KEY_SONG, ASK_KEY_TSHIRT, checkRehearsalAnswer, checkSong, checkTshirtSize, readRehearsalDays, rehearsalTable, songBoard, tshirtTally,
+  ASK_KEY_REHEARSAL, ASK_KEY_SONG, ASK_KEY_TSHIRT, checkSong, mergeRehearsalAnswer, checkTshirtSize, readRehearsalDays, rehearsalTable, songBoard, tshirtTally,
   type RehearsalDay, type SongRow,
 } from '@/lib/recitalInstructorAnswers';
 import { linkWorks, listAskAnswers, listInstructorRows } from '@/lib/recitalInstructorDb';
@@ -20,6 +20,8 @@ export type InstructorAnswerInput =
   | { kind: 'rehearsal'; days: unknown };
 
 export type SaveAnswerResult = { ok: true } | { ok: false; error: 'bad_link' | 'no_ask' | 'not_mine' | 'bad_input'; message?: string };
+
+const REHEARSAL_STALE = 'リハの日が変わりました。もう一度入れてください';
 
 type LiveLink = { id: number; eventKey: string; instructorId: number | null; displayName: string };
 
@@ -49,6 +51,8 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
   let askKey: string;
   let workId: number | null = null;
   let answer: Record<string, unknown> | null;
+  let status: 'todo' | 'submitted' | null = null;
+  let staleMessage: string | null = null;
   if (input.kind === 'song') {
     askKey = ASK_KEY_SONG;
     const mine = await linkWorks(link.eventKey, link.instructorId, link.displayName);
@@ -64,9 +68,17 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
     answer = { size: c.value };
   } else if (input.kind === 'rehearsal') {
     askKey = ASK_KEY_REHEARSAL;
-    const c = checkRehearsalAnswer(input.days, (await getRecitalSettings(link.eventKey)).rehearsal_dates);
+    // 今のリハの日で確かめる。開いている間に日が変わっていたら、残っている日の答えは残し（送っていない今の日は前の答えで埋める）、
+    // 「リハの日が変わりました」を返す（全部を黙って捨てない）。今の日を全部答えた時だけ submitted
+    const rehId = await askIdOf(link.eventKey, ASK_KEY_REHEARSAL);
+    const prevRow = rehId == null ? null : await getOne('SELECT answer_json FROM recital_ask_answers WHERE ask_id = ? AND work_id IS NULL AND instructor_link_id = ?', [rehId, link.id]);
+    let prev: RehearsalDay[] = [];
+    try { prev = prevRow?.answer_json != null ? readRehearsalDays(JSON.parse(String(prevRow.answer_json))) : []; } catch { prev = []; }
+    const c = mergeRehearsalAnswer(input.days, (await getRecitalSettings(link.eventKey)).rehearsal_dates, prev);
     if (!c.ok) return { ok: false, error: 'bad_input', message: c.error };
-    answer = { days: c.value };
+    answer = { days: c.days };
+    status = c.complete ? 'submitted' : 'todo';
+    if (c.stale) staleMessage = REHEARSAL_STALE;
   } else {
     return { ok: false, error: 'bad_input' };
   }
@@ -75,8 +87,8 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
   const linkId = workId == null ? link.id : null;
 
   const now = nowUtcIso();
-  const status = answer === null ? 'todo' : 'submitted';
-  const submittedAt = answer === null ? null : now;
+  const st = status ?? (answer === null ? 'todo' : 'submitted');
+  const submittedAt = st === 'todo' ? null : now;
   const answerJson = answer === null ? null : JSON.stringify(answer);
   return withWriteTx(async (tx): Promise<SaveAnswerResult> => {
     const still = await tx.execute({ sql: 'SELECT 1 FROM recital_instructor_links WHERE id = ? AND revoked_at IS NULL', args: [link.id] });
@@ -89,16 +101,16 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
     if (cur) {
       await tx.execute({
         sql: 'UPDATE recital_ask_answers SET status = ?, submitted_at = ?, checked_by = NULL, answer_json = ? WHERE id = ?',
-        args: [status, submittedAt, answerJson, Number(cur.id)],
+        args: [st, submittedAt, answerJson, Number(cur.id)],
       });
     } else if (answer !== null) {
       await tx.execute({
         sql: `INSERT INTO recital_ask_answers (event_key, ask_id, work_id, instructor_link_id, status, submitted_at, checked_by, answer_json, created_at)
               VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-        args: [link.eventKey, askId, workId, linkId, status, submittedAt, answerJson, now],
+        args: [link.eventKey, askId, workId, linkId, st, submittedAt, answerJson, now],
       });
     }
-    return { ok: true };
+    return staleMessage ? { ok: false, error: 'bad_input', message: staleMessage } : { ok: true };
   });
 }
 
@@ -128,7 +140,12 @@ export async function loadInstructorForms(token: string): Promise<InstructorForm
       ...w, song: str(answers.find((a) => a.askId === songAsk && a.workId === w.workId && a.status !== 'todo')?.answer?.song),
     })),
     tshirt: tshirtAsk == null ? null : { sizes: settings.tshirt_sizes, size: str(mineOf(tshirtAsk)?.size) },
-    rehearsal: rehAsk == null ? null : { dates: settings.rehearsal_dates, days: readRehearsalDays(mineOf(rehAsk)) },
+    // リハは途中まで（todo）の答えも出す。今のリハの日に無い日の答えは出さない（新しい日は空のまま聞く）
+    rehearsal: rehAsk == null ? null : {
+      dates: settings.rehearsal_dates,
+      days: readRehearsalDays(answers.find((a) => a.askId === rehAsk && a.instructorLinkId === link.id)?.answer ?? null)
+        .filter((d) => settings.rehearsal_dates.includes(d.date)),
+    },
   };
 }
 
@@ -208,7 +225,11 @@ export async function loadAnswerBoard(eventKey: string): Promise<AnswerBoard> {
     tshirt: tshirtTally(settings.tshirt_sizes, rows.map((r) => ({ name: r.displayName, size: sizeOf(r.linkId) }))),
     rehearsal: {
       dates: settings.rehearsal_dates,
-      rows: rehearsalTable(settings.rehearsal_dates, rows.map((r) => ({ name: r.displayName, days: readRehearsalDays(mine(rehAsk, r.linkId)) }))),
+      // リハは途中まで（todo）の答えも出す。今のリハの日で答えの無い日は空（null）
+      rows: rehearsalTable(settings.rehearsal_dates, rows.map((r) => ({
+        name: r.displayName,
+        days: rehAsk == null || r.linkId == null ? [] : readRehearsalDays(answers.find((a) => a.askId === rehAsk && a.instructorLinkId === r.linkId)?.answer ?? null),
+      }))),
     },
   };
 }

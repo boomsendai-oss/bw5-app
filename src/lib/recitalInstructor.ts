@@ -80,7 +80,8 @@ export function askAnswerKey(askId: number, workId: number | null, linkId: numbe
 export type InstructorPage = {
   name: string;
   works: { workCode: string; title: string; inCount: number; maybeCount: number; people: { name: string; grade: string; status: 'in' | 'maybe' }[] }[];
-  asks: { askNo: number; title: string; dueOn: string | null; dueNote: string | null; done: boolean; tentativeOk: boolean }[];
+  /** optional＝入れなくてもよい頼みごと（required=0。「まだ」で急かさない・いまお願いしたい数とメールに数えない） */
+  asks: { askNo: number; title: string; dueOn: string | null; dueNote: string | null; done: boolean; tentativeOk: boolean; optional: boolean }[];
   /** 名簿の上の合計。人で数える（同じ人が自分の作品2つに出ても1人。出る作品が1つでもあれば「出る」） */
   totals: { inCount: number; maybeCount: number };
   passedCount: number | null;
@@ -158,10 +159,11 @@ export function rosterOf(x: { works: { workId: number; workCode: string; title: 
 /**
  * 出す物と期限。すんだ＝答えの行が todo でない（submitted・checked）。
  * 作品ごとの頼みごとは、自分の作品の全部がすんだ時だけすんだ（作品の無い鍵ではすんだにならない）。イントラごとは、この鍵の答えで決まる。
- * 並び：すんでいない物の期限の近い順 → 期限の無い物 → すんだ物（どれも同じ時は番号の順）。期限は呼ぶ側が askDueOn で出しておく。
+ * 並び：すんでいない物の期限の近い順 → 期限の無い物 → 入れなくてもよい物（required=false）→ すんだ物（どれも同じ時は番号の順）。期限は呼ぶ側が askDueOn で出しておく。
+ * required を渡さない頼みごとは、入れてほしい物として扱う。
  */
 export function askListOf(x: {
-  asks: { id: number; askNo: number; target: 'work' | 'instructor'; title: string; dueOn: string | null; dueNote: string | null; tentativeOk: boolean }[];
+  asks: { id: number; askNo: number; target: 'work' | 'instructor'; title: string; dueOn: string | null; dueNote: string | null; tentativeOk: boolean; required?: boolean }[];
   answers: { askId: number; workId: number | null; instructorLinkId: number | null; status: string }[];
   workIds: number[];
   linkId: number;
@@ -173,8 +175,9 @@ export function askListOf(x: {
   };
   const rows = x.asks.map((a) => ({
     askNo: a.askNo, title: a.title, dueOn: a.dueOn, dueNote: a.dueOn == null ? a.dueNote : null, done: doneOf(a.id, a.target), tentativeOk: a.tentativeOk,
+    optional: a.required === false,
   }));
-  const band = (r: InstructorPage['asks'][number]) => (r.done ? 2 : r.dueOn == null ? 1 : 0);
+  const band = (r: InstructorPage['asks'][number]) => (r.done ? 3 : r.optional ? 2 : r.dueOn == null ? 1 : 0);
   return rows.sort((a, b) =>
     band(a) - band(b)
     || (band(a) === 0 && a.dueOn !== b.dueOn ? ((a.dueOn as string) < (b.dueOn as string) ? -1 : 1) : 0)
@@ -183,10 +186,10 @@ export function askListOf(x: {
 
 /**
  * 「いまお願いしたいのは ◯つ です」の ◯（正本 1711・1720行の読み。「迷って仮に決めた所」6）：
- * すんでいない物のうち、いちばん近い期限のくくり（今日か、先の期限でいちばん近い日）の数に、期限を過ぎた物の数を足す。期限の無い物は数えない。
+ * すんでいない物のうち、いちばん近い期限のくくり（今日か、先の期限でいちばん近い日）の数に、期限を過ぎた物の数を足す。期限の無い物・入れなくてもよい物は数えない。
  */
 export function askNowCount(asks: InstructorPage['asks'], today: string): number {
-  const open = asks.filter((a) => !a.done && a.dueOn != null) as (InstructorPage['asks'][number] & { dueOn: string })[];
+  const open = asks.filter((a) => !a.done && !a.optional && a.dueOn != null) as (InstructorPage['asks'][number] & { dueOn: string })[];
   const upcoming = open.map((a) => a.dueOn).filter((d) => d >= today).sort();
   const next = upcoming[0];
   return open.filter((a) => a.dueOn < today || a.dueOn === next).length;

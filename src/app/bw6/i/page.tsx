@@ -32,17 +32,19 @@ function one(v: unknown): string {
 
 type Ask = InstructorPage['asks'][number];
 
-/** すんでいない物を期限でくくる（期限の近い順。askListOf の並びのまま）。期限の無い物は1つずつ、すんだ物は最後 */
+/** すんでいない物を期限でくくる（期限の近い順。askListOf の並びのまま）。期限の無い物、入れなくてもよい物（決まったら）、すんだ物は最後 */
 function askGroups(asks: Ask[]): { title: string; items: Ask[] }[] {
   const groups: { title: string; items: Ask[] }[] = [];
-  for (const a of asks.filter((x) => !x.done && x.dueOn != null)) {
+  for (const a of asks.filter((x) => !x.done && !x.optional && x.dueOn != null)) {
     const title = dueLabel(a.dueOn as string);
     const last = groups[groups.length - 1];
     if (last && last.title === title) last.items.push(a);
     else groups.push({ title, items: [a] });
   }
-  const noDue = asks.filter((x) => !x.done && x.dueOn == null);
+  const noDue = asks.filter((x) => !x.done && !x.optional && x.dueOn == null);
   if (noDue.length > 0) groups.push({ title: '期限はこれから', items: noDue });
+  const optional = asks.filter((x) => !x.done && x.optional);
+  if (optional.length > 0) groups.push({ title: '決まったら（入れなくても大丈夫です）', items: optional });
   const done = asks.filter((x) => x.done);
   if (done.length > 0) groups.push({ title: 'すんだ', items: done });
   return groups;
@@ -54,6 +56,7 @@ function AskItem({ a }: { a: Ask }) {
       <span className={a.done ? 'text-navy-700/60' : ''}>{a.title}</span>
       {a.tentativeOk && !a.done && <span className="ml-2 rounded bg-sand-100 px-1.5 py-0.5 text-xs font-bold">仮でよい</span>}
       {!a.done && a.dueOn == null && a.dueNote && <span className="block text-sm text-navy-700/70">{a.dueNote}</span>}
+      {!a.done && a.optional && a.dueOn != null && <span className="block text-sm text-navy-700/70">{dueLabel(a.dueOn)}</span>}
     </li>
   );
 }

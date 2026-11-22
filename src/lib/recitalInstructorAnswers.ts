@@ -72,6 +72,55 @@ export function checkRehearsalAnswer(input: unknown, dates: readonly string[]): 
   return { ok: true, value: dates.map((d) => byDate.get(d) as RehearsalDay) };
 }
 
+/** 1日分の答えの形を確かめる（date は呼ぶ側で見る）。だめなら文 */
+function checkRehearsalDay(date: string, r: Record<string, unknown>): Checked<RehearsalDay> {
+  if (!CANS.includes(r.can as RehearsalCan)) return { ok: false, error: '来られる・たぶん・無理 を選んでください' };
+  const can = r.can as RehearsalCan;
+  if (can === 'no') return { ok: true, value: { date, can } };
+  if (!STAYS.includes(r.stay as RehearsalStay)) return { ok: false, error: 'いられる時間を選んでください' };
+  const stay = r.stay as RehearsalStay;
+  if (stay !== 'time') return { ok: true, value: { date, can, stay } };
+  const time = typeof r.time === 'string' ? r.time.trim() : '';
+  if (time === '') return { ok: false, error: '「この時間なら」の時間を書いてください' };
+  if ([...time].length > REHEARSAL_TIME_MAX) return { ok: false, error: `時間は${REHEARSAL_TIME_MAX}字までにしてください` };
+  return { ok: true, value: { date, can, stay, time } };
+}
+
+/** 今のリハの日（dates）を全部答えているか */
+export function rehearsalCovers(days: readonly RehearsalDay[], dates: readonly string[]): boolean {
+  return dates.every((d) => days.some((x) => x.date === d));
+}
+
+/**
+ * 保存の時の確かめ（直しの回1）。今のリハの日（dates）で確かめる。
+ * 送った日の形がどれか1つでもだめ・同じ日が2回なら ok:false（書かない）。
+ * 送った日の組が今の日の組とちがう（開いている間に日が足された・消された）時は stale:true：今も残っている日の答えだけ取り、
+ * 送っていない今の日は前の答え（prev）で埋め、消えた日は捨てる（全部を黙って捨てない）。complete は今の日を全部答えたか。
+ */
+export function mergeRehearsalAnswer(
+  input: unknown, dates: readonly string[], prev: readonly RehearsalDay[],
+): { ok: true; days: RehearsalDay[]; stale: boolean; complete: boolean } | { ok: false; error: string } {
+  if (dates.length === 0) return { ok: false, error: 'リハの日が、まだ決まっていません' };
+  if (!Array.isArray(input)) return { ok: false, error: '入れ直してください' };
+  const sent = new Map<string, RehearsalDay>();
+  for (const raw of input) {
+    if (raw == null || typeof raw !== 'object') return { ok: false, error: '入れ直してください' };
+    const r = raw as Record<string, unknown>;
+    const date = typeof r.date === 'string' ? r.date : '';
+    if (!isIsoDate(date) || sent.has(date)) return { ok: false, error: '入れ直してください' };
+    const c = checkRehearsalDay(date, r);
+    if (!c.ok) return c;
+    sent.set(date, c.value);
+  }
+  const stale = sent.size !== dates.length || dates.some((d) => !sent.has(d));
+  const days: RehearsalDay[] = [];
+  for (const d of dates) {
+    const x = sent.get(d) ?? prev.find((p) => p.date === d);
+    if (x) days.push(x);
+  }
+  return { ok: true, days, stale, complete: days.length === dates.length };
+}
+
 /** 入れてある答え（answer_json を読んだ物）からリハの日の答えを読む。形のちがう日は捨てる（あとで設定の日が変わっても落ちない） */
 export function readRehearsalDays(answer: unknown): RehearsalDay[] {
   const days = answer != null && typeof answer === 'object' ? (answer as { days?: unknown }).days : undefined;

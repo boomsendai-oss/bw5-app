@@ -53,6 +53,8 @@ export default function AnswerBoardView({ board }: { board: AnswerBoard }) {
         {board.rehearsal.dates.length === 0 ? (
           <p className="mt-1 text-sm text-sand-800">リハの日が、まだ入っていません（設定の画面の「リハの日」）。</p>
         ) : (
+          <>
+          <p className="mt-1 text-xs text-sand-800">空のます目は、まだ答えていない日です（日を足したあとも、ここが空になります）。</p>
           <div className="mt-2 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -66,13 +68,14 @@ export default function AnswerBoardView({ board }: { board: AnswerBoard }) {
                   <tr key={`${r.name}:${i}`} className="border-b border-sand-100 align-top">
                     <td className="whitespace-nowrap py-1 pr-3 font-bold">{r.name}</td>
                     {r.cells.map((c, j) => (
-                      <td key={j} className={`py-1 pr-3 ${c == null ? 'text-sand-800' : c.can === 'no' ? 'text-red-700' : ''}`}>{c == null ? 'まだ' : rehearsalCellText(c)}</td>
+                      <td key={j} className={`py-1 pr-3 ${c != null && c.can === 'no' ? 'text-red-700' : ''}`}>{c == null ? '' : rehearsalCellText(c)}</td>
                     ))}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
     </div>

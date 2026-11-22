@@ -16,6 +16,7 @@ import {
   askDueOn, askListOf, asksDueSoon, dueDateLabel, instructorDuePlan, linkKindOf, passedNoticeOf, pasteText3, recitalInstructorUrl, rosterOf, rosterTotals,
   sortInstructorRows, type InstructorLinkKind, type InstructorPage, type InstructorRow, type RosterCastRow,
 } from '@/lib/recitalInstructor';
+import { ASK_KEY_REHEARSAL, readRehearsalDays, rehearsalCovers } from '@/lib/recitalInstructorAnswers';
 import type { InstructorMailData, InstructorMailKind } from '@/lib/recitalEmail';
 import { queueInstructorMail } from '@/lib/recitalMail';
 
@@ -217,19 +218,21 @@ export async function setAskAnswer(
 export type AskDef = {
   id: number; askNo: number; askKey: string; target: 'work' | 'instructor'; title: string;
   dueOn: string | null; dueOffsetDays: number | null; dueNote: string | null; tentativeOk: boolean; stage: number;
+  /** false＝入れなくてもよい（required=0。a02 使う曲） */
+  required: boolean;
 };
 
 /** 発表会の頼みごと（番号の順） */
 export async function listAsks(eventKey: string): Promise<AskDef[]> {
   const rows = await getAll(
-    `SELECT id, ask_no, ask_key, target, title, due_on, due_offset_days, due_note, tentative_ok, stage
+    `SELECT id, ask_no, ask_key, target, title, due_on, due_offset_days, due_note, tentative_ok, stage, required
      FROM recital_asks WHERE event_key = ? ORDER BY sort_order, ask_no, id`,
     [eventKey],
   );
   return rows.map((r) => ({
     id: Number(r.id), askNo: Number(r.ask_no), askKey: String(r.ask_key), target: r.target === 'instructor' ? 'instructor' : 'work',
     title: String(r.title), dueOn: strOrNull(r.due_on), dueOffsetDays: numOrNull(r.due_offset_days), dueNote: strOrNull(r.due_note),
-    tentativeOk: Number(r.tentative_ok) === 1, stage: Number(r.stage),
+    tentativeOk: Number(r.tentative_ok) === 1, stage: Number(r.stage), required: Number(r.required) !== 0,
   }));
 }
 
@@ -249,6 +252,19 @@ export async function listAskAnswers(eventKey: string): Promise<AskAnswerView[]>
     }
     return { askId: Number(r.ask_id), workId: numOrNull(r.work_id), instructorLinkId: numOrNull(r.instructor_link_id), status: String(r.status), answer };
   });
+}
+
+/**
+ * 「すんだ」を決めるための答え（直しの回1）：リハに出られる日（a09）は、今のリハの日（設定 rehearsal_dates）を全部答えている時だけ
+ * 入れ済みと見る。答えたあとで日が足されたら todo と見る（ページ・締切のメールで新しい日を聞き直す）。ほかの頼みごとはそのまま。
+ */
+async function answersForAskList(eventKey: string, asks: AskDef[]): Promise<AskAnswerView[]> {
+  const answers = await listAskAnswers(eventKey);
+  const reh = asks.find((a) => a.askKey === ASK_KEY_REHEARSAL);
+  if (!reh) return answers;
+  const dates = (await getRecitalSettings(eventKey)).rehearsal_dates;
+  return answers.map((a) =>
+    a.askId === reh.id && a.status !== 'todo' && !rehearsalCovers(readRehearsalDays(a.answer), dates) ? { ...a, status: 'todo' } : a);
 }
 
 // ---------- Task 14：イントラのページ（/bw6/i） ----------
@@ -299,11 +315,12 @@ export async function loadInstructorPage(token: string, now: Date, opts: { recor
     lastKana: strOrNull(r.last_kana), firstKana: strOrNull(r.first_kana), birthday: strOrNull(r.birthday),
   }));
 
-  const asks = (await listAsks(eventKey)).map((a) => ({
+  const defs = await listAsks(eventKey);
+  const asks = defs.map((a) => ({
     id: a.id, askNo: a.askNo, target: a.target, title: a.title,
-    dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate), dueNote: a.dueNote, tentativeOk: a.tentativeOk,
+    dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate), dueNote: a.dueNote, tentativeOk: a.tentativeOk, required: a.required,
   }));
-  const answers = await listAskAnswers(eventKey);
+  const answers = await answersForAskList(eventKey, defs);
 
   // 「迷っていた ◯人が外れました」：期間の中だけ数える（見送りの記録 passed_auto に入っていて、今も passed の、自分の作品の人）
   let passedCount: number | null = null;
@@ -387,14 +404,16 @@ function linkOf(r: Record<string, unknown>): LinkLite {
 
 /** その鍵の人の、段階2の頼みごと（期限は本番の日から出す）と「すんだ」 */
 async function mailAsksOf(link: LinkLite, workIds: number[], showDate: string): Promise<{ askKey: string; title: string; dueOn: string | null; done: boolean }[]> {
-  const defs = (await listAsks(link.eventKey)).filter((a) => a.stage === MAIL_ASK_STAGE);
+  // 入れなくてもよい頼みごと（required=0）は、締切のメールにも月曜の「期限が近い」にも数えない
+  const all = await listAsks(link.eventKey);
+  const defs = all.filter((a) => a.stage === MAIL_ASK_STAGE && a.required);
   if (defs.length === 0) return [];
   const list = askListOf({
     asks: defs.map((a) => ({
       id: a.id, askNo: a.askNo, target: a.target, title: a.title,
       dueOn: askDueOn({ due_on: a.dueOn, due_offset_days: a.dueOffsetDays }, showDate), dueNote: a.dueNote, tentativeOk: a.tentativeOk,
     })),
-    answers: await listAskAnswers(link.eventKey),
+    answers: await answersForAskList(link.eventKey, all),
     workIds,
     linkId: link.id,
   });

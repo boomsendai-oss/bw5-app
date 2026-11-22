@@ -326,9 +326,9 @@ describe('loadInstructorPage', () => {
       ] },
     ]);
     expect(page?.asks).toEqual([
-      { askNo: 11, title: '本番用の音源', dueOn: '2027-03-28', dueNote: null, done: false, tentativeOk: false },
-      { askNo: 8, title: 'はじまり方', dueOn: null, dueNote: 'パンフの入稿日が決まってから', done: false, tentativeOk: false },
-      { askNo: 2, title: 'Tシャツのサイズ', dueOn: '2027-01-31', dueNote: null, done: true, tentativeOk: false },
+      { askNo: 11, title: '本番用の音源', dueOn: '2027-03-28', dueNote: null, done: false, tentativeOk: false, optional: false },
+      { askNo: 8, title: 'はじまり方', dueOn: null, dueNote: 'パンフの入稿日が決まってから', done: false, tentativeOk: false, optional: false },
+      { askNo: 2, title: 'Tシャツのサイズ', dueOn: '2027-01-31', dueNote: null, done: true, tentativeOk: false, optional: false },
     ]);
     expect(page?.passedCount).toBeNull();
     // 合計は人で数える（人1は自分の作品1つ・人2は迷っている。ほかの人の作品 W02 は数えない）

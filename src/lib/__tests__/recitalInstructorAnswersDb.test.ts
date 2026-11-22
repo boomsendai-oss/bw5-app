@@ -148,7 +148,7 @@ describe('saveInstructorAnswer：Tシャツ（a08）・リハ（a09）', () => {
     const ev = 't-insa-reh';
     const { a } = await seedBase(ev);
     expect(await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [{ date: '2027-02-28', can: 'yes', stay: 'all' }] }))
-      .toEqual({ ok: false, error: 'bad_input', message: 'まだ選んでいない日があります' });
+      .toEqual({ ok: false, error: 'bad_input', message: 'リハの日が変わりました。もう一度入れてください' }); // 日が足りない＝開いている間に日が足された時と同じ扱い
     expect(await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [
       { date: '2027-02-28', can: 'yes', stay: 'time', time: '13時から' }, { date: '2027-03-07', can: 'no' },
     ] })).toEqual({ ok: true });
@@ -254,5 +254,96 @@ describe('loadAnswerBoard（スタッフが見る答え）', () => {
       { name: '試験先生', cells: [{ date: '2027-02-28', can: 'maybe', stay: 'mine' }, { date: '2027-03-07', can: 'no' }] },
       { name: 'ほかの先生', cells: [null, null] },
     ]);
+  });
+});
+
+// ---------- 直しの回1 ----------
+
+const setDates = (ev: string, v: string) => core.execute("UPDATE recital_settings SET value = ? WHERE event_key = ? AND key = 'rehearsal_dates'", [v, ev]);
+const PAGE_NOW = new Date('2026-12-28T03:00:00.000Z');
+const at = (s: string) => new Date(`${s.replace(' ', 'T')}:00+09:00`);
+
+describe('リハの日が足されたとき（直しの回1 の1）', () => {
+  it('答えたあとで日が足されると a09 は「まだ」に戻る・ページの欄では新しい日は空・前の日の答えは残る・スタッフの表は新しい日が空', async () => {
+    const ev = 't-insa-reh-added';
+    const { a } = await seedBase(ev);
+    await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [{ date: '2027-02-28', can: 'yes', stay: 'all' }, { date: '2027-03-07', can: 'no' }] });
+    const doneOf = async () => (await ins.loadInstructorPage(a.token, PAGE_NOW, { record: false }))?.asks.find((x) => x.title === 'リハに出られる日')?.done;
+    expect(await doneOf()).toBe(true);
+
+    await setDates(ev, '2027-02-28,2027-03-07,2027-03-14');
+    expect(await doneOf()).toBe(false);
+    expect((await db.loadInstructorForms(a.token))?.rehearsal).toEqual({
+      dates: ['2027-02-28', '2027-03-07', '2027-03-14'],
+      days: [{ date: '2027-02-28', can: 'yes', stay: 'all' }, { date: '2027-03-07', can: 'no' }],
+    });
+    const board = await db.loadAnswerBoard(ev);
+    expect(board.rehearsal.rows[0]).toEqual({ name: '試験先生', cells: [{ date: '2027-02-28', can: 'yes', stay: 'all' }, { date: '2027-03-07', can: 'no' }, null] });
+  });
+
+  it('日が足されて「まだ」に戻った a09 は、期限の3日前に締切のメールが積まれる', async () => {
+    const ev = 't-insa-reh-mail';
+    const { a } = await seedBase(ev);
+    await core.execute('UPDATE recital_instructor_links SET email = ? WHERE id = ?', ['teacher-a@example.com', a.linkId]);
+    await db.updateAskDue(ev, await askId(ev, 'a09'), { dueOn: '2027-01-31', dueNote: '' }, NAME);
+    await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [{ date: '2027-02-28', can: 'no' }, { date: '2027-03-07', can: 'no' }] });
+    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    await setDates(ev, '2027-02-28,2027-03-07,2027-03-14');
+    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:05'), 'instructor_due')).toEqual({ queued: 1 });
+  });
+});
+
+describe('開いている間にリハの日が変わったとき（直しの回1 の2）', () => {
+  it('送った日が今の日と合わない：残っている日の答えは入れ、消えた日は捨て、「リハの日が変わりました」を返す', async () => {
+    const ev = 't-insa-reh-stale';
+    const { a } = await seedBase(ev);
+    await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [{ date: '2027-02-28', can: 'no' }, { date: '2027-03-07', can: 'no' }] });
+    // ページを開いたあとで 3/7 が消え、3/14 が足された
+    await setDates(ev, '2027-02-28,2027-03-14');
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [
+      { date: '2027-02-28', can: 'maybe', stay: 'mine' }, { date: '2027-03-07', can: 'yes', stay: 'all' },
+    ] })).toEqual({ ok: false, error: 'bad_input', message: 'リハの日が変わりました。もう一度入れてください' });
+    const r = await answerOf(ev, 'a09', null, a.linkId);
+    expect(JSON.parse(String(r?.answer_json))).toEqual({ days: [{ date: '2027-02-28', can: 'maybe', stay: 'mine' }] });
+    expect(r?.status).toBe('todo');
+    expect((await db.loadInstructorForms(a.token))?.rehearsal?.days).toEqual([{ date: '2027-02-28', can: 'maybe', stay: 'mine' }]);
+
+    // 今の日で入れ直せば、すんだ
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [
+      { date: '2027-02-28', can: 'maybe', stay: 'mine' }, { date: '2027-03-14', can: 'no' },
+    ] })).toEqual({ ok: true });
+    expect((await answerOf(ev, 'a09', null, a.linkId))?.status).toBe('submitted');
+  });
+});
+
+describe('入れなくてもよい頼みごと（a02・直しの回1 の3）', () => {
+  it('ページでは optional・いまお願いしたい数に入らない・期限を入れても締切のメールに数えない', async () => {
+    const ev = 't-insa-optional';
+    const { a } = await seedBase(ev);
+    await core.execute("UPDATE recital_asks SET required = 0 WHERE event_key = ? AND ask_key = 'a02'", [ev]);
+    await core.execute('UPDATE recital_instructor_links SET email = ? WHERE id = ?', ['teacher-a@example.com', a.linkId]);
+    await db.updateAskDue(ev, await askId(ev, 'a02'), { dueOn: '2027-01-31', dueNote: '' }, NAME);
+    const page = await ins.loadInstructorPage(a.token, PAGE_NOW, { record: false });
+    const song = page?.asks.find((x) => x.title === '使う曲');
+    expect(song).toMatchObject({ optional: true, done: false });
+    const { askNowCount } = await import('../recitalInstructor');
+    // 数えるのは a07（2/28）の1つだけ。a02（1/31）は期限が先に来ても数えない
+    expect(askNowCount(page!.asks, '2027-01-28')).toBe(1);
+    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await ins.queueInstructorMails(ev, at('2027-01-31 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+  });
+});
+
+describe('スタッフが入れるTシャツのサイズ（直しの回1 の4）', () => {
+  it('スタッフが a08 に入れたサイズ（checked）は、スタッフの数とイントラのページの欄に出る・イントラが直せば submitted', async () => {
+    const ev = 't-insa-staff-tshirt';
+    const { b } = await seedBase(ev);
+    await ins.setAskAnswer({ askId: await askId(ev, 'a08'), workId: null, instructorLinkId: b.linkId, status: 'checked', answer: { size: 'L' } }, NAME);
+    const board = await db.loadAnswerBoard(ev);
+    expect(board.tshirt).toEqual({ counts: [{ size: 'S', n: 0 }, { size: 'M', n: 0 }, { size: 'L', n: 1 }], missing: ['試験先生'] });
+    expect((await db.loadInstructorForms(b.token))?.tshirt).toEqual({ sizes: ['S', 'M', 'L'], size: 'L' });
+    expect(await db.saveInstructorAnswer(b.token, { kind: 'tshirt', size: 'M' })).toEqual({ ok: true });
+    const r = await answerOf(ev, 'a08', null, b.linkId);
+    expect([r?.status, JSON.parse(String(r?.answer_json))]).toEqual(['submitted', { size: 'M' }]);
   });
 });
