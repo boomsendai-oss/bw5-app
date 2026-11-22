@@ -356,7 +356,7 @@ async function countPassedPeople(eventKey: string, workIds: number[]): Promise<n
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 254;
-/** 自動メールで催促する頼みごとの段階（4〜13 は入れる所も「すんだ」にする所も段階3なので、段階2では出さない） */
+/** 自動メールで催促する頼みごとの段階（11/22 の入れ替えで種の9個は全部 2。stage が 2 でない行は段階2では出さない） */
 const MAIL_ASK_STAGE = 2;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
