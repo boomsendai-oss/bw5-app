@@ -1,14 +1,17 @@
 // ⚠️ 公開ページ（認証なし）。理由：イントラ専用の鍵つき URL で開くため。合い言葉は無い（T8）。鍵が合わなければ何も出さない。
 // 鍵（access_token・16進48けた）の形が合わなければ DB を引かない。止めた鍵・作り直した古い鍵は開かない（recitalInstructorDb.loadInstructorPage）。
-// 出すのは2つだけ（設計書 4-3・D4 2-12・K64）：自分の作品の名簿（名前・学年・出る／迷っている）と、出す物と期限（頼みごと13個）。
+// 出すのは（設計書 4-3・D4 2-12・K64）：自分の作品の名簿（名前・学年・出る／迷っている）と、出す物と期限（頼みごと9個。11/22 TARO の答え）。
 // 電話・メール・金額・入金・お支払いの状態・整理番号は出さない（読まない）。名簿の確かめのボタンは置かない。名簿の並べ直しは段階3。
-// 段階2 Task 24：初めて開いた時だけ、知らせを受けるメールアドレスの欄を出す（唯一の入力。入れなくても使える。設計書 1737・1762行）。
+// 段階2 Task 24：初めて開いた時だけ、知らせを受けるメールアドレスの欄を出す（入れなくても使える。設計書 1737・1762行）。
+// 11/22 TARO の答え：使う曲（作品ごと）・Tシャツのサイズ・リハに出られる日は、このページで入れる（AnswerForms。鍵の確かめは Server Action の中）。
 // 外へのリンクに元の URL（鍵）を渡さないよう Referrer-Policy は no-referrer。検索にも出さない。
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { todayJst } from '@/lib/dateJst';
 import { askNowCount, dueLabel, isLinkPreviewAgent, type InstructorPage } from '@/lib/recitalInstructor';
 import { loadInstructorPage } from '@/lib/recitalInstructorDb';
+import { loadInstructorForms } from '@/lib/recitalInstructorAnswersDb';
+import { AnswerForms } from './AnswerForms';
 import { EmailForm } from './EmailForm';
 
 export const dynamic = 'force-dynamic';
@@ -71,6 +74,7 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
     );
   }
 
+  const forms = await loadInstructorForms(token);
   const nowCount = askNowCount(page.asks, todayJst(now));
 
   return (
@@ -117,6 +121,8 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
           </details>
         ))}
       </section>
+
+      {forms && <AnswerForms token={token} forms={forms} />}
 
       <section className="space-y-3">
         <h2 className="text-lg font-bold">出す物と期限</h2>
