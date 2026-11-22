@@ -60,6 +60,8 @@ export interface RecitalSettings {
   seat_invite: number | null;
   seat_tech: number | null;
   seat_cast: number | null;
+  /** リハの日（'YYYY-MM-DD' の日の順。イントラのページで「出られる日」を聞く。空のあいだは聞かない） */
+  rehearsal_dates: string[];
   raw: Record<string, string>;
 }
 
@@ -109,6 +111,7 @@ export const RECITAL_SETTING_DEFAULTS: Record<string, string> = {
   seat_invite: '',
   seat_tech: '',
   seat_cast: '',
+  rehearsal_dates: '',
   test_mail_to: '',
   stripe_mode: 'test',
 };
@@ -122,6 +125,7 @@ export const RECITAL_SETTING_KEYS_SHOWN: readonly string[] = [
   'pay_remind_stop_hours', 'bank_ask_at', 'bank_rest_from', 'bank_rest_to', 'bank_audit_on', 'bank_close_on',
   'consent_items', 'line_url', 'mail_bcc_staff', 'test_mail_to',
   'staff_mail_to', 'seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast',
+  'rehearsal_dates',
 ];
 
 const SEAT_KEYS = ['seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast'] as const;
@@ -268,6 +272,7 @@ export function parseRecitalSettings(rows: { key: string; value: string }[]): Re
     seat_invite: emptyToInt(raw.seat_invite),
     seat_tech: emptyToInt(raw.seat_tech),
     seat_cast: emptyToInt(raw.seat_cast),
+    rehearsal_dates: [...new Set(splitMailList(raw.rehearsal_dates).filter((d) => isIsoDate(d)))].sort(),
     raw,
   };
 }
@@ -377,6 +382,12 @@ export function checkSettingValue(key: string, value: string): string | null {
     const xs = value.normalize('NFKC').split(',').map(normalizeEmail);
     const ok = xs.every((t) => t !== '' && t.split('@').length === 2 && !t.startsWith('@') && !t.endsWith('@') && !/\s/.test(t));
     return ok ? null : 'メールアドレスの形で、カンマで区切って入れてください';
+  }
+  if (key === 'rehearsal_dates') {
+    if (value.trim() === '') return null;
+    const xs = splitStrict(value.normalize('NFKC'));
+    if (!xs.every((t) => isIsoDate(t))) return '日付を「2027-02-28」の形で、カンマで区切って入れてください';
+    return new Set(xs).size === xs.length ? null : '同じ日が2回入っています';
   }
   if ((SEAT_KEYS as readonly string[]).includes(key)) {
     if (value === '') return null;

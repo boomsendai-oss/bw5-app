@@ -39,6 +39,7 @@ const GROUPS: { title: string; fields: Field[] }[] = [
       { key: 'tshirt_order_on', label: 'Tシャツの発注日（空でよい）', kind: 'date' },
       { key: 'tshirt_close_at', label: 'Tシャツのサイズを決める最後', kind: 'datetime' },
       { key: 'name_fix_close_at', label: 'パンフに載せる名前を直せる最後（空でよい）', kind: 'datetime' },
+      { key: 'rehearsal_dates', label: 'リハの日（イントラのページで出られる日を聞く。空のあいだは聞かない）', kind: 'list', note: '「2027-02-28」の形でカンマ区切り' },
     ],
   },
   {

@@ -286,6 +286,24 @@ describe('学年と年齢（5-10）', () => {
   });
 });
 
+describe('リハの日（rehearsal_dates・11/22 TARO の答え）', () => {
+  it('初めの値は空・カンマで分けて日の順・同じ日は1つ・形のちがう物は捨てる', () => {
+    expect(parseRecitalSettings([]).rehearsal_dates).toEqual([]);
+    expect(parseRecitalSettings([{ key: 'rehearsal_dates', value: '2027-03-07， 2027-02-28,2027-03-07,,x' }]).rehearsal_dates).toEqual(['2027-02-28', '2027-03-07']);
+  });
+  it('checkSettingValue：空はよい・ある日付をカンマで・同じ日の2回はだめ', () => {
+    expect(checkSettingValue('rehearsal_dates', '')).toBeNull();
+    expect(checkSettingValue('rehearsal_dates', '2027-02-28, 2027-03-07')).toBeNull();
+    expect(checkSettingValue('rehearsal_dates', '2027-02-30')).not.toBeNull();
+    expect(checkSettingValue('rehearsal_dates', '2027-02-28,,2027-03-07')).not.toBeNull();
+    expect(checkSettingValue('rehearsal_dates', '2027-02-28,2027-02-28')).not.toBeNull();
+    expect(checkSettingValue('rehearsal_dates', '2/28')).not.toBeNull();
+  });
+  it('画面に出す鍵に入っている', () => {
+    expect(RECITAL_SETTING_KEYS_SHOWN).toContain('rehearsal_dates');
+  });
+});
+
 describe('段階2の設定（Task 1）', () => {
   it('段階2の設定の初めの値', () => {
     const s = parseRecitalSettings([]);
