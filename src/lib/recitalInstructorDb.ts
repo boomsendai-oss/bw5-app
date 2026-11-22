@@ -233,15 +233,19 @@ export async function listAsks(eventKey: string): Promise<AskDef[]> {
   }));
 }
 
-export type AskAnswerView = { askId: number; workId: number | null; instructorLinkId: number | null; status: string; answer: Record<string, string> | null };
+/** answer は answer_json を読んだ物（a02 { song }・a08 { size }・a09 { days: [...] }。中身の形は読む側で確かめる） */
+export type AskAnswerView = { askId: number; workId: number | null; instructorLinkId: number | null; status: string; answer: Record<string, unknown> | null };
 
 /** 発表会の頼みごとの答え（全部） */
 export async function listAskAnswers(eventKey: string): Promise<AskAnswerView[]> {
   const rows = await getAll('SELECT ask_id, work_id, instructor_link_id, status, answer_json FROM recital_ask_answers WHERE event_key = ?', [eventKey]);
   return rows.map((r) => {
-    let answer: Record<string, string> | null = null;
+    let answer: Record<string, unknown> | null = null;
     if (r.answer_json != null) {
-      try { answer = JSON.parse(String(r.answer_json)) as Record<string, string>; } catch { answer = null; }
+      try {
+        const v: unknown = JSON.parse(String(r.answer_json));
+        answer = v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      } catch { answer = null; }
     }
     return { askId: Number(r.ask_id), workId: numOrNull(r.work_id), instructorLinkId: numOrNull(r.instructor_link_id), status: String(r.status), answer };
   });
@@ -318,7 +322,7 @@ export async function loadInstructorPage(token: string, now: Date, opts: { recor
 }
 
 /** 担当の作品（listInstructorRows と同じ決め方：instructor_id があれば id で、無ければ名前で）。取りやめた作品は入れない */
-async function linkWorks(eventKey: string, instructorId: number | null, displayName: string): Promise<{ workId: number; workCode: string; title: string }[]> {
+export async function linkWorks(eventKey: string, instructorId: number | null, displayName: string): Promise<{ workId: number; workCode: string; title: string }[]> {
   return (await getAll(
     instructorId != null
       ? `SELECT DISTINCT w.id, w.work_code, w.title FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id

@@ -2,7 +2,7 @@
 
 // BW6 発表会のイントラの鍵の画面の行（段階2 Task 13）。担当ごとに1枚のカード（スマホの幅でも使える）。
 // 鍵を作る／作り直す・止めるは、名前を選ぶ＋2段階（confirm() のダイアログは使わない）。貼る文は出して写すだけ（送らない）。
-// 頼みごと 1（作品ごと）・3 は「すんだ」だけ、2 は Tシャツのサイズを選んで「すんだ」。入力欄は文字色と下地色を両方決める（CLAUDE.md 11）。
+// 頼みごとの「すんだ」（作品ごとは作品ごとに）。イントラがページで入れる物（使う曲・Tシャツ・リハ）は、ここに渡さない（画面の下の「入った答え」で見る）。
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import StaffNamePicker from '@/components/recital/StaffNamePicker';
@@ -11,16 +11,18 @@ import { issueLinkAction, pasteTextAction, revokeLinkAction, setAskAction } from
 
 const BTN_MAIN = 'rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50';
 const BTN_SUB = 'rounded-lg border border-sand-300 bg-white px-3 py-2 text-sm text-navy-700 disabled:opacity-50';
-const SELECT_CLS = 'rounded-md border border-sand-300 bg-white px-2 py-1 text-sm text-navy-900';
 
-export type AskView = { id: number; askNo: number; target: 'work' | 'instructor'; title: string; dueLabel: string; tentativeOk: boolean };
+export type AskView = {
+  id: number; askNo: number; askKey: string; target: 'work' | 'instructor'; title: string; dueLabel: string; tentativeOk: boolean;
+  dueOn: string; dueNote: string; byInstructor: boolean;
+};
 export type RowView = {
   linkId: number | null; instructorId: number | null; displayName: string; kindLabel: string;
   works: { workId: number; workCode: string; title: string }[]; hasLink: boolean; openedLabel: string | null;
 };
-type Answers = Record<string, { status: string; size: string | null }>;
+type Answers = Record<string, { status: string }>;
 
-export default function InstructorRows(props: { ev: string; rows: RowView[]; asks: AskView[]; answers: Answers; sizes: string[] }) {
+export default function InstructorRows(props: { ev: string; rows: RowView[]; asks: AskView[]; answers: Answers }) {
   const [name, setName] = useState('');
   return (
     <div className="space-y-3">
@@ -35,8 +37,8 @@ export default function InstructorRows(props: { ev: string; rows: RowView[]; ask
   );
 }
 
-function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answers; sizes: string[]; name: string }) {
-  const { ev, row, asks, answers, sizes, name } = props;
+function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answers; name: string }) {
+  const { ev, row, asks, answers, name } = props;
   const router = useRouter();
   const [confirm, setConfirm] = useState<'issue' | 'revoke' | null>(null);
   const [text, setText] = useState('');
@@ -125,13 +127,13 @@ function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answer
             a.target === 'work' ? (
               row.works.map((w) => (
                 <AskLine key={`${a.id}:${w.workId}`} ev={ev} ask={a} label={`${a.askNo}. ${a.title}（${w.workCode}）`}
-                  workId={w.workId} linkId={null} answer={answers[askAnswerKey(a.id, w.workId, null)]} sizes={sizes} name={name} onError={setError} />
+                  workId={w.workId} linkId={null} answer={answers[askAnswerKey(a.id, w.workId, null)]} name={name} onError={setError} />
               ))
             ) : row.linkId == null ? (
               <li key={a.id} className="text-sand-800">{a.askNo}. {a.title}：鍵を作ると入れられます</li>
             ) : (
               <AskLine key={a.id} ev={ev} ask={a} label={`${a.askNo}. ${a.title}`}
-                workId={null} linkId={row.linkId} answer={answers[askAnswerKey(a.id, null, row.linkId)]} sizes={sizes} name={name} onError={setError} />
+                workId={null} linkId={row.linkId} answer={answers[askAnswerKey(a.id, null, row.linkId)]} name={name} onError={setError} />
             ),
           )}
         </ul>
@@ -143,19 +145,17 @@ function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answer
 
 function AskLine(props: {
   ev: string; ask: AskView; label: string; workId: number | null; linkId: number | null;
-  answer: { status: string; size: string | null } | undefined; sizes: string[]; name: string; onError: (s: string) => void;
+  answer: { status: string } | undefined; name: string; onError: (s: string) => void;
 }) {
-  const { ev, ask, label, workId, linkId, answer, sizes, name, onError } = props;
+  const { ev, ask, label, workId, linkId, answer, name, onError } = props;
   const router = useRouter();
   const done = answer?.status === 'checked' || answer?.status === 'submitted';
-  const [size, setSize] = useState(answer?.size ?? '');
   const [pending, startTransition] = useTransition();
-  const needSize = ask.askNo === 2;
 
   const set = (nextDone: boolean) => {
     if (!name) { onError('名前を選んでください'); return; }
     startTransition(async () => {
-      const r = await setAskAction(ev, { askId: ask.id, workId, instructorLinkId: linkId, done: nextDone, size: needSize ? size : null }, name);
+      const r = await setAskAction(ev, { askId: ask.id, workId, instructorLinkId: linkId, done: nextDone }, name);
       if (!r.ok) { onError(r.error); return; }
       onError('');
       router.refresh();
@@ -165,18 +165,9 @@ function AskLine(props: {
   return (
     <li className="flex flex-wrap items-center gap-2">
       <span className="min-w-0 flex-1 break-words">{label}<span className="ml-1 text-xs text-sand-800">{ask.dueLabel}</span></span>
-      {needSize && (
-        <select value={size} onChange={(e) => setSize(e.target.value)} disabled={pending} className={SELECT_CLS} aria-label="Tシャツのサイズ">
-          <option value="">サイズ</option>
-          {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-      )}
       {done ? (
         <>
-          <span className="rounded bg-brand-50 px-2 text-xs font-bold text-brand-700">すんだ{needSize && answer?.size ? `（${answer.size}）` : ''}</span>
-          {needSize && size !== (answer?.size ?? '') && (
-            <button type="button" onClick={() => set(true)} disabled={pending} className={BTN_SUB}>サイズを直す</button>
-          )}
+          <span className="rounded bg-brand-50 px-2 text-xs font-bold text-brand-700">すんだ</span>
           <button type="button" onClick={() => set(false)} disabled={pending} className={BTN_SUB}>まだに戻す</button>
         </>
       ) : (

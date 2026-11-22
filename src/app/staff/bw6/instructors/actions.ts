@@ -2,16 +2,17 @@
 
 // BW6 発表会のスタッフの「イントラの鍵」（/staff/bw6/instructors）の Server Actions（段階2 Task 13）。
 // /staff/* は proxy（cookie の有無）で覆われているが、proxy は DB を見られないので、どれも1行目で requireRecitalStaff() を呼ぶ（規約4.5）。
-// 鍵を作る・作り直す・止める・貼る文を出す・頼みごとの「すんだ」（1〜3）。メールは送らない（貼る文は写すだけ）。
+// 鍵を作る・作り直す・止める・貼る文を出す・頼みごとの「すんだ」（イントラがページで入れる a02・a08・a09 を除く）・頼みごとの期限を直す。メールは送らない（貼る文は写すだけ）。
 // 相手は、この発表会の listInstructorRows に今出ている行・鍵だけ。鍵の文字はログ・エラー文に出さない。
 import { revalidatePath } from 'next/cache';
 import { RECITAL_STAFF_NAMES, pickStaffEventKey } from '@/lib/recital';
-import { getRecitalSettings } from '@/lib/recitalDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 import {
   instructorPasteText, issueInstructorLink, listAsks, listInstructorRows, revokeInstructorLink, setAskAnswer, type AskStatus,
 } from '@/lib/recitalInstructorDb';
 import type { InstructorRow } from '@/lib/recitalInstructor';
+import { INSTRUCTOR_INPUT_ASK_KEYS } from '@/lib/recitalInstructorAnswers';
+import { updateAskDue } from '@/lib/recitalInstructorAnswersDb';
 
 type Fail = { ok: false; error: string };
 
@@ -22,8 +23,6 @@ const isStaff = (s: unknown): s is string => typeof s === 'string' && RECITAL_ST
 const isId = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
 const errCode = (e: unknown) => (e instanceof Error ? e.message.slice(0, 60) : 'unknown');
 
-/** 段階2でスタッフが答えを入れる頼みごとの番号（1・3 はすんだだけ、2 はTシャツのサイズ） */
-const STAGE2_ASK_NOS = [1, 2, 3];
 
 const sameRow = (r: InstructorRow, x: { instructorId: number | null; displayName: string }) =>
   x.instructorId != null ? r.instructorId === x.instructorId : r.instructorId == null && r.displayName === x.displayName;
@@ -72,40 +71,59 @@ export async function pasteTextAction(ev: string, linkId: number): Promise<{ ok:
   return text ? { ok: true, text } : { ok: false, error: 'この鍵は止まっています。画面を開き直してください' };
 }
 
-/** 頼みごと 1〜3 の「すんだ」（2 は Tシャツのサイズも）。作品ごとの頼みごとは workId、イントラごとは instructorLinkId */
+/** 頼みごとの「すんだ」（イントラがページで入れる物は除く）。作品ごとの頼みごとは workId、イントラごとは instructorLinkId */
 export async function setAskAction(
   ev: string,
-  x: { askId: number; workId: number | null; instructorLinkId: number | null; done: boolean; size?: string | null },
+  x: { askId: number; workId: number | null; instructorLinkId: number | null; done: boolean },
   staffName: string,
 ): Promise<{ ok: true } | Fail> {
   await requireRecitalStaff();
   const eventKey = pickStaffEventKey(ev);
   if (!isStaff(staffName)) return { ok: false, error: NAME_ERROR };
   const ask = (await listAsks(eventKey)).find((a) => a.id === x.askId);
-  if (!ask || !STAGE2_ASK_NOS.includes(ask.askNo)) return { ok: false, error: GONE };
+  if (!ask || INSTRUCTOR_INPUT_ASK_KEYS.includes(ask.askKey)) return { ok: false, error: GONE };
   const rows = await listInstructorRows(eventKey);
   if (ask.target === 'work') {
     if (!isId(x.workId) || !rows.some((r) => r.works.some((w) => w.workId === x.workId))) return { ok: false, error: GONE };
   } else if (!isId(x.instructorLinkId) || !rows.some((r) => r.linkId === x.instructorLinkId)) {
     return { ok: false, error: GONE };
   }
-  let answer: Record<string, string> | undefined;
-  if (ask.askNo === 2 && x.size != null && x.size !== '') {
-    const sizes = (await getRecitalSettings(eventKey)).tshirt_sizes;
-    if (!sizes.includes(x.size)) return { ok: false, error: 'サイズを選び直してください' };
-    answer = { size: x.size };
-  }
-  if (ask.askNo === 2 && x.done && !answer) return { ok: false, error: 'サイズを選んでください' };
   const status: AskStatus = x.done ? 'checked' : 'todo';
   try {
     await setAskAnswer({
       askId: ask.id, workId: ask.target === 'work' ? x.workId : null, instructorLinkId: ask.target === 'instructor' ? x.instructorLinkId : null,
-      status, answer,
+      status,
     }, staffName);
     revalidatePath(PATH);
     return { ok: true };
   } catch (e) {
     console.error('[recital] 頼みごとの答えを入れられなかった', errCode(e));
     return { ok: false, error: '入れられませんでした。少しおいて、もう一度押してください' };
+  }
+}
+
+const DUE_ERRORS: Record<string, string> = {
+  no_staff: NAME_ERROR,
+  bad_date: '日付は「2027-02-28」の形で、ある日付を入れてください（空でもかまいません）',
+  bad_note: '期限の文は200字までにしてください',
+  not_found: GONE,
+};
+
+/** 頼みごとの期限（日付か空・期限の文か空）を直す。イントラのページと自動メールは次から新しい期限で動く */
+export async function updateAskDueAction(
+  ev: string, x: { askId: number; dueOn: string; dueNote: string }, staffName: string,
+): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  const eventKey = pickStaffEventKey(ev);
+  if (!isStaff(staffName)) return { ok: false, error: NAME_ERROR };
+  if (!isId(x?.askId) || typeof x.dueOn !== 'string' || typeof x.dueNote !== 'string') return { ok: false, error: GONE };
+  try {
+    const r = await updateAskDue(eventKey, x.askId, { dueOn: x.dueOn, dueNote: x.dueNote }, staffName);
+    if (!r.ok) return { ok: false, error: DUE_ERRORS[r.error] ?? GONE };
+    revalidatePath(PATH);
+    return { ok: true };
+  } catch (e) {
+    console.error('[recital] 頼みごとの期限を直せなかった', errCode(e));
+    return { ok: false, error: '直せませんでした。少しおいて、もう一度押してください' };
   }
 }
