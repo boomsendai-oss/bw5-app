@@ -151,8 +151,8 @@ it('flushWaitingMails は 8:00〜21:00 だけ待ちを出し、取りやめは�
   expect((await core.getOne('SELECT status s FROM recital_mail_log WHERE dedupe_key=?', [`bank_paid:${p2}`])).s).toBe('cancelled');
   expect((await core.getOne('SELECT status s FROM recital_mail_log WHERE dedupe_key=?', [`bank_paid:${p1}`])).s).toBe('sent');
   // 待ちから出したメールも、振込の形（件名・1行目）で作り直している
-  expect(lastCall().subject).toBe(`【BOOM】BW6 ご入金を確認しました（お申し込み完了・整理番号 ${await ref(h1)}）`);
-  expect(lastCall().text).toContain('12月21日のお振込み 26,500円を確認しました。');
+  expect(lastCall().subject).toBe(`【BOOM】BW6 ご入金確認のお知らせ（お申し込み完了・整理番号 ${await ref(h1)}）`);
+  expect(lastCall().text).toContain('12月21日のお振込み 26,500円を確認いたしました。');
 });
 
 it('flushWaitingMails を同時に2回呼んでも、待ちの1通は1回だけ送る', async () => {
@@ -193,7 +193,7 @@ describe('sendPaidMail', () => {
     const hid = await seedHousehold('t-mail', { total: 26500, cast: 'in' });
     const pid = await cardPay(hid, 26500);
     expect(kindOf(await mail.sendPaidMail(hid, pid, 'card', { now: at('2026-12-20 10:00') }))).toBe('complete');
-    expect(lastCall().subject).toBe(`【BOOM】BW6 お申し込みが完了しました（整理番号 ${await ref(hid)}）`);
+    expect(lastCall().subject).toBe(`【BOOM】BW6 お申し込み完了のお知らせ（整理番号 ${await ref(hid)}）`);
   });
 
   it('足したあとまた0 → extra_complete', async () => {
@@ -224,7 +224,7 @@ describe('sendPaidMail', () => {
     const hid2 = await seedHousehold('t-mail', { total: 32500, cast: 'in' });
     const p2 = await bankPay(hid2, 26500);
     expect(kindOf(await mail.sendPaidMail(hid2, p2, 'bank', { sendRemaining: true, now: at('2026-12-20 10:00') }))).toBe('remaining');
-    expect(lastCall().subject).toBe('【BOOM】BW6 ご入金を確認しました（あと 6,000円です）');
+    expect(lastCall().subject).toBe('【BOOM】BW6 ご入金確認のお知らせ（残り 6,000円）');
   });
 
   it('出演なしの世帯（view none）に 26,500 を当てても、どのメールも出さない（場面10・44）', async () => {
@@ -242,10 +242,10 @@ it('マイページの URL は家庭向けのドメイン', async () => {
   expect(lastCall().text).not.toContain('vercel.app');
 });
 
-it('控えの本文に『作品を足す・やめる』がある（Task 15・K221）', async () => {
+it('控えの本文に『出演作品の追加・取り消し』がある（Task 15・K221）', async () => {
   const hid = await seedHousehold('t-mail', { total: 26500, cast: 'in' });
   await mail.sendRecitalMail({ kind: 'receipt', householdId: hid }, at('2026-12-20 10:00'));
-  expect(lastCall().text).toContain('作品を足す・やめる');
+  expect(lastCall().text).toContain('出演作品の追加・取り消し');
 });
 
 it('countRecitalMailsToday：今日（JST）の sent＋failed を数え、しきい値以上で warn', async () => {
@@ -389,17 +389,17 @@ it('変更の控え：前の控えより後の変えた記録から「変わっ�
   expect(r.ok).toBe(true);
   expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
   const c = lastCall();
-  expect(c.subject).toBe(`【BOOM】BW6 お申し込みの中身が変わりました（整理番号 ${await ref(hid)}）`);
-  expect(c.text).toContain('テスト ハナ『作品B（W02）』を足しました');
+  expect(c.subject).toBe(`【BOOM】BW6 お申し込み内容の変更（整理番号 ${await ref(hid)}）`);
+  expect(c.text).toContain('テスト ハナ『作品B（W02）』を追加しました');
   expect(c.text).toContain('■ 金額　26,500円 → 32,500円');
-  expect(c.text).toContain('お支払いは、2月10日（水）までです。今すぐでも、あとからでも大丈夫です。');
+  expect(c.text).toContain('お支払い期限は 2月10日（水）です。期限までであれば、いつでもお支払いいただけます。');
   expect(c.text).not.toContain('TEST-BANK-TEXT');
 });
 
-it('マイページでできることの行に「ご家族を足す」が入る（段階2 Task 8）', async () => {
+it('マイページでできることの行に「ご家族の追加」が入る（段階2 Task 8）', async () => {
   const hid = await seedHousehold('t-mail', { total: 26500, cast: 'in' });
   await mail.sendRecitalMail({ kind: 'receipt', householdId: hid }, at('2026-12-20 10:00'));
-  expect(lastCall().text).toContain('■ マイページ（お支払い、インスタ、作品を足す・やめる、ご家族を足すはこちら）');
+  expect(lastCall().text).toContain('■ マイページ（お支払い、Instagramの登録、出演作品の追加・取り消し、ご家族の追加は、こちらから）');
 });
 
 it('変更の控え：家族を足したら「足した人」の行が出る（段階2 Task 8）', async () => {
@@ -415,7 +415,7 @@ it('変更の控え：家族を足したら「足した人」の行が出る（�
   }], { actor: 'family', by: 'family' });
   expect(r.ok).toBe(true);
   expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
-  expect(lastCall().text).toContain('テスト ツギを、ご家族に足しました（『作品B（W02）』『作品C（W03）』）');
+  expect(lastCall().text).toContain('テスト ツギを、ご家族として追加しました（『作品B（W02）』『作品C（W03）』）');
 });
 
 it('countRecitalMailsToday：夜に待ちになって次の朝に出したメールは、出した日に数える', async () => {
@@ -667,8 +667,8 @@ describe('deliver の直前の見直し（催促・まだ確認できていま�
     expect(r.status).toBe('sent');
     const c = lastCall();
     expect(c.to).toBe('test@example.com');
-    expect(c.subject).toBe('【BOOM】BW6 お振込みを、まだ確認できていません');
-    expect(c.text).toContain('1月12日に、「振り込みました」とご連絡をいただきました。\n（お振込みの日 1月11日・金額 26,500円）');
+    expect(c.subject).toBe('【BOOM】BW6 お振込みの確認について');
+    expect(c.text).toContain('1月12日に、「振り込みました」とのご連絡をいただきました。\n（お振込み日 1月11日・金額 26,500円）');
 
     const hid2 = await seedHousehold('t-mail-remind2', { total: 26500, cast: 'in' });
     sendEmailNoBcc.mockClear();
@@ -697,12 +697,12 @@ describe('deliver の直前の見直し（催促・まだ確認できていま�
     sendEmailNoBcc.mockClear();
     await mail.sendRecitalMail({ kind: 'pay_remind', householdId: hid, dedupeKey: `pay_remind_3:${hid}` }, at('2027-02-10 08:00'));
     const t = lastCall().text!;
-    expect(t).toContain('BW6 の追加分（6,000円）のお支払いが、まだ確認できていません。今のお申し込みは、そのままです。\n期限は、今日 2月10日（水）です。');
+    expect(t).toContain('BW6 の追加分（6,000円）のお支払いが、まだ確認できておりません。現在のお申し込み内容は、そのまま有効です。\nお支払い期限は、本日 2月10日（水）です。');
     // 待つの日を過ぎた世帯の催促は、その日を期限に書く
     const hid2 = await seedHousehold('t-mail-remind3', { total: 26500, cast: 'in' });
     await core.execute("UPDATE recital_households SET pay_due_override = '2027-02-08' WHERE id = ?", [hid2]);
     await mail.sendRecitalMail({ kind: 'pay_remind', householdId: hid2, dedupeKey: `pay_remind_3:${hid2}` }, at('2027-02-10 08:00'));
-    expect(lastCall().text).toContain('BW6 の出演料のお支払いが、まだ確認できていません。\n期限は 2月8日（月）です。');
+    expect(lastCall().text).toContain('BW6 出演料のお支払いが、まだ確認できておりません。\nお支払い期限は 2月8日（月）です。');
   });
 });
 

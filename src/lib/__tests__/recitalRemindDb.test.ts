@@ -316,8 +316,8 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     expect(await flushWaitingMails(ek, jan24, 20)).toEqual({ sent: 2, failed: 0 });
     const ref = String((await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [mixed])).ref_code);
     const first = sendEmailNoBcc.mock.calls[0][0];
-    expect(first.subject).toBe(`【BOOM】BW6 迷っている作品があります（整理番号 ${ref}）`);
-    expect(first.text).toContain('■ 迷っている作品\n　テスト ハナ：作品B（W02）\n');
+    expect(first.subject).toBe(`【BOOM】BW6 検討中の作品について（整理番号 ${ref}）`);
+    expect(first.text).toContain('■ 検討中の作品\n　テスト ハナ：作品B（W02）\n');
     expect(first.text).not.toContain('作品A（W01）');
   });
 
@@ -348,7 +348,7 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     expect((await logs(ek))[0]).toMatchObject({ mail_kind: 'maybe_notice', status: 'cancelled', error: 'not_due' });
   });
 
-  it('2/1 の pay_request に「（作品）は、決まらなかったので、入っていません。」の行', async () => {
+  it('2/1 の pay_request に「（作品）は、期限までにご出演が確定しなかったため、含まれていません。」の行', async () => {
     const { applyPassedAuto } = await import('../recitalRemindDb');
     const ek = await newEvent();
     const h = await seedHousehold(ek, { total: 26500, cast: 'in' });
@@ -358,10 +358,10 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     expect(await flushWaitingMails(ek, FEB1, 20)).toEqual({ sent: 1, failed: 0 });
     const m = sendEmailNoBcc.mock.calls[0][0];
     expect(m.subject).toBe('【BOOM】BW6 お支払いのお願い（2月10日（水）まで）');
-    expect(m.text).toContain('\n　作品B（W02）は、決まらなかったので、入っていません。\n■ 金額　26,500円\n');
+    expect(m.text).toContain('\n　作品B（W02）は、期限までにご出演が確定しなかったため、含まれていません。\n■ 金額　26,500円\n');
   });
 
-  it('MOCCHIN にも出る世帯（source=mocchin の「出る」）の pay_request にだけ「MOCCHIN のレッスン代とは、別のお支払いです。」（段階2 Task 22）', async () => {
+  it('MOCCHIN にも出る世帯（source=mocchin の「出る」）の pay_request にだけ「MOCCHIN のレッスン代とは別のお支払いです。」（段階2 Task 22）', async () => {
     const ek = await newEvent();
     const both = await seedHousehold(ek, { total: 26500, cast: 'in' });
     const only = await seedHousehold(ek, { total: 26500, cast: 'in' });
@@ -373,7 +373,7 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     const calls = sendEmailNoBcc.mock.calls.map((c) => c[0]);
     const bothTo = await mailTo(both);
     const onlyTo = await mailTo(only);
-    expect(calls.find((m) => m.to === bothTo)?.text).toContain('\n■ 金額　26,500円\n　MOCCHIN のレッスン代とは、別のお支払いです。\n');
+    expect(calls.find((m) => m.to === bothTo)?.text).toContain('\n■ 金額　26,500円\n　MOCCHIN のレッスン代とは別のお支払いです。\n');
     expect(calls.find((m) => m.to === onlyTo)?.text).not.toContain('MOCCHIN');
   });
 
@@ -386,7 +386,7 @@ describe('Task 19：見送り（applyPassedAuto）と迷っている作品の知
     const jan24 = at('2027-01-24 08:00');
     expect(await queueMaybeNotices(ek, jan24)).toEqual({ queued: 1, duplicate: 0 });
     expect(await flushWaitingMails(ek, jan24, 20)).toEqual({ sent: 1, failed: 0 });
-    expect(sendEmailNoBcc.mock.calls[0][0].subject).toMatch(/^【BOOM】BW6 迷っている作品があります/);
+    expect(sendEmailNoBcc.mock.calls[0][0].subject).toMatch(/^【BOOM】BW6 検討中の作品について/);
     expect(await applyPassedAuto(ek, FEB1)).toEqual({ households: 1, casts: 1 });
     expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'total_changed'", [h])).toEqual([]);
     expect((await loadRemindFacts(ek, FEB1)).households.find((x) => x.householdId === h)?.remaining).toBe(0);

@@ -23,7 +23,7 @@ const D: RecitalMailData = {
   payNotice: 'open',
   payOpenLabel: '12月15日（火）',
   changeCloseLabel: '1月31日（日）23:59',
-  mypageItems: 'お支払い、インスタ',
+  mypageItems: 'お支払い、Instagramの登録',
   nextContact: '2月ごろ',
   guide: { amount: 32500, bankText: 'TEST-BANK-TEXT', nameLine: '4827 ヤマダ ハナコ', restLine: null },
 };
@@ -36,19 +36,19 @@ describe('buildRecitalMail', () => {
     const s = (k: Parameters<typeof buildRecitalMail>[0], over: Partial<RecitalMailData> = {}) => buildRecitalMail(k, { ...D, ...over }).subject;
     expect(s('receipt')).toBe('【BOOM】BW6 お申し込みを受け付けました（仮受付）（整理番号 4827）');
     expect(s('resend_url')).toBe('【BOOM】BW6 マイページのご案内');
-    expect(s('change', { change: CH })).toBe('【BOOM】BW6 お申し込みの中身が変わりました（整理番号 4827）');
+    expect(s('change', { change: CH })).toBe('【BOOM】BW6 お申し込み内容の変更（整理番号 4827）');
     expect(s('bank_guide')).toBe('【BOOM】BW6 お振込みのご案内（整理番号 4827）');
-    expect(s('complete', { via: 'card' })).toBe('【BOOM】BW6 お申し込みが完了しました（整理番号 4827）');
-    expect(s('complete', { via: 'bank' })).toBe('【BOOM】BW6 ご入金を確認しました（お申し込み完了・整理番号 4827）');
+    expect(s('complete', { via: 'card' })).toBe('【BOOM】BW6 お申し込み完了のお知らせ（整理番号 4827）');
+    expect(s('complete', { via: 'bank' })).toBe('【BOOM】BW6 ご入金確認のお知らせ（お申し込み完了・整理番号 4827）');
     expect(s('extra_complete', { via: 'card' })).toBe('【BOOM】BW6 追加分のお支払いを受け付けました（整理番号 4827）');
-    expect(s('extra_complete', { via: 'bank' })).toBe('【BOOM】BW6 ご入金を確認しました（追加分・整理番号 4827）');
-    expect(s('remaining', { via: 'bank', m: { total: 32500, paid: 26500, remaining: 6000, overpaid: 0 } })).toBe('【BOOM】BW6 ご入金を確認しました（あと 6,000円です）');
+    expect(s('extra_complete', { via: 'bank' })).toBe('【BOOM】BW6 ご入金確認のお知らせ（追加分・整理番号 4827）');
+    expect(s('remaining', { via: 'bank', m: { total: 32500, paid: 26500, remaining: 6000, overpaid: 0 } })).toBe('【BOOM】BW6 ご入金確認のお知らせ（残り 6,000円）');
   });
 
-  it('合計0円で「出る」がある控えは、申込完了の件名で「お支払いはありません」・「■ お支払い」を出さない', () => {
+  it('合計0円で「出る」がある控えは、申込完了の件名で「お支払いはございません」・「■ お支払い」を出さない', () => {
     const z = buildRecitalMail('complete', { ...D, zeroComplete: true, chargeLines: [], m: { total: 0, paid: 0, remaining: 0, overpaid: 0 } });
-    expect(z.subject).toBe('【BOOM】BW6 お申し込みが完了しました（整理番号 4827）'); // via が無い0円の完了はカード・現金と同じ件名
-    expect(z.text).toContain('お支払いはありません');
+    expect(z.subject).toBe('【BOOM】BW6 お申し込み完了のお知らせ（整理番号 4827）'); // via が無い0円の完了はカード・現金と同じ件名
+    expect(z.text).toContain('お支払いはございません');
     expect(z.text).not.toContain('■ お支払い');
   });
 
@@ -58,8 +58,8 @@ describe('buildRecitalMail', () => {
     const g = buildRecitalMail('bank_guide', D).text;
     expect(g).toContain('TEST-BANK-TEXT');
     expect(g).toContain('4827 ヤマダ ハナコ');
-    expect(g).toContain('お振込み金額　32,500円（ちょうどの金額でお願いします）');
-    expect(g).toContain('作品を足したときは、新しい金額のメールをお送りします。前のメールの金額は、古くなります。');
+    expect(g).toContain('お振込み金額　32,500円（金額ちょうどでお願いいたします）');
+    expect(g).toContain('作品を追加された場合は、新しい金額のメールをお送りします。以前のメールに記載の金額は無効となります。');
     expect(g).not.toContain('［コピーする］');
   });
 
@@ -80,20 +80,20 @@ describe('buildRecitalMail', () => {
     expect(t).toContain('6,000円');
   });
 
-  it('払うがまだ開いていない控え：pay_open_at より前は「お支払いは、12月15日（火）から、マイページでできます。」、過ぎて pay_ok_at が空は「お支払いは、準備ができしだい、マイページでできます。」', () => {
-    expect(buildRecitalMail('receipt', { ...D, payNotice: 'before', payOpenLabel: '12月15日（火）' }).text).toContain('お支払いは、12月15日（火）から、マイページでできます。');
-    expect(buildRecitalMail('receipt', { ...D, payNotice: 'preparing' }).text).toContain('お支払いは、準備ができしだい、マイページでできます。');
+  it('払うがまだ開いていない控え：pay_open_at より前は「お支払いは、12月15日（火）から、マイページでお手続きいただけます。」、過ぎて pay_ok_at が空は「お支払いは、準備が整い次第、マイページでお手続きいただけます。」', () => {
+    expect(buildRecitalMail('receipt', { ...D, payNotice: 'before', payOpenLabel: '12月15日（火）' }).text).toContain('お支払いは、12月15日（火）から、マイページでお手続きいただけます。');
+    expect(buildRecitalMail('receipt', { ...D, payNotice: 'preparing' }).text).toContain('お支払いは、準備が整い次第、マイページでお手続きいただけます。');
     const open = buildRecitalMail('receipt', D).text;
     expect(open).not.toContain('準備ができしだい');
     expect(open).not.toContain('12月15日（火）から');
   });
 
-  it('迷っている作品だけの控えは「0円（迷っている作品は、金額に入っていません）」', () => {
+  it('迷っている作品だけの控えは「0円（検討中の作品は、金額に含まれていません）」', () => {
     const t = buildRecitalMail('receipt', {
       ...D, hasMaybe: true, chargeLines: [], m: { total: 0, paid: 0, remaining: 0, overpaid: 0 },
       people: [{ name: 'ヤマダ タロウ', inWorks: [], maybeWorks: ['作品C（W03）'] }],
     }).text;
-    expect(t).toContain('■ 金額　0円（迷っている作品は、金額に入っていません）');
+    expect(t).toContain('■ 金額　0円（検討中の作品は、金額に含まれていません）');
     expect(t).toContain('作品C（W03）');
   });
 
@@ -103,20 +103,20 @@ describe('buildRecitalMail', () => {
     expect(g(null)).not.toContain('年末年始');
   });
 
-  it('どのメールも終わりに「このメールに心当たりがないときは、そのままにしてください。」', () => {
+  it('どのメールも終わりに「本メールにお心当たりのない場合は、お手数ですが破棄してください。」', () => {
     const P = { amount: 32500, dateLabel: '12月21日' };
     for (const k of ['receipt', 'change', 'complete', 'extra_complete', 'remaining', 'resend_url', 'bank_guide'] as const)
       expect(
-        buildRecitalMail(k, { ...D, change: CH, via: 'bank', paid: P, paidTotal: 32500 }).text.trimEnd().endsWith('このメールに心当たりがないときは、そのままにしてください。'),
+        buildRecitalMail(k, { ...D, change: CH, via: 'bank', paid: P, paidTotal: 32500 }).text.trimEnd().endsWith('本メールにお心当たりのない場合は、お手数ですが破棄してください。'),
       ).toBe(true);
   });
 
-  it('振込の完了は1行目「12月21日のお振込み 32,500円を確認しました。」、払い方「銀行振込」', () => {
+  it('振込の完了は1行目「12月21日のお振込み 32,500円を確認いたしました。」、払い方「銀行振込」', () => {
     const t = buildRecitalMail('complete', {
       ...D, via: 'bank', paid: { amount: 32500, dateLabel: '12月21日' }, paidTotal: 32500, m: { total: 32500, paid: 32500, remaining: 0, overpaid: 0 },
     }).text;
-    const body = t.split('\n').filter((l) => l.trim() && !l.endsWith('様') && !l.startsWith('こんにちは'));
-    expect(body[0]).toBe('12月21日のお振込み 32,500円を確認しました。');
+    const body = t.split('\n').filter((l) => l.trim() && !l.endsWith('様') && !l.startsWith('いつもお世話'));
+    expect(body[0]).toBe('12月21日のお振込み 32,500円を確認いたしました。');
     expect(t).toContain('銀行振込');
     expect(t).not.toContain('カード');
   });
@@ -129,28 +129,28 @@ describe('buildRecitalMail', () => {
   it('申込完了のマイページの行に「お支払い」を出さない（まだ出ている物だけ・K221）', () => {
     const paidM = { total: 32500, paid: 32500, remaining: 0, overpaid: 0 };
     const c = buildRecitalMail('complete', { ...D, via: 'card', m: paidM, paid: { amount: 32500, dateLabel: '12月21日' }, paidTotal: 32500 }).text;
-    expect(c).toContain('■ マイページ（インスタはこちら）');
+    expect(c).toContain('■ マイページ（Instagramの登録は、こちらから）');
     expect(c).not.toContain('■ マイページ（お支払い');
     const z = buildRecitalMail('complete', { ...D, zeroComplete: true, chargeLines: [], m: { total: 0, paid: 0, remaining: 0, overpaid: 0 } }).text;
-    expect(z).toContain('■ マイページ（インスタはこちら）');
+    expect(z).toContain('■ マイページ（Instagramの登録は、こちらから）');
     expect(z).not.toContain('■ マイページ（お支払い');
     // 受付の控えは「お支払い」をそのまま出す
-    expect(buildRecitalMail('receipt', D).text).toContain('■ マイページ（お支払い、インスタはこちら）');
+    expect(buildRecitalMail('receipt', D).text).toContain('■ マイページ（お支払い、Instagramの登録は、こちらから）');
   });
 
-  it('世帯をまとめた時の変更の控えは「1つにまとめて」とまとめ先の整理番号を出す', () => {
+  it('世帯をまとめた時の変更の控えは「1つにまとめ」とまとめ先の整理番号を出す', () => {
     const t = buildRecitalMail('change', { ...D, change: { ...CH, merged: { intoRefCode: '5724' } } }).text;
     expect(t).toContain('5724');
-    expect(t).toContain('1つにまとめて');
+    expect(t).toContain('1つにまとめ');
   });
 });
 
 // ---------- 段階2 Task 17：催促の4つの文（件名と本文は設計書 7-8 の行のまま。頭と終わりは 7-6 の形） ----------
 describe('buildRecitalMail（催促・まだ確認できていません）', () => {
-  const HEAD = ['ヤマダ ハナコ様', '', 'こんにちは、BOOMダンススクールです。'];
-  const FOOT = ['', 'こまったときは、公式LINEでお知らせください。', 'BOOMダンススクール', '', 'このメールに心当たりがないときは、そのままにしてください。'];
-  const PAID_SKIP = 'もうお済みでしたら、このメールはそのままにしてください。';
-  const PAY_HOW = '■ 払い方　マイページの「払う」から、カードか銀行振込でお支払いいただけます。';
+  const HEAD = ['ヤマダ ハナコ様', '', 'いつもお世話になっております。BOOMダンススクールです。'];
+  const FOOT = ['', 'ご不明な点は、公式LINEまでお問い合わせください。', 'BOOMダンススクール', '', '本メールにお心当たりのない場合は、お手数ですが破棄してください。'];
+  const PAID_SKIP = '行き違いでお支払いがお済みの場合は、本メールは破棄してください。';
+  const PAY_HOW = '■ お支払い方法　マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
   const body = (lines: string[]) => [...HEAD, ...lines, ...FOOT].join('\n') + '\n';
   const R = { ...D, m: { total: 32500, paid: 0, remaining: 26500, overpaid: 0 } };
 
@@ -158,8 +158,8 @@ describe('buildRecitalMail（催促・まだ確認できていません）', () 
     const g = buildRecitalMail('pay_guide', R);
     expect(g.subject).toBe('【BOOM】BW6 お支払いのご案内（2月10日（水）まで）');
     const main = [
-      'BW6 の出演料のお支払いのご案内です。',
-      '期限は 2月10日（水）ですが、今からでもお支払いいただけます。',
+      'BW6 出演料のお支払いについてご案内いたします。',
+      'お支払い期限は 2月10日（水）です。本日からお支払いいただけます。',
       '',
       '■ 整理番号　4827',
       '■ 金額　26,500円',
@@ -168,7 +168,7 @@ describe('buildRecitalMail（催促・まだ確認できていません）', () 
     ];
     expect(g.text).toBe(body([...main, '', PAID_SKIP]));
     const m = buildRecitalMail('pay_guide', { ...R, hasMaybe: true });
-    expect(m.text).toBe(body([...main, '　迷っている作品がある方は、決まってからで大丈夫です。', '', PAID_SKIP]));
+    expect(m.text).toBe(body([...main, '　検討中の作品がある場合は、出演が決まってからのお支払いで構いません。', '', PAID_SKIP]));
   });
 
   it('pay_remind：回1・回3（今日）・追加分だけ・期限が pay_due_override の日', () => {
@@ -177,32 +177,32 @@ describe('buildRecitalMail（催促・まだ確認できていません）', () 
     ];
     const r1 = buildRecitalMail('pay_remind', { ...R, remind: { round: 1, extraOnly: false, dueToday: false } });
     expect(r1.subject).toBe('【BOOM】BW6 出演料のお支払いについて（整理番号 4827）');
-    expect(r1.text).toBe(body(top('BW6 の出演料のお支払いが、まだ確認できていません。', '期限は 2月10日（水）です。')));
+    expect(r1.text).toBe(body(top('BW6 出演料のお支払いが、まだ確認できておりません。', 'お支払い期限は 2月10日（水）です。')));
     const r3 = buildRecitalMail('pay_remind', { ...R, remind: { round: 3, extraOnly: false, dueToday: true } });
-    expect(r3.text).toBe(body(top('BW6 の出演料のお支払いが、まだ確認できていません。', '期限は、今日 2月10日（水）です。')));
+    expect(r3.text).toBe(body(top('BW6 出演料のお支払いが、まだ確認できておりません。', 'お支払い期限は、本日 2月10日（水）です。')));
     const ex = buildRecitalMail('pay_remind', { ...R, m: { total: 32500, paid: 26500, remaining: 6000, overpaid: 0 }, remind: { round: 2, extraOnly: true, dueToday: false } });
-    expect(ex.text).toBe(body(top('BW6 の追加分（6,000円）のお支払いが、まだ確認できていません。今のお申し込みは、そのままです。', '期限は 2月10日（水）です。', '6,000円')));
+    expect(ex.text).toBe(body(top('BW6 の追加分（6,000円）のお支払いが、まだ確認できておりません。現在のお申し込み内容は、そのまま有効です。', 'お支払い期限は 2月10日（水）です。', '6,000円')));
     // 世帯ごとの期限（pay_due_override）は data の payDue に入ってくる（buildMailData が作る）
     const ov = buildRecitalMail('pay_remind', { ...R, payDue: '2月20日（土）', remind: { round: 1, extraOnly: false, dueToday: false } });
-    expect(ov.text).toContain('期限は 2月20日（土）です。');
+    expect(ov.text).toContain('お支払い期限は 2月20日（土）です。');
     // MOCCHIN の1行は「■ 金額」の下
     const mo = buildRecitalMail('pay_remind', { ...R, mocchinLine: true, remind: { round: 1, extraOnly: false, dueToday: false } }).text;
-    expect(mo).toContain('■ 金額　26,500円\n　MOCCHIN のレッスン代とは、別のお支払いです。\n■ 払い方');
+    expect(mo).toContain('■ 金額　26,500円\n　MOCCHIN のレッスン代とは別のお支払いです。\n■ お支払い方法');
   });
 
   it('pay_request：見送りになった作品の1行', () => {
     const main = (passed: string[]) => [
-      'BW6 のお申し込みの受付は、1月31日（日）で終わりました。',
-      'お支払いは、2月10日（水）までにお願いします。',
+      'BW6 のお申し込みの受付は、1月31日（日）をもちまして終了いたしました。',
+      'お支払いは、2月10日（水）までにお願いいたします。',
       '',
       '■ 整理番号　4827',
-      '■ 出る人と作品',
+      '■ 出演者と作品',
       '　ヤマダ タロウ：作品A（W01）、作品B（W02）',
       ...passed,
       '■ 金額　26,500円',
       PAY_HOW,
       `　${D.myUrl}`,
-      '　お支払いのあとは、お返しできません。スクールの都合で作品がなくなったときは、その分をお返しします。',
+      '　お支払い後のご返金はいたしかねます。スクールの都合により作品が中止となった場合は、その分をご返金いたします。',
       '',
       PAID_SKIP,
     ];
@@ -210,23 +210,23 @@ describe('buildRecitalMail（催促・まだ確認できていません）', () 
     expect(p.subject).toBe('【BOOM】BW6 お支払いのお願い（2月10日（水）まで）');
     expect(p.text).toBe(body(main([])));
     const q = buildRecitalMail('pay_request', { ...R, passedWorks: ['作品C（W03）'] });
-    expect(q.text).toBe(body(main(['　作品C（W03）は、決まらなかったので、入っていません。'])));
+    expect(q.text).toBe(body(main(['　作品C（W03）は、期限までにご出演が確定しなかったため、含まれていません。'])));
   });
 
   it('bank_unconfirmed：件名に整理番号が入らない・印の日と金額', () => {
     const u = buildRecitalMail('bank_unconfirmed', { ...R, told: { dateLabel: '2月5日', amount: 26500, receivedLabel: '2月5日' } });
-    expect(u.subject).toBe('【BOOM】BW6 お振込みを、まだ確認できていません');
+    expect(u.subject).toBe('【BOOM】BW6 お振込みの確認について');
     expect(u.text).toBe(body([
-      '2月5日に、「振り込みました」とご連絡をいただきました。',
-      '（お振込みの日 2月5日・金額 26,500円）',
-      'まだ、こちらで確認できていません。お手数をおかけします。',
+      '2月5日に、「振り込みました」とのご連絡をいただきました。',
+      '（お振込み日 2月5日・金額 26,500円）',
+      '恐れ入りますが、現時点でこちらでは確認できておりません。',
       '',
       '■ 整理番号　4827',
-      '■ 2つ、確かめてください',
-      '　・お振込み先（マイページの「お振込みのご案内」に出ています）',
-      '　・お振込みの日',
-      '■ お手元の控え（振込が済んだ画面や、明細）を、公式LINEで送ってください。こちらで確かめます。',
-      '■ カードで払い直さないでください。二重のお支払いになります。',
+      '■ 次の2点をご確認ください',
+      '　・お振込み先（マイページの「お振込みのご案内」に記載しています）',
+      '　・お振込み日',
+      '■ お手元の控え（お振込み完了の画面や明細）を、公式LINEでお送りください。こちらで確認いたします。',
+      '■ クレジットカードでのお支払いのやり直しはお控えください。二重のお支払いとなります。',
       '■ マイページ',
       `　${D.myUrl}`,
     ]));
@@ -261,28 +261,28 @@ describe('maybe_notice', () => {
       maybeList: ['ヤマダ タロウ：作品B（W02）', 'ヤマダ ジロウ：作品C（W03）、作品D（W04）'],
       passedOnLabel: '2月1日（月）',
     });
-    expect(r.subject).toBe('【BOOM】BW6 迷っている作品があります（整理番号 4827）');
+    expect(r.subject).toBe('【BOOM】BW6 検討中の作品について（整理番号 4827）');
     expect(r.text).toBe([
       'ヤマダ ハナコ様',
       '',
-      'こんにちは、BOOMダンススクールです。',
-      'BW6 のお申し込みに、「まだ迷っている」作品があります。',
-      '出るかどうか、1月31日（日）までに、マイページで決めてください。',
-      'お支払いは、決まってからで大丈夫です。',
+      'いつもお世話になっております。BOOMダンススクールです。',
+      'BW6 のお申し込みに、「検討中」の作品がございます。',
+      'ご出演の有無を、1月31日（日）までに、マイページでお決めください。',
+      'お支払いは、出演が決まってからで構いません。',
       '',
       '■ 整理番号　4827',
-      '■ 迷っている作品',
+      '■ 検討中の作品',
       '　ヤマダ タロウ：作品B（W02）',
       '　ヤマダ ジロウ：作品C（W03）、作品D（W04）',
       '■ マイページ',
       `　${D.myUrl}`,
       '',
-      '決めないまま 2月1日（月）になると、その作品には出ない扱いになります。',
+      'お決めいただけないまま 2月1日（月）を迎えた場合、その作品はご出演なしとして扱います。',
       '',
-      'こまったときは、公式LINEでお知らせください。',
+      'ご不明な点は、公式LINEまでお問い合わせください。',
       'BOOMダンススクール',
       '',
-      'このメールに心当たりがないときは、そのままにしてください。',
+      '本メールにお心当たりのない場合は、お手数ですが破棄してください。',
       '',
     ].join('\n'));
   });

@@ -49,47 +49,47 @@ export type RecitalMailData = {
 };
 
 const SUBJECT_HEAD = '【BOOM】BW6';
-const LAST_LINE = 'このメールに心当たりがないときは、そのままにしてください。';
-const NO_RETURN = 'お支払いのあとは、お返しできません。スクールの都合で作品がなくなったときは、その分をお返しします。';
-/** マイページに「作品を足す・やめる」が出ているときだけ「マイページで変えられます」と書く（04 4-2 の逃げ道・K221） */
-const EDIT_ITEM = '作品を足す・やめる';
+const LAST_LINE = '本メールにお心当たりのない場合は、お手数ですが破棄してください。';
+const NO_RETURN = 'お支払い後のご返金はいたしかねます。スクールの都合により作品が中止となった場合は、その分をご返金いたします。';
+/** マイページに「出演作品の追加・取り消し」が出ているときだけ「マイページで変更いただけます」と書く（04 4-2 の逃げ道・K221） */
+export const EDIT_ITEM = '出演作品の追加・取り消し';
 
 const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
 
 function viaLabel(via: MailVia | undefined): string | null {
-  if (via === 'card') return 'カード';
+  if (via === 'card') return 'クレジットカード';
   if (via === 'bank') return '銀行振込';
   if (via === 'cash') return '現金';
   return null; // adjust（と、払い方が分からないとき）は払い方を書かない
 }
 
 function head(d: RecitalMailData): string[] {
-  return [`${d.contactName}様`, '', 'こんにちは、BOOMダンススクールです。'];
+  return [`${d.contactName}様`, '', 'いつもお世話になっております。BOOMダンススクールです。'];
 }
 
 function foot(): string[] {
-  return ['', 'こまったときは、公式LINEでお知らせください。', 'BOOMダンススクール', '', LAST_LINE];
+  return ['', 'ご不明な点は、公式LINEまでお問い合わせください。', 'BOOMダンススクール', '', LAST_LINE];
 }
 
-/** 「（出る人の名前）：出る＝（作品）、（作品）／迷っている＝（作品）」 */
+/** 「（出演者の名前）：出演＝（作品）、（作品）／検討中＝（作品）」 */
 function applyLines(d: RecitalMailData): string[] {
   const out: string[] = [];
   for (const p of d.people) {
     const parts: string[] = [];
-    if (p.inWorks.length > 0) parts.push(`出る＝${p.inWorks.join('、')}`);
-    if (p.maybeWorks.length > 0) parts.push(`迷っている＝${p.maybeWorks.join('、')}`);
+    if (p.inWorks.length > 0) parts.push(`出演＝${p.inWorks.join('、')}`);
+    if (p.maybeWorks.length > 0) parts.push(`検討中＝${p.maybeWorks.join('、')}`);
     if (parts.length > 0) out.push(`　${p.name}：${parts.join('／')}`);
   }
   return out;
 }
 
-/** 「（出る人の名前）：（作品）、（作品）」（出るだけ） */
+/** 「（出演者の名前）：（作品）、（作品）」（出演だけ） */
 function inLines(d: RecitalMailData): string[] {
   return d.people.filter((p) => p.inWorks.length > 0).map((p) => `　${p.name}：${p.inWorks.join('、')}`);
 }
 
 function mypageBlock(d: RecitalMailData, withItems: boolean, items: string = d.mypageItems): string[] {
-  return [withItems && items !== '' ? `■ マイページ（${items}はこちら）` : '■ マイページ', `　${d.myUrl}`];
+  return [withItems && items !== '' ? `■ マイページ（${items}は、こちらから）` : '■ マイページ', `　${d.myUrl}`];
 }
 
 /** 申込完了のメールは、もう払う物が無いので「お支払い」を出さない（まだ出ている物だけ。07 7-8 の見本・K221） */
@@ -99,14 +99,14 @@ function itemsAfterComplete(d: RecitalMailData): string {
 
 function changeCloseLine(d: RecitalMailData): string {
   return d.mypageItems.includes(EDIT_ITEM)
-    ? `■ ${d.changeCloseLabel} まで、マイページで変えられます。`
-    : `■ ${d.changeCloseLabel} まで、変えられます。変えたいときは、公式LINEでお知らせください。`;
+    ? `■ ${d.changeCloseLabel} まで、マイページからお申し込み内容を変更いただけます。`
+    : `■ ${d.changeCloseLabel} まで、お申し込み内容を変更いただけます。ご変更の際は、公式LINEまでご連絡ください。`;
 }
 
 /** 振込の入金の1行目「12月21日のお振込み 32,500円を確認しました。」 */
 function bankFirstLine(d: RecitalMailData): string | null {
   if (d.via !== 'bank' || !d.paid) return null;
-  return `${d.paid.dateLabel}のお振込み ${yen(d.paid.amount)}を確認しました。`;
+  return `${d.paid.dateLabel}のお振込み ${yen(d.paid.amount)}を確認いたしました。`;
 }
 
 function payLine(amount: number, d: RecitalMailData): string {
@@ -122,41 +122,41 @@ function receiptText(d: RecitalMailData): string[] {
   const lines = [
     ...head(d),
     `${d.eventLine}への出演のお申し込みを受け付けました。`,
-    'いまは「仮受付」です。お支払いが済むと、「申込完了」になります。',
+    '現在は「仮受付」の状態です。お支払いの確認をもって「お申し込み完了」となります。',
     '',
     `■ 整理番号　${d.refCode}`,
-    '■ お申し込みの中身',
+    '■ お申し込み内容',
     ...applyLines(d),
   ];
   if (maybeOnly) {
     lines.push(
-      `■ 金額　${yen(0)}（迷っている作品は、金額に入っていません）`,
-      '　ご家族が別々にお申し込みのときは、こちらで1つにまとめて、金額を直します。',
+      `■ 金額　${yen(0)}（検討中の作品は、金額に含まれていません）`,
+      '　ご家族が別々にお申し込みの場合は、こちらで1つにまとめ、金額を修正いたします。',
       '■ お支払い',
-      `　出る作品が決まったら、マイページの「払う」からお支払いいただけます。お支払いは、${d.payDue}までです。`,
+      `　出演する作品が決まりましたら、マイページの「お支払いへ進む」からお支払いください。お支払い期限は ${d.payDue}です。`,
     );
   } else {
     const first =
       d.payNotice === 'before'
-        ? `お支払いは、${d.payOpenLabel}から、マイページでできます。`
+        ? `お支払いは、${d.payOpenLabel}から、マイページでお手続きいただけます。`
         : d.payNotice === 'preparing'
-          ? 'お支払いは、準備ができしだい、マイページでできます。'
-          : 'マイページの「払う」から、カードか銀行振込でお支払いいただけます。';
+          ? 'お支払いは、準備が整い次第、マイページでお手続きいただけます。'
+          : 'マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
     lines.push(
       `■ 金額　${yen(d.m.total)}`,
       ...d.chargeLines.map((c) => `　${c.label}　${yen(c.amount)}`),
-      '　迷っている作品は、金額に入っていません。',
-      '　ご家族が別々にお申し込みのときは、こちらで1つにまとめて、金額を直します。',
+      '　検討中の作品は、金額に含まれていません。',
+      '　ご家族が別々にお申し込みの場合は、こちらで1つにまとめ、金額を修正いたします。',
       '■ お支払い',
       `　${first}`,
-      `　お支払いは、${d.payDue}までです。今すぐでも、あとからでも大丈夫です。`,
-      '　迷っている作品がある方は、決まってからお支払いください。',
+      `　お支払い期限は ${d.payDue}です。期限までであれば、いつでもお支払いいただけます。`,
+      '　検討中の作品がある場合は、出演が決まってからお支払いください。',
       `　${NO_RETURN}`,
     );
   }
   lines.push(
     ...mypageBlock(d, true),
-    '　このURLは、ご家族だけのものです。ほかの方に送らないでください。',
+    '　このURLは、ご家族専用です。ほかの方には共有しないでください。',
     changeCloseLine(d),
     ...foot(),
   );
@@ -167,14 +167,14 @@ function receiptText(d: RecitalMailData): string[] {
 function zeroCompleteText(d: RecitalMailData): string[] {
   return [
     ...head(d),
-    `${d.eventLine}へのお申し込みが完了しました。お支払いはありません。`,
+    `${d.eventLine}へのお申し込みが完了しました。お支払いはございません。`,
     '',
     `■ 整理番号　${d.refCode}`,
-    '■ お申し込みの中身',
+    '■ お申し込み内容',
     ...applyLines(d),
     `■ 金額　${yen(0)}`,
     ...mypageBlock(d, true, itemsAfterComplete(d)),
-    '　このURLは、ご家族だけのものです。ほかの方に送らないでください。',
+    '　このURLは、ご家族専用です。ほかの方には共有しないでください。',
     changeCloseLine(d),
     ...foot(),
   ];
@@ -184,24 +184,24 @@ function changeMoneyLines(d: RecitalMailData, c: NonNullable<RecitalMailData['ch
   if (c.kind === 'no_money') return [];
   const out = [`■ 金額　${yen(c.totalBefore)} → ${yen(c.totalAfter)}`];
   if (c.kind === 'unpaid') {
-    out.push(`　お支払いは、${d.payDue}までです。今すぐでも、あとからでも大丈夫です。`);
+    out.push(`　お支払い期限は ${d.payDue}です。期限までであれば、いつでもお支払いいただけます。`);
   } else if (c.kind === 'paid_add') {
     out.push(
-      `　お支払いずみ ${yen(d.m.paid)}／残り ${yen(d.m.remaining)}`,
-      `　追加分 ${yen(d.m.remaining)}は、マイページの「払う」からお支払いください。${d.payDue}までです。`,
+      `　お支払い済み ${yen(d.m.paid)}／残り ${yen(d.m.remaining)}`,
+      `　追加分の ${yen(d.m.remaining)}は、${d.payDue}までに、マイページの「お支払いへ進む」からお支払いください。`,
     );
   } else if (c.kind === 'paid_drop') {
-    const base = `　お支払いずみ ${yen(d.m.paid)}／今のお申し込み ${yen(c.totalAfter)}。`;
+    const base = `　お支払い済み ${yen(d.m.paid)}／現在のお申し込み ${yen(c.totalAfter)}。`;
     const closeDate = d.changeCloseLabel.replace(/\s*\d{1,2}:\d{2}$/, '');
     if (d.m.overpaid > 0 && !c.afterFeb1) {
-      out.push(`${base}差の ${yen(d.m.overpaid)}は、${closeDate}までに作品を足すと、その分に当てられます。お返しはできません。`);
+      out.push(`${base}差額の ${yen(d.m.overpaid)}は、${closeDate}までに作品を追加された場合、その分に充てられます。ご返金はいたしかねます。`);
     } else if (d.m.overpaid > 0) {
-      out.push(`${base}お返しはできません。`);
+      out.push(`${base}ご返金はいたしかねます。`);
     } else {
       out.push(base);
     }
   } else {
-    out.push(`　今のお申し込み ${yen(c.totalAfter)}。多くいただいた ${yen(c.refundAmount)}は、お返しします。お返しの方法は、公式LINEでご連絡します。`);
+    out.push(`　現在のお申し込み ${yen(c.totalAfter)}。多くお支払いいただいた ${yen(c.refundAmount)}は、ご返金いたします。ご返金の方法は、公式LINEでご連絡いたします。`);
   }
   return out;
 }
@@ -211,19 +211,19 @@ function changeText(d: RecitalMailData): string[] {
   const changed: string[] = [];
   if (c.merged) {
     changed.push(
-      '　ご家族のお申し込みが2つに分かれていました。1つにまとめて、金額を直しました。',
-      `　これからは、整理番号 ${c.merged.intoRefCode} のマイページをお使いください。`,
+      '　ご家族のお申し込みが2つに分かれていたため、1つにまとめ、金額を修正いたしました。',
+      `　今後は、整理番号 ${c.merged.intoRefCode} のマイページをご利用ください。`,
     );
   }
   changed.push(...c.lines.map((l) => `　${l}`));
   return [
     ...head(d),
-    'お申し込みの中身を変えました。',
+    'お申し込み内容を変更いたしました。',
     '',
-    '■ 変わった所',
+    '■ 変更内容',
     ...changed,
     ...changeMoneyLines(d, c),
-    '■ 今のお申し込みの中身',
+    '■ 現在のお申し込み内容',
     ...applyLines(d),
     ...mypageBlock(d, false),
     ...foot(),
@@ -238,9 +238,9 @@ function bankGuideText(d: RecitalMailData): string[] {
   const bankLines = g.bankText.split('\n').map((l) => l.trim()).filter((l) => l !== '').map((l) => `　${l}`);
   return [
     ...head(d),
-    'BW6 の出演料の、お振込みのご案内です。',
+    'BW6 出演料のお振込みについてご案内いたします。',
     '',
-    `お振込み金額　${yen(g.amount)}（ちょうどの金額でお願いします）`,
+    `お振込み金額　${yen(g.amount)}（金額ちょうどでお願いいたします）`,
     `お振込み期限　${d.payDueLong}`,
     '',
     'お振込み先',
@@ -249,34 +249,34 @@ function bankGuideText(d: RecitalMailData): string[] {
     '',
     `あなたの整理番号　${d.refCode}`,
     '',
-    '「振込依頼人名」（お振込みをする方のお名前のらん）の頭に、',
-    '整理番号を足してください。',
+    '「振込依頼人名」（お振込みをされる方のお名前の欄）の先頭に、',
+    '整理番号を付けてください。',
     '',
     `　${g.nameLine}`,
     '',
-    '・お名前は、口座のお名前のままでかまいません。数字4つを、前に足すだけです。',
-    '・空白は、あっても無くてもかまいません。',
-    '・らんの名前は、銀行によって「振込人名」「ご依頼人名」のこともあります。',
-    '　「メッセージ」や「メモ」のらんではありません。',
+    '・お名前は、口座名義のままで構いません。4桁の数字を先頭に付けるだけです。',
+    '・空白は、あってもなくても構いません。',
+    '・欄の名前は、銀行によって「振込人名」「ご依頼人名」となっている場合があります。',
+    '　「メッセージ」や「メモ」の欄ではありません。',
     '',
-    '銀行の画面でお名前を変えられないときは、そのままお振込みください。',
-    '振り込み直しは、要りません。',
-    'お振込みのあと、マイページの「振り込みました」を押して、',
-    'お振込みの日・お名前・金額を教えてください。',
+    '銀行の画面でお名前を変更できない場合は、そのままお振込みください。',
+    'お振込みのやり直しは不要です。',
+    'お振込みの後、マイページの「振り込みました」を押し、',
+    'お振込み日・お名前・金額をお知らせください。',
     `　${d.myUrl}`,
     '',
-    '・ご家族のほかの方が振り込むときは、整理番号と金額をお伝えください。',
-    '・ごきょうだいの分は、同じ整理番号で、まとめて1回でかまいません。',
-    '・振込手数料は、ご負担をお願いします。',
-    '・夜や休日のお振込みは、次の営業日のあつかいになることがあります。',
-    '・現金でのお振込みは、銀行の店の ATM か窓口からになります。',
-    '・マイページから、カードでもお支払いいただけます。',
+    '・ほかのご家族がお振込みされる場合は、整理番号と金額をお伝えください。',
+    '・ごきょうだいの分は、同じ整理番号で、まとめて1回のお振込みで構いません。',
+    '・振込手数料は、ご負担をお願いいたします。',
+    '・夜間や休日のお振込みは、翌営業日の扱いとなる場合があります。',
+    '・現金でのお振込みは、銀行の店舗の ATM または窓口からとなります。',
+    '・マイページから、クレジットカードでもお支払いいただけます。',
     '',
-    'ご入金の確認には、ふだん1〜2日、土日や祝日をはさむと数日かかることがあります。',
-    '確認できましたら、メールでお知らせします。',
+    'ご入金の確認には、通常1〜2日、土日祝日をはさむ場合は数日かかることがあります。',
+    '確認でき次第、メールでお知らせいたします。',
     ...(g.restLine ? [g.restLine] : []),
     '',
-    '作品を足したときは、新しい金額のメールをお送りします。前のメールの金額は、古くなります。',
+    '作品を追加された場合は、新しい金額のメールをお送りします。以前のメールに記載の金額は無効となります。',
     ...foot(),
   ];
 }
@@ -284,17 +284,17 @@ function bankGuideText(d: RecitalMailData): string[] {
 function completeText(d: RecitalMailData): string[] {
   return [
     ...head(d),
-    bankFirstLine(d) ?? 'お支払いを確認しました。',
+    bankFirstLine(d) ?? 'お支払いを確認いたしました。',
     `${d.eventLine}へのお申し込みが完了しました。`,
-    'このメールが、お支払いの控えです。',
+    '本メールを、お支払いの控えとしてお手元に保管してください。',
     '',
     `■ 整理番号　${d.refCode}`,
-    '■ 出る人と作品',
+    '■ 出演者と作品',
     ...inLines(d),
     `■ お支払い　${payLine(d.paidTotal ?? d.m.paid, d)}`,
     `　${NO_RETURN}`,
     ...mypageBlock(d, true, itemsAfterComplete(d)),
-    `■ 次のご連絡は、${d.nextContact}です。`,
+    `■ 次のご連絡は、${d.nextContact}を予定しております。`,
     ...foot(),
   ];
 }
@@ -303,12 +303,12 @@ function extraCompleteText(d: RecitalMailData): string[] {
   const added = (d.addedWorks ?? []).filter((a) => a.works.length > 0);
   return [
     ...head(d),
-    bankFirstLine(d) ?? '追加分のお支払いを確認しました。',
+    bankFirstLine(d) ?? '追加分のお支払いを確認いたしました。',
     '',
     `■ 整理番号　${d.refCode}`,
-    ...(added.length > 0 ? ['■ 追加した作品', ...added.map((a) => `　${a.name}：${a.works.join('、')}`)] : []),
+    ...(added.length > 0 ? ['■ 追加された作品', ...added.map((a) => `　${a.name}：${a.works.join('、')}`)] : []),
     `■ 追加分のお支払い　${payLine(d.paid?.amount ?? 0, d)}`,
-    '■ いまのお申し込み',
+    '■ 現在のお申し込み',
     ...inLines(d),
     ...mypageBlock(d, false),
     ...foot(),
@@ -317,16 +317,16 @@ function extraCompleteText(d: RecitalMailData): string[] {
 
 function remainingText(d: RecitalMailData): string[] {
   const first = d.paid
-    ? `${d.paid.dateLabel}のお振込み ${yen(d.paid.amount)}を確認しました。あと ${yen(d.m.remaining)}です。`
-    : `お支払いを確認しました。あと ${yen(d.m.remaining)}です。`;
+    ? `${d.paid.dateLabel}のお振込み ${yen(d.paid.amount)}を確認いたしました。残りのお支払いは ${yen(d.m.remaining)}です。`
+    : `お支払いを確認いたしました。残りのお支払いは ${yen(d.m.remaining)}です。`;
   return [
     ...head(d),
     first,
     '',
     `■ 整理番号　${d.refCode}`,
-    `■ あと ${yen(d.m.remaining)}のお支払い`,
-    '　マイページの「払う」から、お願いします。銀行振込でも、カードでも、お支払いいただけます。',
-    `　期限は ${d.payDue}です。`,
+    `■ 残りのお支払い　${yen(d.m.remaining)}`,
+    '　マイページの「お支払いへ進む」からお願いいたします。銀行振込・クレジットカードのどちらでもお支払いいただけます。',
+    `　お支払い期限は ${d.payDue}です。`,
     ...mypageBlock(d, false),
     ...foot(),
   ];
@@ -334,9 +334,9 @@ function remainingText(d: RecitalMailData): string[] {
 
 // ---------- 段階2 Task 17：催促の4つ（設計書 7-8。振込先は書かない。「払う」への道だけ） ----------
 
-const PAID_SKIP = 'もうお済みでしたら、このメールはそのままにしてください。';
-const PAY_HOW = '■ 払い方　マイページの「払う」から、カードか銀行振込でお支払いいただけます。';
-const MOCCHIN_LINE = '　MOCCHIN のレッスン代とは、別のお支払いです。';
+const PAID_SKIP = '行き違いでお支払いがお済みの場合は、本メールは破棄してください。';
+const PAY_HOW = '■ お支払い方法　マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
+const MOCCHIN_LINE = '　MOCCHIN のレッスン代とは別のお支払いです。';
 
 /** '1月31日（日）23:59' → '1月31日（日）' */
 const dateOnly = (label: string) => label.replace(/\s*\d{1,2}:\d{2}$/, '');
@@ -344,14 +344,14 @@ const dateOnly = (label: string) => label.replace(/\s*\d{1,2}:\d{2}$/, '');
 function payGuideText(d: RecitalMailData): string[] {
   return [
     ...head(d),
-    'BW6 の出演料のお支払いのご案内です。',
-    `期限は ${d.payDue}ですが、今からでもお支払いいただけます。`,
+    'BW6 出演料のお支払いについてご案内いたします。',
+    `お支払い期限は ${d.payDue}です。本日からお支払いいただけます。`,
     '',
     `■ 整理番号　${d.refCode}`,
     `■ 金額　${yen(d.m.remaining)}`,
     PAY_HOW,
     `　${d.myUrl}`,
-    ...(d.hasMaybe ? ['　迷っている作品がある方は、決まってからで大丈夫です。'] : []),
+    ...(d.hasMaybe ? ['　検討中の作品がある場合は、出演が決まってからのお支払いで構いません。'] : []),
     '',
     PAID_SKIP,
     ...foot(),
@@ -362,13 +362,13 @@ function payRequestText(d: RecitalMailData): string[] {
   const passed = d.passedWorks ?? [];
   return [
     ...head(d),
-    `BW6 のお申し込みの受付は、${dateOnly(d.changeCloseLabel)}で終わりました。`,
-    `お支払いは、${d.payDue}までにお願いします。`,
+    `BW6 のお申し込みの受付は、${dateOnly(d.changeCloseLabel)}をもちまして終了いたしました。`,
+    `お支払いは、${d.payDue}までにお願いいたします。`,
     '',
     `■ 整理番号　${d.refCode}`,
-    '■ 出る人と作品',
+    '■ 出演者と作品',
     ...inLines(d),
-    ...(passed.length > 0 ? [`　${passed.join('、')}は、決まらなかったので、入っていません。`] : []),
+    ...(passed.length > 0 ? [`　${passed.join('、')}は、期限までにご出演が確定しなかったため、含まれていません。`] : []),
     `■ 金額　${yen(d.m.remaining)}`,
     ...(d.mocchinLine ? [MOCCHIN_LINE] : []),
     PAY_HOW,
@@ -385,9 +385,9 @@ function payRemindText(d: RecitalMailData): string[] {
   return [
     ...head(d),
     r.extraOnly
-      ? `BW6 の追加分（${yen(d.m.remaining)}）のお支払いが、まだ確認できていません。今のお申し込みは、そのままです。`
-      : 'BW6 の出演料のお支払いが、まだ確認できていません。',
-    r.dueToday ? `期限は、今日 ${d.payDue}です。` : `期限は ${d.payDue}です。`,
+      ? `BW6 の追加分（${yen(d.m.remaining)}）のお支払いが、まだ確認できておりません。現在のお申し込み内容は、そのまま有効です。`
+      : 'BW6 出演料のお支払いが、まだ確認できておりません。',
+    r.dueToday ? `お支払い期限は、本日 ${d.payDue}です。` : `お支払い期限は ${d.payDue}です。`,
     '',
     `■ 整理番号　${d.refCode}`,
     `■ 金額　${yen(d.m.remaining)}`,
@@ -404,16 +404,16 @@ function bankUnconfirmedText(d: RecitalMailData): string[] {
   const t = d.told ?? { dateLabel: '', amount: d.m.remaining, receivedLabel: '' };
   return [
     ...head(d),
-    `${t.receivedLabel}に、「振り込みました」とご連絡をいただきました。`,
-    `（お振込みの日 ${t.dateLabel}・金額 ${yen(t.amount)}）`,
-    'まだ、こちらで確認できていません。お手数をおかけします。',
+    `${t.receivedLabel}に、「振り込みました」とのご連絡をいただきました。`,
+    `（お振込み日 ${t.dateLabel}・金額 ${yen(t.amount)}）`,
+    '恐れ入りますが、現時点でこちらでは確認できておりません。',
     '',
     `■ 整理番号　${d.refCode}`,
-    '■ 2つ、確かめてください',
-    '　・お振込み先（マイページの「お振込みのご案内」に出ています）',
-    '　・お振込みの日',
-    '■ お手元の控え（振込が済んだ画面や、明細）を、公式LINEで送ってください。こちらで確かめます。',
-    '■ カードで払い直さないでください。二重のお支払いになります。',
+    '■ 次の2点をご確認ください',
+    '　・お振込み先（マイページの「お振込みのご案内」に記載しています）',
+    '　・お振込み日',
+    '■ お手元の控え（お振込み完了の画面や明細）を、公式LINEでお送りください。こちらで確認いたします。',
+    '■ クレジットカードでのお支払いのやり直しはお控えください。二重のお支払いとなります。',
     ...mypageBlock(d, false),
     ...foot(),
   ];
@@ -423,24 +423,24 @@ function bankUnconfirmedText(d: RecitalMailData): string[] {
 function maybeNoticeText(d: RecitalMailData): string[] {
   return [
     ...head(d),
-    'BW6 のお申し込みに、「まだ迷っている」作品があります。',
-    `出るかどうか、${dateOnly(d.changeCloseLabel)}までに、マイページで決めてください。`,
-    'お支払いは、決まってからで大丈夫です。',
+    'BW6 のお申し込みに、「検討中」の作品がございます。',
+    `ご出演の有無を、${dateOnly(d.changeCloseLabel)}までに、マイページでお決めください。`,
+    'お支払いは、出演が決まってからで構いません。',
     '',
     `■ 整理番号　${d.refCode}`,
-    '■ 迷っている作品',
+    '■ 検討中の作品',
     ...(d.maybeList ?? []).map((l) => `　${l}`),
     '■ マイページ',
     `　${d.myUrl}`,
     '',
-    `決めないまま ${d.passedOnLabel ?? ''}になると、その作品には出ない扱いになります。`,
+    `お決めいただけないまま ${d.passedOnLabel ?? ''}を迎えた場合、その作品はご出演なしとして扱います。`,
     ...foot(),
   ];
 }
 
 /** URL の送り直し：見本どおり頭を付けず、URL の1行と最後の1行だけ（04 4-2） */
 function resendUrlText(d: RecitalMailData): string[] {
-  return [`マイページはこちらです。${d.myUrl}`, LAST_LINE];
+  return [`マイページは、こちらからご覧いただけます。${d.myUrl}`, LAST_LINE];
 }
 
 // ---------- 件名と本文 ----------
@@ -460,7 +460,7 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       lines = resendUrlText(d);
       break;
     case 'change':
-      subject = `${SUBJECT_HEAD} お申し込みの中身が変わりました（${no}）`;
+      subject = `${SUBJECT_HEAD} お申し込み内容の変更（${no}）`;
       lines = changeText(d);
       break;
     case 'bank_guide':
@@ -468,15 +468,15 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       lines = bankGuideText(d);
       break;
     case 'complete':
-      subject = bank ? `${SUBJECT_HEAD} ご入金を確認しました（お申し込み完了・${no}）` : `${SUBJECT_HEAD} お申し込みが完了しました（${no}）`;
+      subject = bank ? `${SUBJECT_HEAD} ご入金確認のお知らせ（お申し込み完了・${no}）` : `${SUBJECT_HEAD} お申し込み完了のお知らせ（${no}）`;
       lines = d.zeroComplete ? zeroCompleteText(d) : completeText(d);
       break;
     case 'extra_complete':
-      subject = bank ? `${SUBJECT_HEAD} ご入金を確認しました（追加分・${no}）` : `${SUBJECT_HEAD} 追加分のお支払いを受け付けました（${no}）`;
+      subject = bank ? `${SUBJECT_HEAD} ご入金確認のお知らせ（追加分・${no}）` : `${SUBJECT_HEAD} 追加分のお支払いを受け付けました（${no}）`;
       lines = extraCompleteText(d);
       break;
     case 'remaining':
-      subject = `${SUBJECT_HEAD} ご入金を確認しました（あと ${yen(d.m.remaining)}です）`;
+      subject = `${SUBJECT_HEAD} ご入金確認のお知らせ（残り ${yen(d.m.remaining)}）`;
       lines = remainingText(d);
       break;
     case 'pay_guide':
@@ -493,11 +493,11 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
       break;
     case 'bank_unconfirmed':
       // 件名に整理番号は入れない（D5 2-24。本文の最初に書いてある）
-      subject = `${SUBJECT_HEAD} お振込みを、まだ確認できていません`;
+      subject = `${SUBJECT_HEAD} お振込みの確認について`;
       lines = bankUnconfirmedText(d);
       break;
     case 'maybe_notice':
-      subject = `${SUBJECT_HEAD} 迷っている作品があります（${no}）`;
+      subject = `${SUBJECT_HEAD} 検討中の作品について（${no}）`;
       lines = maybeNoticeText(d);
       break;
     case 'patrol_failed':
