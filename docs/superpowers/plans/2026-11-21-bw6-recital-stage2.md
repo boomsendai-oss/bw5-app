@@ -32,7 +32,7 @@
 - 確かめの窓（`confirm()`）は使わない。お金・取りやめ・送る・確定のボタンは2段階ボタンと名前の選択（`RECITAL_STAFF_NAMES`）。
 - 新しい `route.ts` は `withAuth` で包むか、頭に「なぜ公開なのか」を書く（`CLAUDE.md` 4.5）。cron の入口は `cronAuthorized`（`src/lib/inboxAlert/cronAuth.ts`）。新しいページは Server Actions。Next.js 16 の書き方は、作る前に `node_modules/next/dist/docs/` の該当ページを読む（`searchParams`・`params` は Promise）。
 - git は自分が作った・直したファイルだけをパス指定で add する（`git add -A`・`git add .` は使わない）。コミット文の最後に `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。main へ push すると本番に出る。push は「出す手順」のとおりに、出す日を守る。
-- **出す日の決まり：** 12/14（月）〜12/15（火）は bw5-app に push しない。段階2の最初の push は 12/16（水）の朝（受付が開いて1日たって落ち着いてから）。12/30（水）〜1/3（日）は push しない（TARO が見られない休み。仮に決めた）。各タスクの頭の「要る日」までに出す。`JOBS` を変えたタスクは、アプリの push が Vercel に出たあとに `wrangler deploy`（段階1 Task 24 の Step 14 と同じ手順）。
+- **出す日の決まり：** 12/14（月）〜12/15（火）は bw5-app に push しない。段階2の最初の push は **12/1（火）の朝**（11/22 TARO OK で12/16から早めた。家庭が申し込んでいる最中に大きな変更を入れないため・12/8 の申込の試しで本番と同じ物をまとめて確かめるため）。12/30（水）〜1/3（日）は push しない（TARO が見られない休み。仮に決めた）。各タスクの頭の「要る日」までに出す。`JOBS` を変えたタスクは、アプリの push が Vercel に出たあとに `wrangler deploy`（段階1 Task 24 の Step 14 と同じ手順）。
 - お金にさわるタスク（3・5・6・7・17・20・21）の最後の見直しは Fable（段階1と同じ）。
 
 ## Review Focus
@@ -118,7 +118,7 @@
 段階2の台帳SQLは4本（`20261216_recital_stage2.sql`・`20261217_recital_stage2_seed_test.sql`・`20261218_recital_asks_bw6.sql`・`20261220_recital_outputs_seed.sql`）。`migrate.mjs` は未適用を全部、名前の順に流すので、4本は同じ回にまとめて入る（1本ずつは流せない）。最後の見直し I-6 で、今の形に書き直した。
 
 1. `20261218_recital_asks_bw6.sql`（本番 `bw6` の頼みごと9個）は、11/22 の TARO の答えのとおり（「作る前に止まって聞く物」3・4）。そのまま流す。流したあとに期限が変わった時は、スタッフの画面 `/staff/bw6/instructors` の「直す」で直す（記録 ask_due）。`20261220_recital_outputs_seed.sql`（作る物と期限の一覧の種。`bw6`・`bw6-test` に57件ずつ。段階1で出し済みの物は confirmed）はそのまま流す。
-2. 12/16（水）の朝、コードを push する前に：`node --env-file=.env.production.local scripts/migrate.mjs --dry-run` → 未適用に出るのが上の4本だけと見る（ほかが出たら止まって知らせる）→ `--dry-run` を外して流す → 読むだけで確かめる：段階2の表ができた・`recital_asks` が `bw6` と `bw6-test` に9行ずつ・`recital_outputs` が57行ずつ。
+2. 12/1（火）の朝、まず origin/main を取り込んで全件の試験・tsc を通し直す（11/22 時点で main は4コミット先・同じファイルの変更なし）。コードを push する前に：`node --env-file=.env.production.local scripts/migrate.mjs --dry-run` → 未適用に出るのが上の4本だけと見る（ほかが出たら止まって知らせる）→ `--dry-run` を外して流す → 読むだけで確かめる：段階2の表ができた・`recital_asks` が `bw6` と `bw6-test` に9行ずつ・`recital_outputs` が57行ずつ。
 3. コードは main に push → Vercel が自動で出す。出たあと、本番で `/bw6`・`/bw6/my`（試しの世帯）・`/staff/bw6`・`/staff/bw6/outputs` が開くことを見る。
 4. アプリが出たら、すぐに `cd workers/boom-cron && wrangler deploy --dry-run` → `wrangler deploy`（`JOBS` を変えたタスク 4・5・18 の分をまとめて）。動作確認の画面（GET /）に足した行（`recital-morning-retry1`・`recital-flush`・`recital-weekly` など）が出ることを見る。wrangler のログインが切れていたら止まって知らせる。8:30 を過ぎてから出した日は、今日の見回りの行が無いのでスタッフのホームに7番「今朝の見回りが失敗しました」が出る。次の15分おきの追い打ち（`?retry=1`。夜8時まで）が見回りを回すので、そのあと7番が消えたことを見る（最後の見直し M-1）。
 5. 設定の画面で `staff_mail_to`（週のまとめ・見回りが失敗した知らせの宛先。カンマで分ける）を入れる。空のあいだ、スタッフ宛のメールは TARO への知らせ（notifyTaro）だけに出る。アドレスは計画・コード・台帳SQLに書かない。
