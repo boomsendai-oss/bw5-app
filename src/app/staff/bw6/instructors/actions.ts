@@ -6,12 +6,13 @@
 // 相手は、この発表会の listInstructorRows に今出ている行・鍵だけ。鍵の文字はログ・エラー文に出さない。
 import { revalidatePath } from 'next/cache';
 import { RECITAL_STAFF_NAMES, pickStaffEventKey } from '@/lib/recital';
+import { getRecitalSettings } from '@/lib/recitalDb';
 import { requireRecitalStaff } from '@/lib/recitalGuard';
 import {
   instructorPasteText, issueInstructorLink, listAsks, listInstructorRows, revokeInstructorLink, setAskAnswer, type AskStatus,
 } from '@/lib/recitalInstructorDb';
 import type { InstructorRow } from '@/lib/recitalInstructor';
-import { INSTRUCTOR_INPUT_ASK_KEYS } from '@/lib/recitalInstructorAnswers';
+import { ASK_KEY_TSHIRT, INSTRUCTOR_INPUT_ASK_KEYS } from '@/lib/recitalInstructorAnswers';
 import { updateAskDue } from '@/lib/recitalInstructorAnswersDb';
 
 type Fail = { ok: false; error: string };
@@ -125,5 +126,26 @@ export async function updateAskDueAction(
   } catch (e) {
     console.error('[recital] 頼みごとの期限を直せなかった', errCode(e));
     return { ok: false, error: '直せませんでした。少しおいて、もう一度押してください' };
+  }
+}
+
+/**
+ * スタッフがイントラのTシャツのサイズを入れる（ページを開かないイントラの分。直しの回1）。書くのはイントラが入れるのと同じ a08 の答え（{ size }）。
+ * スタッフが入れた時は checked（checked_by に名前）。相手は今の一覧に出ている生きている鍵だけ。
+ */
+export async function setTshirtSizeAction(ev: string, x: { instructorLinkId: number; size: string }, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  const eventKey = pickStaffEventKey(ev);
+  if (!isStaff(staffName)) return { ok: false, error: NAME_ERROR };
+  const ask = (await listAsks(eventKey)).find((a) => a.askKey === ASK_KEY_TSHIRT);
+  if (!ask || !isId(x?.instructorLinkId) || !(await listInstructorRows(eventKey)).some((r) => r.linkId === x.instructorLinkId)) return { ok: false, error: GONE };
+  if (typeof x.size !== 'string' || !(await getRecitalSettings(eventKey)).tshirt_sizes.includes(x.size)) return { ok: false, error: 'サイズを選んでください' };
+  try {
+    await setAskAnswer({ askId: ask.id, workId: null, instructorLinkId: x.instructorLinkId, status: 'checked', answer: { size: x.size } }, staffName);
+    revalidatePath(PATH);
+    return { ok: true };
+  } catch (e) {
+    console.error('[recital] Tシャツのサイズを入れられなかった', errCode(e));
+    return { ok: false, error: '入れられませんでした。少しおいて、もう一度押してください' };
   }
 }

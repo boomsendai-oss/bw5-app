@@ -7,10 +7,11 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import StaffNamePicker from '@/components/recital/StaffNamePicker';
 import { askAnswerKey } from '@/lib/recitalInstructor';
-import { issueLinkAction, pasteTextAction, revokeLinkAction, setAskAction } from './actions';
+import { issueLinkAction, pasteTextAction, revokeLinkAction, setAskAction, setTshirtSizeAction } from './actions';
 
 const BTN_MAIN = 'rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50';
 const BTN_SUB = 'rounded-lg border border-sand-300 bg-white px-3 py-2 text-sm text-navy-700 disabled:opacity-50';
+const SELECT_CLS = 'rounded-md border border-sand-300 bg-white px-2 py-1 text-base text-slate-900';
 
 export type AskView = {
   id: number; askNo: number; askKey: string; target: 'work' | 'instructor'; title: string; dueLabel: string; tentativeOk: boolean;
@@ -19,10 +20,12 @@ export type AskView = {
 export type RowView = {
   linkId: number | null; instructorId: number | null; displayName: string; kindLabel: string;
   works: { workId: number; workCode: string; title: string }[]; hasLink: boolean; openedLabel: string | null;
+  /** 今のTシャツのサイズ（イントラかスタッフが入れた a08 の答え。まだは null） */
+  tshirtSize: string | null;
 };
 type Answers = Record<string, { status: string }>;
 
-export default function InstructorRows(props: { ev: string; rows: RowView[]; asks: AskView[]; answers: Answers }) {
+export default function InstructorRows(props: { ev: string; rows: RowView[]; asks: AskView[]; answers: Answers; sizes: string[] | null }) {
   const [name, setName] = useState('');
   return (
     <div className="space-y-3">
@@ -37,8 +40,8 @@ export default function InstructorRows(props: { ev: string; rows: RowView[]; ask
   );
 }
 
-function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answers; name: string }) {
-  const { ev, row, asks, answers, name } = props;
+function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answers; sizes: string[] | null; name: string }) {
+  const { ev, row, asks, answers, sizes, name } = props;
   const router = useRouter();
   const [confirm, setConfirm] = useState<'issue' | 'revoke' | null>(null);
   const [text, setText] = useState('');
@@ -136,6 +139,11 @@ function Row(props: { ev: string; row: RowView; asks: AskView[]; answers: Answer
                 workId={null} linkId={row.linkId} answer={answers[askAnswerKey(a.id, null, row.linkId)]} name={name} onError={setError} />
             ),
           )}
+          {sizes && (row.linkId == null ? (
+            <li className="text-sand-800">Tシャツのサイズ：鍵を作ると入れられます</li>
+          ) : (
+            <TshirtLine ev={ev} linkId={row.linkId} current={row.tshirtSize} sizes={sizes} name={name} onError={setError} />
+          ))}
         </ul>
       </div>
       {error && <p className="mt-2 text-sm font-bold text-red-700">{error}</p>}
@@ -173,6 +181,38 @@ function AskLine(props: {
       ) : (
         <button type="button" onClick={() => set(true)} disabled={pending} className={BTN_MAIN}>すんだ</button>
       )}
+    </li>
+  );
+}
+
+/** スタッフがTシャツのサイズを入れる（ページを開かないイントラの分）。イントラがページで入れた値もここに出る */
+function TshirtLine(props: { ev: string; linkId: number; current: string | null; sizes: string[]; name: string; onError: (s: string) => void }) {
+  const { ev, linkId, current, sizes, name, onError } = props;
+  const router = useRouter();
+  const [size, setSize] = useState(current ?? '');
+  const [pending, startTransition] = useTransition();
+  const save = () => {
+    if (!name) { onError('名前を選んでください'); return; }
+    startTransition(async () => {
+      const r = await setTshirtSizeAction(ev, { instructorLinkId: linkId, size }, name);
+      if (!r.ok) { onError(r.error); return; }
+      onError('');
+      router.refresh();
+    });
+  };
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <span className="min-w-0 flex-1 break-words">
+        Tシャツのサイズ
+        <span className="ml-1 text-xs text-sand-800">{current ? `今は ${current}` : 'まだ'}</span>
+      </span>
+      <select value={size} onChange={(e) => setSize(e.target.value)} disabled={pending} className={SELECT_CLS} aria-label="Tシャツのサイズ">
+        <option value="">サイズ</option>
+        {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+      </select>
+      <button type="button" onClick={save} disabled={pending || size === '' || size === (current ?? '')} className={BTN_MAIN}>
+        {current ? 'サイズを直す' : 'サイズを入れる'}
+      </button>
     </li>
   );
 }

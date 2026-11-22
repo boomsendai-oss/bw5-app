@@ -8,9 +8,9 @@ import StaffPageHeader from '@/components/StaffPageHeader';
 import { weekdayJst } from '@/lib/dateJst';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { RECITAL_EVENT, pickStaffEventKey } from '@/lib/recital';
-import { getRecitalEvent } from '@/lib/recitalDb';
+import { getRecitalEvent, getRecitalSettings } from '@/lib/recitalDb';
 import { askAnswerKey, askDueOn } from '@/lib/recitalInstructor';
-import { INSTRUCTOR_INPUT_ASK_KEYS } from '@/lib/recitalInstructorAnswers';
+import { ASK_KEY_TSHIRT, INSTRUCTOR_INPUT_ASK_KEYS } from '@/lib/recitalInstructorAnswers';
 import { listAskAnswers, listAsks, listInstructorRows } from '@/lib/recitalInstructorDb';
 import { loadAnswerBoard } from '@/lib/recitalInstructorAnswersDb';
 import AnswerBoardView from './AnswerBoardView';
@@ -46,9 +46,16 @@ export default async function StaffBw6InstructorsPage({ searchParams }: { search
   const ev = pickStaffEventKey(first(sp.ev));
   const isLive = ev === RECITAL_EVENT.live;
 
-  const [event, rows, asks, answers, board] = await Promise.all([
-    getRecitalEvent(ev), listInstructorRows(ev), listAsks(ev), listAskAnswers(ev), loadAnswerBoard(ev),
+  const [event, settings, rows, asks, answers, board] = await Promise.all([
+    getRecitalEvent(ev), getRecitalSettings(ev), listInstructorRows(ev), listAsks(ev), listAskAnswers(ev), loadAnswerBoard(ev),
   ]);
+  // Tシャツのサイズ（a08）はイントラがページで入れるが、ページを開かない人の分はスタッフもここで入れる（直しの回1）
+  const tshirtAsk = asks.find((a) => a.askKey === ASK_KEY_TSHIRT) ?? null;
+  const sizeOf = (linkId: number | null): string | null => {
+    if (!tshirtAsk || linkId == null) return null;
+    const v = answers.find((x) => x.askId === tshirtAsk.id && x.instructorLinkId === linkId && x.status !== 'todo')?.answer?.size;
+    return typeof v === 'string' ? v : null;
+  };
   const showDate = event?.show_date ?? '';
 
   const askViews: AskView[] = asks.map((a) => {
@@ -64,7 +71,7 @@ export default async function StaffBw6InstructorsPage({ searchParams }: { search
 
   const rowViews: RowView[] = rows.map((r) => ({
     linkId: r.linkId, instructorId: r.instructorId, displayName: r.displayName, kindLabel: LINK_KIND_LABEL[r.linkKind] ?? r.linkKind,
-    works: r.works, hasLink: r.hasLink, openedLabel: r.lastOpenedAt ? jstShort(r.lastOpenedAt) : null,
+    works: r.works, hasLink: r.hasLink, openedLabel: r.lastOpenedAt ? jstShort(r.lastOpenedAt) : null, tshirtSize: sizeOf(r.linkId),
   }));
 
   return (
@@ -89,7 +96,7 @@ export default async function StaffBw6InstructorsPage({ searchParams }: { search
             担当のイントラがいません。作品の画面で担当を入れると、ここに出ます。
           </p>
         ) : (
-          <InstructorRows ev={ev} rows={rowViews} asks={askViews.filter((a) => !a.byInstructor)} answers={answerMap} />
+          <InstructorRows ev={ev} rows={rowViews} asks={askViews.filter((a) => !a.byInstructor)} answers={answerMap} sizes={tshirtAsk ? settings.tshirt_sizes : null} />
         )}
 
         <AnswerBoardView board={board} />
