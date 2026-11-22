@@ -32,7 +32,7 @@ export default function LessonPlanPicker({ token, options }: { token: string; op
 
   return (
     <>
-      <p className="text-sm font-bold">下の3つから1つお選びください</p>
+      <p className="text-sm font-black">下の3つから1つタップして選んでください</p>
       <div className="mt-2 space-y-2">
         {options.map((o) => (
           <button
@@ -40,20 +40,20 @@ export default function LessonPlanPicker({ token, options }: { token: string; op
             type="button"
             aria-pressed={plan === o.key}
             onClick={() => (setPlan(o.key), setError(''))}
-            className={`flex w-full items-start gap-3 rounded-xl border-2 p-3 text-left ${
-              plan === o.key ? 'border-brand-600 bg-brand-50 text-navy-700' : 'border-sand-300 bg-white text-navy-700'
+            className={`flex w-full items-start gap-3 rounded-lg border-2 p-3 text-left ${
+              plan === o.key ? 'border-[#19F2D6] bg-[#19F2D6] text-black' : 'border-white/40 bg-black text-white'
             }`}
           >
             <span
               aria-hidden
-              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${plan === o.key ? 'border-brand-600' : 'border-sand-300'}`}
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${plan === o.key ? 'border-black' : 'border-white/70'}`}
             >
-              {plan === o.key && <span className="h-2.5 w-2.5 rounded-full bg-brand-600" />}
+              {plan === o.key && <span className="h-2.5 w-2.5 rounded-full bg-black" />}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-base font-black">{o.label}</span>
+              <span className="block text-sm font-black">{o.label}</span>
               {o.lines.map((l) => (
-                <span key={l} className="mt-0.5 block text-sm">
+                <span key={l} className="mt-0.5 block text-xs font-bold">
                   {l}
                 </span>
               ))}
@@ -61,7 +61,7 @@ export default function LessonPlanPicker({ token, options }: { token: string; op
           </button>
         ))}
       </div>
-      {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
+      {error && <Notice tone="error">{error}</Notice>}
       <button type="button" className={`${btnCls} mt-4`} disabled={busy} onClick={save}>
         {busy ? '保存中…' : 'この払い方に決める'}
       </button>

@@ -29,7 +29,7 @@ export default async function MocchinPayPage({ searchParams }: { searchParams: P
   const e = t ? await loadMocchinEntryByToken(t) : null;
   if (!e || e.status !== 'active') {
     return (
-      <Shell title="お支払い">
+      <Shell>
         <Notice>お支払いのページが見つかりません。メールのリンクをご確認いただくか、BOOMの公式LINEからお問い合わせください。</Notice>
       </Shell>
     );
@@ -47,22 +47,17 @@ export default async function MocchinPayPage({ searchParams }: { searchParams: P
   }));
 
   return (
-    <Shell
-      title="お支払い"
-      lead={
-        <>
-          <span className="block text-base font-black text-white">{e.name} 様</span>
-          <span className="block">申込番号 {formatMocchinNo(e.id)}</span>
-        </>
-      }
-    >
+    <Shell>
+      <h1 className="text-2xl font-black">お支払い</h1>
+      <p className="mt-1 text-base font-black">{e.name} 様</p>
+      <p className="text-sm font-bold text-white/85">申込番号 {formatMocchinNo(e.id)}</p>
       <Panel title="お支払いの状況">
-        <ul className="space-y-2 text-base">
+        <ul className="space-y-2 text-sm font-bold">
           {steps.map((s) => (
-            <li key={s.step} className="border-b border-sand-200 pb-2 last:border-0">
+            <li key={s.step} className="border-b border-white/15 pb-2 last:border-0">
               {s.label}：{yen(s.amount)}
-              <span className="block text-sm text-navy-700/70">
-                {paid.has(s.step) ? <span className="font-bold text-brand-700">お支払い済み</span> : `${formatJpDate(s.due)} まで`}
+              <span className="block text-xs text-white/80">
+                {paid.has(s.step) ? <span className="text-[#19F2D6]">お支払い済み</span> : `${formatJpDate(s.due)} まで`}
               </span>
             </li>
           ))}
@@ -70,36 +65,36 @@ export default async function MocchinPayPage({ searchParams }: { searchParams: P
       </Panel>
       {needsPlan && (
         <Panel title="レッスン代の払い方を選んでください">
-          <p className="mb-3 text-sm text-navy-700/70">選択の期限：{formatJpDate(MOCCHIN_PLAN_CHOOSE_BY)}。お決めいただいたあと、このページからクレジットカードでもお支払いいただけます。</p>
+          <p className="mb-3 text-xs font-bold text-white/80">選ぶ期限：{formatJpDate(MOCCHIN_PLAN_CHOOSE_BY)}。決めたあと、このページからカードでも払えます。</p>
           <LessonPlanPicker token={e.payToken} options={planOptions} />
         </Panel>
       )}
       {next ? (
         <>
-          <Panel title="クレジットカードでお支払い">
-            <p className="text-base">次のお支払い：<span className="font-black">{next.label} {yen(next.amount)}</span></p>
-            {isMocchinTestEntry(e) && <p className="mt-1 text-sm font-bold text-amber-800">動作確認の申込なので、カードの請求は{yen(mocchinCardAmount(e, next))}です</p>}
+          <Panel title="カードで支払う">
+            <p className="text-sm font-bold">次のお支払い：{next.label} {yen(next.amount)}</p>
+            {isMocchinTestEntry(e) && <p className="mt-1 text-sm font-black text-[#FF4DB8]">動作確認の申込なので、カードの請求は{yen(mocchinCardAmount(e, next))}です</p>}
             <CheckoutButton token={e.payToken} label={`カードで ${yen(mocchinCardAmount(e, next))} を支払う`} />
-            <p className="mt-2 text-sm text-navy-700/70">クレジットカードの手数料はかかりません。お支払い後、反映まで少しお時間がかかる場合があります。</p>
+            <p className="mt-2 text-xs font-bold text-white/75">カードの手数料はかかりません。お支払いのあと、反映まで少し時間がかかることがあります。</p>
           </Panel>
-          <Panel title="銀行振込でお支払い">
-            <p className="text-base font-bold">
+          <Panel title="銀行振込で支払う">
+            <p className="text-sm font-bold">
               {MOCCHIN_BANK.bank} {MOCCHIN_BANK.branch}
               <br />
               {MOCCHIN_BANK.type} {MOCCHIN_BANK.number}
               <br />
               口座名義：{MOCCHIN_BANK.holder}
             </p>
-            <p className="mt-2 text-sm text-navy-700/70">
-              振込名義の前に、申込番号「{mocchinTransferPrefix(e.id)}」を付けてください。振込手数料はご負担をお願いいたします。
+            <p className="mt-2 text-xs font-bold text-white/75">
+              振込名義の前に、申込番号「{mocchinTransferPrefix(e.id)}」を付けてください。振込手数料はご負担をお願いします。
             </p>
           </Panel>
         </>
       ) : needsPlan ? null : (
-        <Notice>お支払いはすべて完了しています。ありがとうございました。</Notice>
+        <Notice>お支払いはすべて完了しています。ありがとうございます！</Notice>
       )}
       {!needsPlan && e.paymentPlan === 'pending' && (
-        <p className="text-sm text-navy-700/70">
+        <p className="mt-3 text-xs font-bold text-white/75">
           参加費のお支払いを確認したら、このページでレッスン代の払い方を選べるようになります(メールでもご案内します)。
         </p>
       )}

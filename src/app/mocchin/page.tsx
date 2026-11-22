@@ -30,53 +30,54 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
   const gate = isPreview && real === 'before' ? 'member' : real;
 
   return (
-    <Shell
-      title={
-        <>
-          MOCCHIN スペシャルナンバー
-          <br />
-          出演者募集
-        </>
-      }
-      lead={<>BOOM WOP vol.6（2027年4月11日・若林区文化センター）で、D&apos;OAMのMOCCHINさんが振付するスペシャルナンバーです。</>}
-    >
+    <Shell>
       {isPreview && <PreviewBanner />}
+      <h1 className="text-3xl font-black leading-tight">
+        BW6
+        <br />
+        <span className="text-[#19F2D6] [text-shadow:0_0_14px_rgba(25,242,214,0.6)]">MOCCHIN</span> SPナンバー
+        <br />
+        募集スタート
+      </h1>
+      <p className="mt-2 text-sm font-bold text-white/85">
+        BOOM WOP vol.6(2027年4月11日・若林区文化センター)で、D&apos;OAMのMOCCHINさんが振付するスペシャルナンバーです。
+      </p>
 
       <Panel title="料金">
-        <dl className="space-y-3 text-base">
+        <dl className="space-y-2 text-sm font-bold">
           <div>
-            <dt className="text-sm font-bold text-brand-700">参加費</dt>
+            <dt className="text-[#19F2D6]">参加費</dt>
             <dd>
-              <span className="text-3xl font-black">{yen(MOCCHIN_FEE)}</span>
-              <span className="block text-sm text-navy-700/70">
-                クラスのナンバーにも出演される場合は、そちらの参加費が別途かかります
+              {yen(MOCCHIN_FEE)}
+              <span className="block text-xs text-white/75">
+                クラスのナンバーにも出る場合は、その参加費が別にかかります
               </span>
             </dd>
           </div>
           <div>
-            <dt className="text-sm font-bold text-brand-700">レッスン代</dt>
+            <dt className="text-[#19F2D6]">レッスン代</dt>
             <dd>
-              <span className="font-black">1日 {yen(MOCCHIN_LESSON_FEE_MEMBER)}</span>（2レッスン分・1レッスンあたり{yen(MOCCHIN_LESSON_FEE_MEMBER / 2)}）
-              <span className="block text-sm text-navy-700/70">
-                BOOM会員以外の方は1日{yen(MOCCHIN_LESSON_FEE_GUEST)}。全{MOCCHIN_LESSON_DAYS}日分のお支払いとなります
+              1日 {yen(MOCCHIN_LESSON_FEE_MEMBER)}(2レッスン分・1レッスンあたり{yen(MOCCHIN_LESSON_FEE_MEMBER / 2)})
+              <span className="block text-xs text-white/75">
+                BOOM会員以外の方は1日{yen(MOCCHIN_LESSON_FEE_GUEST)}。全{MOCCHIN_LESSON_DAYS}日分のお支払いです
               </span>
             </dd>
           </div>
         </dl>
-        <p className="mt-3 rounded-xl bg-sand-100 px-3 py-2 text-sm leading-relaxed">お支払いは銀行振込またはクレジットカードです。お申し込み時にお支払いいただくのは参加費のみです。レッスン代の払い方（一括または分割・最大3回）は、参加費のお支払い確認後にメールでご案内いたします。</p>
+        <p className="mt-2 text-xs font-bold text-white/80">お支払いは銀行振込かカードです。お申込みのときは参加費だけ。レッスン代の払い方(一括か分割・最大3回)は、参加費のお支払いのあとにメールでご案内します。</p>
       </Panel>
 
       <Panel title="日程・会場">
-        <ul className="space-y-2 text-base">
+        <ul className="space-y-2 text-sm font-bold">
           {MOCCHIN_SCHEDULE.map((s) => (
-            <li key={s.date} className="border-b border-sand-200 pb-2 last:border-0">
-              <span className="font-black text-brand-700">{s.date}</span> <span className="font-bold">{s.venue}</span>
-              <span className="block text-sm text-navy-700/70">{s.time}</span>
+            <li key={s.date} className="border-b border-white/15 pb-2 last:border-0">
+              <span className="text-[#19F2D6]">{s.date}</span> {s.venue}
+              <span className="block text-xs text-white/80">{s.time}</span>
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-sm leading-relaxed text-navy-700/80">
-          1日あたり90分のレッスンが2本（間に15分の休憩）です。2本目のあとは、参加者全員での練習・質問の時間を設けます。
+        <p className="mt-2 text-xs font-bold text-white/80">
+          1日＝90分のレッスンが2本(間に15分の休憩)。2本目のあとは、参加者みんなで練習や質問の時間をとります。
         </p>
       </Panel>
 
@@ -94,14 +95,14 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
               <>
                 いまは<b>BOOM会員の方の先行申込期間</b>です。会員以外の方は{formatJpDate(MOCCHIN_OPEN_START)}から申し込めます。
                 <span className="block mt-1">
-                  <a href="https://lin.ee/4EYB9zZ" target="_blank" rel="noopener noreferrer" className="font-bold text-brand-700 underline">BOOMの公式LINE</a>
+                  <a href="https://lin.ee/4EYB9zZ" target="_blank" rel="noopener noreferrer" className="underline text-[#19F2D6]">BOOMの公式LINE</a>
                   に友だち登録しておくと、受付開始の日にお知らせが届きます。
                 </span>
               </>
             ) : (
               <>BOOM会員以外の方も申し込めます。</>
             )}
-            <span className="mt-2 block rounded-xl bg-amber-50 px-3 py-2 text-center ring-1 ring-amber-200"><span className="block text-xs font-bold text-amber-800">申込の締切</span><span className="text-xl font-black">{formatJpDate(MOCCHIN_DEADLINE)}</span></span>
+            <span className="block">締切：{formatJpDate(MOCCHIN_DEADLINE)}</span>
           </Notice>
           <EntryForm memberOnly={gate === 'member'} preview={isPreview ? preview : undefined} />
         </>
