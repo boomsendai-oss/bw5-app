@@ -1,5 +1,5 @@
 // BW6 発表会（段階2 Task 13）のイントラの鍵と頼みごとの答えの試験（実 DB・試験用のファイル DB ./data/test_recital_instructor.db）。
-// 試験ごとに自分の発表会のキー（t-ins-…）の行だけを見る。種の bw6-test の頼みごと13個も確かめる。名前は架空の字だけ。
+// 試験ごとに自分の発表会のキー（t-ins-…）の行だけを見る。種の bw6-test の頼みごと9個も確かめる。名前は架空の字だけ。
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { RECITAL_STAFF_NAMES } from '../recital';
 import { isTokenShape } from '../recitalGuard';
@@ -61,23 +61,24 @@ const linksOf = async (ev: string) =>
     .map((r) => ({ id: Number(r.id), token: String(r.access_token), revoked: r.revoked_at != null }));
 
 describe('種の頼みごと（台帳SQL）', () => {
-  it('bw6-test と bw6 に頼みごとが13個ずつ・8〜11 の期限は空・鍵の行は種に無い', async () => {
+  it('bw6-test と bw6 に頼みごとが9個ずつ（11/22 TARO の答え）・期限は a07 だけ・鍵の行は種に無い', async () => {
     for (const ev of ['bw6-test', 'bw6']) {
-      const asks = await core.getAll('SELECT ask_no, ask_key, target, due_on, due_offset_days, due_note, tentative_ok, stage FROM recital_asks WHERE event_key = ? ORDER BY ask_no', [ev]);
-      expect(asks.map((a) => Number(a.ask_no))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-      expect(asks.map((a) => String(a.ask_key))).toEqual(['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07', 'a08', 'a09', 'a10', 'a11', 'a12', 'a13']);
-      expect(asks.map((a) => (a.due_on == null ? null : String(a.due_on)))).toEqual([
-        '2026-12-07', '2027-01-31', null, '2027-02-21', '2027-02-28', '2027-02-28', null, null, null, null, null, '2027-03-10', '2027-02-21',
+      const asks = await core.getAll('SELECT ask_no, ask_key, target, title, due_on, due_offset_days, due_note, tentative_ok, required, stage FROM recital_asks WHERE event_key = ? ORDER BY ask_no', [ev]);
+      expect(asks.map((a) => Number(a.ask_no))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(asks.map((a) => String(a.ask_key))).toEqual(['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07', 'a08', 'a09']);
+      expect(asks.map((a) => String(a.title))).toEqual([
+        '作品のタイトルと読み', '使う曲（曲のかぶりを見るため。決まっている人だけ）', 'はじまり方（音先か板付きか）', '衣装', '照明プランシート',
+        '本番の音源（完成版）', '宿泊と交通（要る人だけ）', '自分のTシャツのサイズ', 'リハに出られる日',
+      ]);
+      expect(asks.map((a) => String(a.target))).toEqual(['work', 'work', 'work', 'work', 'work', 'work', 'instructor', 'instructor', 'instructor']);
+      expect(asks.map((a) => (a.due_on == null ? null : String(a.due_on)))).toEqual([null, null, null, null, null, null, '2027-02-28', null, null]);
+      expect(asks.map((a) => (a.due_note == null ? null : String(a.due_note)))).toEqual([
+        'パンフの入稿の前', '決まったら', '第1回リハの前', '第1回リハ（写真撮影）まで', '第1回リハで提出', '第1回リハで提出', null, '業者の納期が決まってから', null,
       ]);
       for (const a of asks) expect(a.due_offset_days).toBeNull();
-      expect(String(asks[2].due_note)).toBe('リハの候補日が出てから1週間');
-      expect(String(asks[6].due_note)).toBe('撮影日の1週間後');
-      for (const i of [7, 8, 9, 10]) expect(String(asks[i].due_note)).toBe('パンフの入稿日が決まってから');
-      expect(asks.map((a) => String(a.target))).toEqual([
-        'work', 'instructor', 'instructor', 'work', 'work', 'work', 'work', 'work', 'work', 'work', 'work', 'instructor', 'instructor',
-      ]);
-      expect(asks.filter((a) => Number(a.tentative_ok) === 1).map((a) => Number(a.ask_no))).toEqual([4, 5, 6, 13]);
-      expect(asks.map((a) => Number(a.stage))).toEqual([1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 4, 3, 3]);
+      expect(asks.map((a) => Number(a.required))).toEqual([1, 0, 1, 1, 1, 1, 1, 1, 1]);
+      expect(asks.every((a) => Number(a.tentative_ok) === 0)).toBe(true);
+      expect(asks.every((a) => Number(a.stage) === 2)).toBe(true);
     }
     const links = await core.getOne("SELECT COUNT(*) AS n FROM recital_instructor_links WHERE event_key IN ('bw6-test', 'bw6')", []);
     expect(Number(links?.n)).toBe(0);
