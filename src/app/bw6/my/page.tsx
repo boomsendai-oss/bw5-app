@@ -18,10 +18,10 @@ import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { recitalPreviewKey } from '@/lib/recitalPreview';
 import { CARD_CHECKING_TEXT, CARD_PAID_RETURN_TEXT, syncCardCheckout } from '@/lib/recitalPayDb';
 import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, longJpDate, myTopLines, nextTodos, payAreaText } from '@/lib/recitalMyPage';
-import { fiveLines } from '@/lib/recitalPublic';
+import { slashDate } from '@/lib/recitalPublic';
 import { workEditOptions, type EditWorkLite } from '@/lib/recitalWorkEdit';
 import { MOCCHIN_MY_LINE, hasMocchinCast } from '@/lib/recitalMocchin';
-import { FiveLines } from '@/components/recital/FiveLines';
+import { Bw6Heading, Bw6MoneySteps, Bw6Page } from '@/components/recital/Bw6Look';
 import { MoneyBox } from '@/components/recital/MoneyBox';
 import { FamilyAddForm } from './FamilyAddForm';
 import { InstaEditor } from './InstaEditor';
@@ -41,9 +41,9 @@ export const metadata: Metadata = {
   referrer: 'no-referrer',
 };
 
-const boxCls = 'rounded-xl border border-sand-200 bg-white p-4 text-navy-700';
+const boxCls = 'rounded-2xl bg-white p-5 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.08)]';
 const noticeCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-sm font-bold leading-relaxed text-navy-700';
-const linkBtnCls = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700';
+const linkBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700';
 
 /** 同じ名前の引数が2つ来ると配列になるので、文字1つだけを受ける */
 function one(v: unknown): string | null {
@@ -168,7 +168,7 @@ function workEditorPeople(d: HouseholdDetail, people: PersonRow[], works: WorkRo
   });
 }
 
-const CAST_LABEL: Record<string, string> = { in: '出る', maybe: '迷っている', out: 'やめた作品', passed: '見送り' };
+const CAST_LABEL: Record<string, string> = { in: '出演', maybe: '検討中', out: '取り消した作品', passed: '見送り' };
 
 export default async function Bw6MyPage({ searchParams }: { searchParams: Promise<{ t?: string; from?: string; paid?: string }> }) {
   const sp = await searchParams;
@@ -177,7 +177,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
     return (
       <Notice
         title="お申し込みが見つかりません"
-        lines={['URLが正しいかご確認ください。マイページのURLは、こちらからもう一度メールで受け取れます。']}
+        lines={['URLが正しいかご確認ください。マイページのURLは、こちらから再度メールで受け取れます。']}
       />
     );
   }
@@ -190,8 +190,8 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
       <Notice
         resendHref={resendHref}
         lines={[
-          `ご家族のお申し込みは、整理番号 ${to ? String(to.ref_code) : ''} のマイページに1つにまとめました。新しいマイページのURLは、メールでお送りしています。`,
-          '届いていないときは、こちらからもう一度受け取れます。',
+          `ご家族のお申し込みは、整理番号 ${to ? String(to.ref_code) : ''} のマイページに1つにまとめました。新しいマイページのURLは、メールでお送りしております。`,
+          '届いていない場合は、こちらから再度受け取れます。',
         ]}
       />
     );
@@ -270,10 +270,16 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
   ) : null;
 
   return (
-    <main className="space-y-6 text-navy-700">
+    <Bw6Page>
+      <header className="bg-navy-700 px-4 pb-5 pt-5 text-white">
+        <p className="text-sm font-bold text-brand-300">BOOM WOP vol.6</p>
+        <h1 className="mt-1 text-3xl font-black">マイページ</h1>
+        <p className="mt-1 text-sm text-white/80">お申し込み内容とお支払い状況をご確認いただけます。</p>
+      </header>
+    <main className="space-y-8 px-4 pt-5 text-navy-700">
       <MoneyBox
         refCode={h.ref_code}
-        viewLabel={householdViewLabel(d.view, d.money.remaining)}
+        viewLabel={householdViewLabel(d.view, d.money.remaining).replace('申込完了', 'お申し込み完了')}
         lines={lines}
         money={d.money}
         breakdown={breakdown}
@@ -299,18 +305,22 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
       </MoneyBox>
 
       {todos.length > 0 && (
-        <section className={boxCls}>
-          <h2 className="text-base font-bold">つぎにやること</h2>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
+        <section>
+          <Bw6Heading>お手続きのご案内</Bw6Heading>
+          <ol className={`${boxCls} space-y-3`}>
             {todos.map((t, i) => (
-              <li key={i}>{t}</li>
+              <li key={i} className="flex items-start gap-3 text-base font-bold leading-snug">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-black text-white">{i + 1}</span>
+                <span className="pt-0.5">{t}</span>
+              </li>
             ))}
           </ol>
         </section>
       )}
 
-      <section className={`${boxCls} space-y-4`}>
-        <h2 className="text-base font-bold">お申し込みの中身</h2>
+      <section>
+        <Bw6Heading sub="出演作品の追加・取り消しは、こちらから行えます。">お申し込み内容</Bw6Heading>
+        <div className={`${boxCls} space-y-4`}>
         {closed.length > 0 && (
           <div className={noticeCls}>
             {closed.map((l, i) => (
@@ -318,7 +328,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             ))}
           </div>
         )}
-        {phase === 'suspended' && <p className={noticeCls}>ただいま受付を止めています。再開までお待ちください</p>}
+        {phase === 'suspended' && <p className={noticeCls}>ただいま受付を一時停止しております。再開までお待ちください。</p>}
         {canEditWorks && (
           <WorkEditor
             token={h.edit_token}
@@ -349,7 +359,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
                   return (
                     <li key={c.id} className={`flex justify-between gap-3 ${faded ? 'opacity-50' : ''}`}>
                       <span>{w.title}</span>
-                      <span className="shrink-0 font-bold">{dropped ? 'スクールの都合で、なくなりました' : CAST_LABEL[c.status] ?? ''}</span>
+                      <span className="shrink-0 font-bold">{dropped ? 'スクールの都合により中止となりました' : CAST_LABEL[c.status] ?? ''}</span>
                     </li>
                   );
                 })}
@@ -368,13 +378,15 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             <p className="font-bold">{MOCCHIN_MY_LINE}</p>
           </div>
         )}
+        </div>
       </section>
 
       {birthdayPeople.length > 0 && phase !== 'suspended' && <MocchinBirthday token={h.edit_token} people={birthdayPeople} />}
 
       {canEditWorks && (
-        <section className={`${boxCls} space-y-4`}>
-          <h2 className="text-base font-bold">ご家族を足す</h2>
+        <section>
+          <Bw6Heading sub="ごきょうだい・ご家族も、このお申し込みにまとめてご登録いただけます。">ご家族の追加</Bw6Heading>
+          <div className={`${boxCls} space-y-4`}>
           <FamilyAddForm
             token={h.edit_token}
             works={addWorks}
@@ -382,6 +394,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             tshirtSizes={settings.tshirt_sizes}
             todayYmd={todayJst()}
           />
+          </div>
         </section>
       )}
 
@@ -391,13 +404,19 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
         readOnly={phase === 'suspended'}
       />
 
-      <FiveLines lines={fiveLines(settings)} />
+      <section>
+        <Bw6Heading>お申し込みの流れ</Bw6Heading>
+        <Bw6MoneySteps changeCloseLabel={slashDate(settings.change_close_at)} payDueLabel={slashDate(payDue)} />
+      </section>
 
-      <section className={`${boxCls} space-y-3`}>
-        <h2 className="text-base font-bold">こまったら</h2>
-        <p className="text-sm leading-relaxed">カードも銀行振込もむずかしいときは、公式LINEでご相談ください。</p>
-        {lineButton}
+      <section>
+        <Bw6Heading>お問い合わせ</Bw6Heading>
+        <div className={`${boxCls} space-y-3`}>
+          <p className="text-base leading-relaxed">クレジットカード・銀行振込のいずれも難しい場合は、公式LINEでご相談ください。</p>
+          {lineButton}
+        </div>
       </section>
     </main>
+    </Bw6Page>
   );
 }

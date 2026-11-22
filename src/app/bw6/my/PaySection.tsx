@@ -4,7 +4,7 @@
 // payState が show の時だけ、MoneyBox の children に入る。ほかの状態の文は 14 の payAreaText（ここでは書かない）。
 // 決済の画面から戻った時の受付の文は page.tsx が出す（残りが無い・確認中の時だけ）。
 // 選べるのはカードと銀行振込だけ（現金は出さない。決まり 16）。銀行振込を選ぶと「お振込みのご案内」（BankGuide・Task 23）。
-// pay_method=bank の世帯は、開いた時から BankGuide を出す。bank_text が空（bank=null）の間は「銀行振込は、準備中です」で押せない（K210）。
+// pay_method=bank の世帯は、開いた時から BankGuide を出す。bank_text が空（bank=null）の間は「銀行振込は準備中です」で押せない（K210）。
 // 金額は家庭から送らない（サーバでその時の今の残りから出す）。受け取るのは鍵・残り・振込の印の金額・ご案内の文・進みの文だけ（R-66）。
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -14,8 +14,8 @@ import { BankGuide, BankToldForm, TOLD_DONE_LINES, type BankGuideData } from './
 
 type Step = 'idle' | 'choose' | 'ask_bank' | 'told_open' | 'bank' | 'told_form';
 
-const bigBtnCls = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
-const subBtnCls = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const smallLinkCls = 'block w-full bg-transparent px-2 py-1 text-center text-sm text-navy-700 underline disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 
@@ -44,7 +44,7 @@ export function PaySection(props: {
       try {
         r = await chooseBankAction(token);
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
         return;
       }
       if ('error' in r) { setError(r.error); return; }
@@ -60,7 +60,7 @@ export function PaySection(props: {
       try {
         r = await payByCardAction(token, opts);
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
         return;
       }
       if ('url' in r) {
@@ -111,27 +111,27 @@ export function PaySection(props: {
 
       {(step === 'idle' || (step === 'bank' && !bank)) && (
         <button type="button" className={bigBtnCls} onClick={() => setStep('choose')}>
-          払う
+          お支払いへ進む
         </button>
       )}
 
       {step === 'choose' && (
         <div className="space-y-2">
           <button type="button" className={bigBtnCls} disabled={pending} onClick={() => payCard({})}>
-            カードで払う
+            クレジットカードで支払う
           </button>
           <button type="button" className={subBtnCls} disabled={pending || !bank} onClick={chooseBank}>
             銀行振込
           </button>
-          {!bank && <p className="text-center text-sm">銀行振込は、準備中です</p>}
+          {!bank && <p className="text-center text-sm">銀行振込は準備中です</p>}
         </div>
       )}
 
       {step === 'ask_bank' && (
         <div className="space-y-2">
-          <p className={msgCls}>まだ振り込んでいませんか</p>
+          <p className={msgCls}>お振込みはお済みですか</p>
           <button type="button" className={bigBtnCls} disabled={pending} onClick={() => payCard({ confirmNotBank: true })}>
-            まだ振り込んでいません
+            まだ振り込んでいない
           </button>
           {/* 「もう振り込みました」→「振り込みました」の3つの欄（ご案内が出せる時はご案内の下の欄を開く） */}
           <button
@@ -143,10 +143,10 @@ export function PaySection(props: {
               if (bank) { setOpenForm(true); setStep('bank'); } else setStep('told_form');
             }}
           >
-            もう振り込みました
+            振り込みました
           </button>
           <button type="button" className={smallLinkCls} disabled={pending} onClick={() => setStep(home)}>
-            もどる
+            戻る
           </button>
         </div>
       )}
@@ -164,12 +164,12 @@ export function PaySection(props: {
 
       {step === 'told_open' && toldAmount != null && !toldMore && (
         <div className="space-y-2">
-          <p className={msgCls}>確認中です。カードで払うと二重になります</p>
+          <p className={msgCls}>お振込みを確認中です。クレジットカードでお支払いいただくと二重のお支払いになります</p>
           <button type="button" className={bigBtnCls} disabled={pending} onClick={() => setStep(home)}>
-            もどる
+            戻る
           </button>
           <button type="button" className={smallLinkCls} disabled={pending} onClick={() => payCard({ confirmNotBank: true, confirmTold: true })}>
-            それでもカードで払う
+            クレジットカードで支払う
           </button>
         </div>
       )}
@@ -177,24 +177,24 @@ export function PaySection(props: {
       {step === 'told_open' && toldAmount != null && toldMore && (
         <div className="space-y-2">
           <p className={msgCls}>
-            お振込みの {yenJa(toldAmount)}は、確認中です。のこりの {yenJa(remaining - toldAmount)}だけを、カードで払います
+            お振込みの {yenJa(toldAmount)}は確認中です。残りの {yenJa(remaining - toldAmount)}のみを、クレジットカードでお支払いいただきます
           </p>
           <button type="button" className={bigBtnCls} disabled={pending} onClick={() => payCard({ confirmNotBank: true, confirmTold: true })}>
-            カードで払う
+            クレジットカードで支払う
           </button>
           <button type="button" className={subBtnCls} disabled={pending} onClick={() => setStep(home)}>
-            もどる
+            戻る
           </button>
         </div>
       )}
 
       {goUrl && (
         <a href={goUrl} rel="noreferrer" className={subBtnCls}>
-          決済の画面を開く
+          決済画面を開く
         </a>
       )}
       {error && <p className={msgCls}>{error}</p>}
-      <p className="text-center text-sm">うまく進まないときは、ブラウザで開いてください</p>
+      <p className="text-center text-sm">画面が進まない場合は、Safari や Chrome などのブラウザで開いてください</p>
     </div>
   );
 }

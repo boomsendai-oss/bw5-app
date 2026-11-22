@@ -88,7 +88,7 @@ describe('markMyPageOpened', () => {
 });
 
 describe('resendUrlAction（/bw6/resend。答えはいつも同じ文）', () => {
-  const DONE = 'お申し込みがあれば、マイページのURLを送りました';
+  const DONE = 'お申し込みが確認できた場合は、マイページのURLをメールでお送りしました。';
   it('ある・ないメール・形ちがい・鍵の合わない試しの発表会でも同じ文。同じメールは4回目で「少し時間をおいて…」', async () => {
     const { resendUrlAction } = await import('../../app/bw6/resend/actions');
     const { recitalPreviewKey } = await import('../recitalPreview');
@@ -143,7 +143,7 @@ describe('家族を足す（previewFamilyAdd・applyFamilyAdd）', () => {
     const jiro = person('次郎', 'ジロウ', '2014-01-01');
     expect(await fam.previewFamilyAdd(a.token, jiro, { confirmSamePerson: false, now: NOW })).toMatchObject({ ok: false, code: 'same_person' });
     expect(await fam.applyFamilyAdd(a.token, jiro, { confirmSamePerson: false, now: NOW })).toMatchObject({
-      ok: false, code: 'same_person', message: '同じお名前・同じ生年月日のお申し込みが、もうあります。ご家族が申し込んでいないか、確かめてください。',
+      ok: false, code: 'same_person', message: '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。',
     });
     expect(await peopleOf(a.hid)).toHaveLength(1);
     const r = await fam.applyFamilyAdd(a.token, jiro, { confirmSamePerson: true, now: NOW });
@@ -170,7 +170,7 @@ describe('家族を足す（previewFamilyAdd・applyFamilyAdd）', () => {
     const a = await newHousehold({ firstName: '花', firstKana: 'ハナ', birthday: '2015-05-01' });
     const before = await chargesOf(a.hid);
     const again = person('花', 'ハナ', '2015-05-01');
-    const want = { ok: false, code: 'already_in_household', message: 'この方は、もうお申込みに入っています。' };
+    const want = { ok: false, code: 'already_in_household', message: 'この方は、すでにお申し込みに含まれています。' };
     expect(await fam.previewFamilyAdd(a.token, again, { confirmSamePerson: true, now: NOW })).toEqual(want);
     expect(await fam.applyFamilyAdd(a.token, again, { confirmSamePerson: true, now: NOW })).toEqual(want);
     expect(await peopleOf(a.hid)).toHaveLength(1);
@@ -198,7 +198,7 @@ describe('家族を足す（previewFamilyAdd・applyFamilyAdd）', () => {
     expect(await fam.applyFamilyAdd(a.token, person('八郎', 'ハチロウ', '2018-08-08', ['W01', 'W02', 'W03', 'W04', 'W05', 'W06']), { confirmSamePerson: false, now: NOW }))
       .toMatchObject({ ok: false, code: 'max_works' });
     expect(await fam.applyFamilyAdd(a.token, person('八郎', 'ハチロウ', '2018-08-08', ['W07']), { confirmSamePerson: false, now: NOW }))
-      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選べない作品があります' } });
+      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選択できない作品が含まれています' } });
     expect(await fam.applyFamilyAdd(a.token, { ...person('八郎', 'ハチロウ', '2018-08-08'), firstName: ' ' }, { confirmSamePerson: false, now: NOW }))
       .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { firstName: '入力してください' } });
     expect(await fam.applyFamilyAdd('0'.repeat(48), person('八郎', 'ハチロウ', '2018-08-08'), { confirmSamePerson: false, now: NOW })).toMatchObject({ ok: false, code: 'invalid' });
@@ -320,7 +320,7 @@ describe('全部やめる（withdrawAllByFamily）', () => {
     const r = await entry.applyHouseholdEdits(a.hid, edits, {
       actor: 'family', by: 'family', now: NOW, unpaidOnly: true, alsoLog: { action: 'all_out_family', after: { casts: edits.length } },
     });
-    expect(r).toMatchObject({ ok: false, code: 'last_work', message: '出演を全部やめるときは、公式LINEでお知らせください。' });
+    expect(r).toMatchObject({ ok: false, code: 'last_work', message: 'すべての出演を取り消す場合は、公式LINEでお知らせください。' });
     expect((await castsOf(a.hid)).map((c) => c.status)).toEqual(['maybe', 'maybe', 'maybe']);
     // 追加の記録も同じ書き込みなので、残らない
     expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action IN ('cast_out', 'all_out_family')", [a.hid])).toHaveLength(0);

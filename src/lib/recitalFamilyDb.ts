@@ -169,7 +169,7 @@ type FamilyAddOpts = { confirmSamePerson: boolean; now?: Date };
 
 const NOT_FOUND_ADD: FamilyAddFail = { ok: false, code: 'invalid', message: 'お申し込みが見つかりません' };
 // 家庭に見える文（仮。12/8 に TARO が見る）
-const ALREADY_IN: FamilyAddFail = { ok: false, code: 'already_in_household', message: 'この方は、もうお申込みに入っています。' };
+const ALREADY_IN: FamilyAddFail = { ok: false, code: 'already_in_household', message: 'この方は、すでにお申し込みに含まれています。' };
 
 /** 同じ人のくらべの鍵（normalizeKana(セイ＋メイ)｜生年月日。生年月日は全角も半角にそろえる） */
 function addKey(p: { lastKana: unknown; firstKana: unknown; birthday: unknown }): string | null {

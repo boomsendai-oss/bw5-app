@@ -24,23 +24,23 @@ export async function quoteTryAction(
   pv?: string | null,
 ): Promise<ReturnType<typeof quoteTry> | { error: string }> {
   if (typeof eventKey !== 'string' || !(await checkPublicEventKey(eventKey, typeof pv === 'string' ? pv : null))) {
-    return { error: 'このページからは試せません。' };
+    return { error: 'このページでは計算できません。' };
   }
   if (!(await checkRateLimit(`bw6:quote:${await ip()}`, ...RECITAL_RATE.precheck))) {
     return { error: RECITAL_MSG.rate };
   }
   if (!Array.isArray(counts) || counts.length < 1 || counts.length > MAX_PEOPLE) {
-    return { error: '人数は1〜5人で入れてください。' };
+    return { error: '人数は1〜5人で選択してください。' };
   }
   const max = (await getRecitalSettings(eventKey)).max_works_per_person;
   if (!counts.every((c) => Number.isInteger(c) && c >= 0 && c <= max)) {
-    return { error: `1人の作品の数は0〜${max}で入れてください。` };
+    return { error: `お1人の作品数は0〜${max}で選択してください。` };
   }
   const rules = await listFeeRules(eventKey);
   if (rules.length === 0) return { error: '準備中です' };
   try {
     return quoteTry(rules, counts);
   } catch {
-    return { error: '計算できませんでした。入れた数を見直してください。' };
+    return { error: '計算できませんでした。入力内容をご確認ください。' };
   }
 }

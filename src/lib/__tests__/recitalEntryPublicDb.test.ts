@@ -106,7 +106,7 @@ describe('申込フォームの Server Actions は、画面から来た eventKey
     const countBefore = await core.getAll("SELECT id FROM recital_households WHERE event_key LIKE 't-entrypub%'");
     for (const [ev, pv] of forged) {
       const sub = seed.entryFor(ev, 'b'.repeat(32), [{ firstName: '偽子', firstKana: 'ニセコ', birthday: '2015-06-01', works: [{ workId: w.W01, status: 'in' }] }], { email: 'forged@example.com', phone: '09000000099' });
-      expect(await actions.submitEntryAction(sub, pv)).toEqual({ ok: false, code: 'invalid', message: 'このページからは送れません。' });
+      expect(await actions.submitEntryAction(sub, pv)).toEqual({ ok: false, code: 'invalid', message: 'このページからは送信できません。' });
       expect(await actions.precheckEntryAction(ev, pv, { email: 'a@example.com', phone: '', people: [] })).toMatchObject({ ok: false, code: 'invalid' });
       expect(await actions.quoteEntryAction(ev, pv, quotePeople)).toMatchObject({ ok: false, code: 'invalid' });
     }

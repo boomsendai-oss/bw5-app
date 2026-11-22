@@ -10,9 +10,9 @@ import { yenJa } from '@/lib/recitalPublic';
 type Choice = 'in' | 'maybe' | 'out';
 
 const CHOICES: { v: Choice; label: string }[] = [
-  { v: 'in', label: '出る' },
-  { v: 'maybe', label: 'まだ迷っている' },
-  { v: 'out', label: '出ない' },
+  { v: 'in', label: '出演する' },
+  { v: 'maybe', label: '検討中' },
+  { v: 'out', label: '出演しない' },
 ];
 
 export function WorkCard({
@@ -49,9 +49,9 @@ export function WorkCard({
       {work.publicNote && <p className="mt-2 rounded-md bg-sand-50 px-2 py-1 text-sm">{work.publicNote}</p>}
 
       {isDraft ? (
-        <p className="mt-3 rounded-lg bg-sand-100 px-3 py-2 text-center text-sm font-bold text-navy-700">準備中（決まったら、マイページから足せます）</p>
+        <p className="mt-3 rounded-lg bg-sand-100 px-3 py-2 text-center text-sm font-bold text-navy-700">準備中（決まり次第、マイページから追加いただけます）</p>
       ) : (
-        <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label={`${work.title}に出るか`}>
+        <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label={`${work.title}への出演`}>
           {CHOICES.map((c) => {
             const on = value === c.v;
             const off = disabled && c.v !== 'out' && !on;

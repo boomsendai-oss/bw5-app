@@ -40,8 +40,8 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
 
   return (
     <section className="space-y-3 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-bold">金額を試す</h2>
-      <p className="text-sm">ご家族それぞれの、出る作品の数を入れてください。</p>
+      <h2 className="text-lg font-bold">料金を計算する</h2>
+      <p className="text-sm">ご家族それぞれの出演作品数を選択してください。</p>
       <ul className="space-y-2">
         {counts.map((c, i) => (
           <li key={i} className="flex items-center gap-2">
@@ -58,7 +58,7 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
             </select>
             {counts.length > 1 && (
               <button type="button" className="text-sm text-navy-700 underline" onClick={() => set(counts.filter((_, j) => j !== i))}>
-                はずす
+                削除
               </button>
             )}
           </li>
@@ -66,7 +66,7 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
       </ul>
       {counts.length < 5 && (
         <button type="button" className="text-sm font-bold text-brand-700 underline" onClick={() => set([...counts, 1])}>
-          ＋ 家族を足す（5人まで）
+          ＋ ご家族を追加（5人まで）
         </button>
       )}
       <div>
@@ -76,26 +76,26 @@ export function FeeTry({ eventKey, pv, maxWorks }: { eventKey: string; pv: strin
           onClick={calc}
           className="w-full rounded-lg bg-brand-600 px-4 py-3 text-base font-bold text-white disabled:opacity-60"
         >
-          金額を見る
+          計算する
         </button>
       </div>
       {error && <p role="alert" className="text-sm font-bold text-navy-900">{error}</p>}
       {quote && (
         <div aria-live="polite" className="space-y-1">
-          <p className="text-2xl font-bold">{quote.total === 0 ? '出る作品を1つ以上入れてください' : `合計 ${yenJa(quote.total)}`}</p>
+          <p className="text-2xl font-bold">{quote.total === 0 ? '出演作品を1つ以上選択してください' : `合計 ${yenJa(quote.total)}`}</p>
           {quote.total > 0 && (
             <>
               <ul className="text-sm">
                 {quote.perPerson.map((p) => (
-                  <li key={p.idx}>{p.idx + 1}人目：{yenJa(p.amount)}{p.first ? '（1人目の扱い。協力チケット込み）' : ''}</li>
+                  <li key={p.idx}>{p.idx + 1}人目：{yenJa(p.amount)}{p.first ? '（1人目の料金・協力チケット込み）' : ''}</li>
                 ))}
               </ul>
-              <p className="text-sm">ご家族の中で、いちばんお得になる組み合わせで計算しています。</p>
+              <p className="text-sm">ご家族の中で、最もお得になる組み合わせで計算しています。</p>
             </>
           )}
         </div>
       )}
-      <p className="text-sm">特別な料金の方は、お申し込みのあとの金額が正しい金額です。</p>
+      <p className="text-sm">特別料金の対象の方は、お申し込み後にマイページに表示される金額が正式な金額となります。</p>
     </section>
   );
 }

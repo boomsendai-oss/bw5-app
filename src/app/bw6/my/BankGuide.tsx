@@ -26,8 +26,8 @@ export type BankGuideData = {
   restLine: string | null;
 };
 
-const bigBtnCls = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
-const subBtnCls = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 const copyBtnCls = 'shrink-0 rounded-lg border-2 border-navy-700 bg-white px-3 py-1 text-sm font-bold text-navy-700';
 
@@ -45,8 +45,8 @@ const BANK_HINTS: [string, string][] = [
 /** 「振り込みました」を押したあとの画面の文（D5 2-24。このまま使う） */
 export const TOLD_DONE_LINES = [
   'ご連絡ありがとうございます。お振込みを確認中です。',
-  '確認できましたら、メールでお知らせします。',
-  '確認中のあいだ、カードでお支払いになると、二重のお支払いになります。',
+  '確認でき次第、メールでお知らせいたします。',
+  '確認中にクレジットカードでお支払いいただくと、二重のお支払いになります。',
 ];
 
 /** 「振り込みました」の3つの欄（2-20・04 4-2）。初めの値：日＝今日・お名前＝空・金額＝今の残り（印があればその値） */
@@ -60,15 +60,15 @@ export function BankToldForm(props: { token: string; today: string; initialAmoun
   const [pending, startTransition] = useTransition();
 
   const send = () => {
-    if (date === '' || name.trim() === '' || amount.trim() === '') { setError('3つとも入れてください。'); return; }
-    if (date > today) { setError('お振込みの日に、今日より先の日は入れられません。'); return; }
+    if (date === '' || name.trim() === '' || amount.trim() === '') { setError('3つの項目をすべてご入力ください。'); return; }
+    if (date > today) { setError('お振込み日に、今日より後の日付は指定できません。'); return; }
     setError(null);
     startTransition(async () => {
       let r: Awaited<ReturnType<typeof markBankToldAction>>;
       try {
         r = await markBankToldAction(token, { date, name, amount });
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
         return;
       }
       if ('error' in r) { setError(r.error); return; }
@@ -81,7 +81,7 @@ export function BankToldForm(props: { token: string; today: string; initialAmoun
     <div className="space-y-3 rounded-xl border border-sand-300 bg-white p-4 text-navy-700">
       <p className="text-base font-bold">振り込みました</p>
       <label className="block text-sm font-bold">
-        お振込みの日
+        お振込み日
         <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className={`${RECITAL_INPUT_CLS} mt-1`} required />
       </label>
       <label className="block text-sm font-bold">
@@ -96,7 +96,7 @@ export function BankToldForm(props: { token: string; today: string; initialAmoun
           className={`${RECITAL_INPUT_CLS} mt-1`}
           required
         />
-        <span className="mt-1 block text-xs font-normal">通帳やアプリに出る、振り込んだ方のお名前</span>
+        <span className="mt-1 block text-xs font-normal">通帳やアプリに表示される、お振込みされた方のお名前</span>
       </label>
       <label className="block text-sm font-bold">
         金額（円）
@@ -115,7 +115,7 @@ export function BankToldForm(props: { token: string; today: string; initialAmoun
       </button>
       {onCancel && (
         <button type="button" className={subBtnCls} disabled={pending} onClick={onCancel}>
-          もどる
+          戻る
         </button>
       )}
     </div>
@@ -158,7 +158,7 @@ export function BankGuide(props: {
 
         <div>
           <p>
-            お振込み金額　<span className="font-bold">{yenJa(guide.amount)}</span>（ちょうどの金額でお願いします）
+            お振込み金額　<span className="font-bold">{yenJa(guide.amount)}</span>（金額ちょうどでお願いいたします）
           </p>
           <p>お振込み期限　{guide.payDueLong}</p>
         </div>
@@ -176,8 +176,8 @@ export function BankGuide(props: {
         </p>
 
         <div>
-          <p>「振込依頼人名」（お振込みをする方のお名前のらん）の頭に、</p>
-          <p>整理番号を足してください。</p>
+          <p>「振込依頼人名」（お振込みされる方のお名前の欄）の先頭に、</p>
+          <p>整理番号を入れてください。</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pl-4">
@@ -185,21 +185,21 @@ export function BankGuide(props: {
           <button type="button" className={copyBtnCls} onClick={copy}>
             コピーする
           </button>
-          {copied && <span className="text-sm">写しました</span>}
+          {copied && <span className="text-sm">コピーしました</span>}
         </div>
 
         <ul className="space-y-1">
-          <li>・お名前は、口座のお名前のままでかまいません。数字4つを、前に足すだけです。</li>
-          <li>・空白は、あっても無くてもかまいません。</li>
+          <li>・お名前は口座のお名前のままで構いません。先頭に4桁の数字を加えるだけです。</li>
+          <li>・空白はあってもなくても構いません。</li>
           <li>
-            ・らんの名前は、銀行によって「振込人名」「ご依頼人名」のこともあります。
+            ・欄の名前は、銀行によって「振込人名」「ご依頼人名」となっている場合もあります。
             <br />
-            　「メッセージ」や「メモ」のらんではありません。
+            　「メッセージ」や「メモ」の欄ではありません。
           </li>
         </ul>
 
         <details className="rounded-lg border border-sand-200 bg-sand-50 px-3 py-2">
-          <summary className="cursor-pointer font-bold">銀行ごとの、お名前を変える場所</summary>
+          <summary className="cursor-pointer font-bold">銀行ごとの、依頼人名の変更方法</summary>
           <ul className="mt-2 space-y-1 text-sm">
             {BANK_HINTS.map(([bank, where]) => (
               <li key={bank}>
@@ -207,28 +207,28 @@ export function BankGuide(props: {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-sm">限度額の引き上げに日がかかるときは、カードでもお支払いいただけます</p>
+          <p className="mt-2 text-sm">振込限度額の引き上げに日数がかかる場合は、クレジットカードでもお支払いいただけます</p>
         </details>
 
         <div>
-          <p>銀行の画面でお名前を変えられないときは、そのままお振込みください。</p>
-          <p>振り込み直しは、要りません。</p>
-          <p>お振込みのあと、このページの「振り込みました」を押して、</p>
-          <p>お振込みの日・お名前・金額を教えてください。</p>
+          <p>銀行の画面でお名前を変更できない場合は、そのままお振込みください。</p>
+          <p>お振込みのやり直しは不要です。</p>
+          <p>お振込み後、このページの「振り込みました」を押して、</p>
+          <p>お振込み日・お名前・金額をお知らせください。</p>
         </div>
 
         <ul className="space-y-1">
-          <li>・ご家族のほかの方が振り込むときは、整理番号と金額をお伝えください。</li>
-          <li>・ごきょうだいの分は、同じ整理番号で、まとめて1回でかまいません。</li>
-          <li>・振込手数料は、ご負担をお願いします。</li>
-          <li>・夜や休日のお振込みは、次の営業日のあつかいになることがあります。</li>
-          <li>・現金でのお振込みは、銀行の店の ATM か窓口からになります。</li>
-          <li>・このページから、カードでもお支払いいただけます。</li>
+          <li>・ご家族の別の方がお振込みされる場合は、整理番号と金額をお伝えください。</li>
+          <li>・ごきょうだいの分は、同じ整理番号でまとめて1回のお振込みで構いません。</li>
+          <li>・振込手数料は、お客様のご負担となります。</li>
+          <li>・夜間・休日のお振込みは、翌営業日の扱いになる場合があります。</li>
+          <li>・現金でのお振込みは、銀行の店舗の ATM または窓口からとなります。</li>
+          <li>・このページから、クレジットカードでもお支払いいただけます。</li>
         </ul>
 
         <div>
-          <p>ご入金の確認には、ふだん1〜2日、土日や祝日をはさむと数日かかることがあります。</p>
-          <p>確認できましたら、メールでお知らせします。</p>
+          <p>ご入金の確認には通常1〜2日、土日祝日をはさむと数日かかることがあります。</p>
+          <p>確認でき次第、メールでお知らせいたします。</p>
           {guide.restLine && <p>{guide.restLine}</p>}
         </div>
       </div>
@@ -255,7 +255,7 @@ export function BankGuide(props: {
         </button>
       ))}
       <button type="button" className={subBtnCls} disabled={pending} onClick={onCard}>
-        カードで払う
+        クレジットカードで支払う
       </button>
     </div>
   );

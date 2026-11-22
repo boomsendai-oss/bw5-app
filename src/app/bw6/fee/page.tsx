@@ -28,7 +28,7 @@ export default async function Bw6FeePage({ searchParams }: { searchParams: Promi
       </Link>
       <header>
         <p className="text-sm font-bold text-brand-700">{event.title}</p>
-        <h1 className="mt-1 text-2xl font-bold">料金の早見</h1>
+        <h1 className="mt-1 text-2xl font-bold">料金表</h1>
       </header>
       <FeeTable table={table} payDue={s.pay_due} extraCostsText={s.extra_costs_text} />
       <FeeTry eventKey={ctx.eventKey} pv={ctx.pv} maxWorks={s.max_works_per_person} />

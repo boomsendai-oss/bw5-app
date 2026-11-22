@@ -15,43 +15,43 @@ export type MyTopInput = {
 
 type PayState = 'hidden' | 'before' | 'preparing' | 'refund_hold' | 'show';
 
-const TENTATIVE_LINE = 'いまは『仮受付』です。お支払いが済むと、『申込完了』になります。';
-const MAYBE_LINE = '迷っている作品がある方は、決まってからお支払いください。お支払いのあとは、お返しできません。';
-const OVERDUE_HEAD = 'お支払いの期限が過ぎました。お申し込みは、まだ完了していません。';
-const OVERDUE_PAY = '下の『払う』から、今もお支払いいただけます。';
+const TENTATIVE_LINE = '現在「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。';
+const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
+const OVERDUE_HEAD = 'お支払い期限を過ぎています。お申し込みはまだ完了していません。';
+const OVERDUE_PAY = '下の「お支払いへ進む」から、引き続きお支払いいただけます。';
 const BANK_DAYS_LINE =
-  'お振込みずみのときは、ご入金の確認に、ふだん1〜2日、土日や祝日をはさむと数日かかることがあります。確認できましたら、メールでお知らせします。';
+  'お振込み済みの場合、ご入金の確認には通常1〜2日、土日祝日をはさむと数日かかることがあります。確認でき次第、メールでお知らせいたします。';
 
 /** 「お支払いずみの分」の文（払ったあとにへらした）。2/1 からは「スタッフが作品を足したときは」の文（5-5） */
 function overpaidLine(x: MyTopInput): string {
   const use = x.afterChangeClose
-    ? 'スタッフが作品を足したときは、その分に当てます'
-    : `${slashDate(x.changeClose)}までに作品を足すと、その分に当てられます`;
-  return `お支払いずみ ${yenJa(x.m.paid)}／今のお申し込み ${yenJa(x.m.total)}。差の ${yenJa(x.m.overpaid)}は、${use}。お返しはできません。`;
+    ? 'スタッフが作品を追加した際に、その分に充当いたします'
+    : `${slashDate(x.changeClose)}までに作品を追加された場合、その分に充当いたします`;
+  return `お支払い済み ${yenJa(x.m.paid)}／現在のお申し込み ${yenJa(x.m.total)}。差額の ${yenJa(x.m.overpaid)}は、${use}。ご返金はいたしかねます。`;
 }
 
 /** いちばん上の文（世帯の言葉の下に出す） */
 export function myTopLines(x: MyTopInput): string[] {
   if (x.view === 'none') {
-    return x.m.overpaid > 0 ? [overpaidLine(x)] : ['お支払いはありません。出たいお気持ちがあるときは、公式LINEでお知らせください。'];
+    return x.m.overpaid > 0 ? [overpaidLine(x)] : ['お支払いはありません。出演をご希望の場合は、公式LINEでお知らせください。'];
   }
   const overdue = x.todayYmd > x.payDue.slice(0, 10) && x.m.remaining > 0;
   const dueOrOverdue = overdue
     ? [x.payShown === false ? OVERDUE_HEAD : OVERDUE_HEAD + OVERDUE_PAY, ...(x.payMethod === 'bank' ? [BANK_DAYS_LINE] : [])]
-    : [`お支払いは、${jpDate(x.payDue)}までです。今すぐでも、あとからでも大丈夫です。`];
+    : [`お支払い期限は${jpDate(x.payDue)}です。期限までの都合のよい時にお支払いください。`];
 
   switch (x.view) {
     case 'tentative':
       if (!x.hasIn && x.hasMaybe) {
-        return ['いまは『仮受付』です。', `迷っている作品を、${jpDate(x.changeClose)}までに決めてください。`, '出る作品が決まったら、ここからお支払いいただけます。'];
+        return ['現在「仮受付」です。', `検討中の作品は、${jpDate(x.changeClose)}までに出演の有無をお決めください。`, '出演する作品が決まりましたら、こちらからお支払いいただけます。'];
       }
       return [...dueOrOverdue, TENTATIVE_LINE, ...(x.hasMaybe ? [MAYBE_LINE] : [])];
     case 'complete_extra':
-      return [`追加分のお支払いは ${yenJa(x.m.remaining)}です。${jpDate(x.payDue)}までにお支払いください。今のお申し込みは、そのままです。`];
+      return [`追加分のお支払いは ${yenJa(x.m.remaining)}です。${jpDate(x.payDue)}までにお支払いください。現在のお申し込みはそのまま有効です。`];
     case 'complete': {
-      const lines = ['お申し込みが完了しました'];
+      const lines = ['お申し込みが完了しました。'];
       if (x.m.overpaid > 0) lines.push(overpaidLine(x));
-      else if (x.m.total === 0 && x.hasIn) lines.push('お支払いはありません');
+      else if (x.m.total === 0 && x.hasIn) lines.push('お支払いはありません。');
       return lines;
     }
   }
@@ -61,8 +61,8 @@ export function myTopLines(x: MyTopInput): string[] {
 export function closedNotice(x: { afterChangeClose: boolean; remaining: number; payDue: string; changeClose: string }): string[] {
   if (!x.afterChangeClose) return [];
   return [
-    `お申し込みと変更の受付は、${jpDate(x.changeClose)}で終わりました。中身を変えたいときは、公式LINEでお知らせください。`,
-    ...(x.remaining > 0 ? [`お支払いは、${jpDate(x.payDue)}までです。`] : []),
+    `お申し込みと変更の受付は、${jpDate(x.changeClose)}で終了しました。内容の変更をご希望の場合は、公式LINEでお知らせください。`,
+    ...(x.remaining > 0 ? [`お支払い期限は${jpDate(x.payDue)}です。`] : []),
   ];
 }
 
@@ -70,16 +70,16 @@ export function closedNotice(x: { afterChangeClose: boolean; remaining: number; 
 export function nextTodos(x: { payState: PayState; remaining: number; payDue: string; hasMaybe: boolean; canEditWorks: boolean; changeClose: string }): string[] {
   const out: string[] = [];
   if (x.payState === 'show' && x.remaining > 0) out.push(`お支払い（${jpDate(x.payDue)}まで）`);
-  if (x.hasMaybe && x.canEditWorks) out.push(`迷っている作品を決める（${jpDate(x.changeClose)}まで）`);
+  if (x.hasMaybe && x.canEditWorks) out.push(`検討中の作品の出演を決める（${jpDate(x.changeClose)}まで）`);
   return out.slice(0, 3);
 }
 
 /** 「払う」の置き場に、ボタンの代わりに出す文（K224・K207）。出す文が無ければ null */
 export function payAreaText(state: PayState, payOpenAt: string): string | null {
   switch (state) {
-    case 'before': return `お支払いは ${jpDate(payOpenAt)}から`;
-    case 'preparing': return 'お支払いは、準備中です';
-    case 'refund_hold': return 'お預かりしている分があります。スクールからご連絡します';
+    case 'before': return `お支払いは${jpDate(payOpenAt)}から受け付けます`;
+    case 'preparing': return 'お支払いの受付は準備中です';
+    case 'refund_hold': return 'お預かりしている金額があります。スクールよりご連絡いたします';
     default: return null;
   }
 }
@@ -104,7 +104,7 @@ export function longJpDate(ymd: string): string {
 export function bankRestLine(from: string, to: string, todayYmd: string): string | null {
   if (!isIsoDate(from) || !isIsoDate(to)) return null;
   if (todayYmd > to) return null;
-  return `${jpDate(from)}〜${jpDate(to)}のお振込みは、${jpDate(shiftDays(to, 1))}からじゅんに確認します。`;
+  return `${jpDate(from)}〜${jpDate(to)}のお振込みは、${jpDate(shiftDays(to, 1))}から順に確認いたします。`;
 }
 
 /**
@@ -117,9 +117,9 @@ export function bankProgressLines(x: {
 }): string[] {
   if (x.toldAt != null) {
     const ms = Date.parse(x.toldAt);
-    const lines = [Number.isNaN(ms) ? 'ご連絡を受けました' : `${jpDate(todayJst(new Date(ms)))} ご連絡を受けました`, '確認中'];
+    const lines = [Number.isNaN(ms) ? 'ご連絡を承りました' : `${jpDate(todayJst(new Date(ms)))} ご連絡を承りました`, '確認中'];
     const told = x.toldAmount ?? 0;
-    if (x.remaining > told) lines.push(`お振込み ${yenJa(told)}（確認中）／のこり ${yenJa(x.remaining - told)}`);
+    if (x.remaining > told) lines.push(`お振込み ${yenJa(told)}（確認中）／残額 ${yenJa(x.remaining - told)}`);
     return lines;
   }
   if (x.lastBank && isIsoDate(x.lastBank.date)) return [`${jpDate(x.lastBank.date)}に ${yenJa(x.lastBank.amount)}を確認しました`];

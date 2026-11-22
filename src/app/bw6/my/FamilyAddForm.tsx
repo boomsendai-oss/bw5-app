@@ -14,16 +14,16 @@ import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { WorkCard } from '@/components/recital/WorkCard';
 import { previewFamilyAddAction, saveFamilyAddAction, type FamilyAddInput } from './actions';
 
-const btnPrimary = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
+const btnPrimary = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
 const btnSecondary = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 const stopCls = 'rounded-xl border-2 border-brand-600 bg-brand-50 p-4 text-sm font-bold leading-relaxed text-navy-700';
 const errCls = 'mt-1 block text-sm font-bold text-red-700';
-const FAMILY_BEST_LINE = 'ご家族の中で、いちばんお得になる組み合わせで計算しています。';
-const FAILED = 'もう一度押してください';
+const FAMILY_BEST_LINE = 'ご家族の中で、最もお得になる組み合わせで計算しています。';
+const FAILED = '処理できませんでした。もう一度お試しください。';
 // 家庭に見える文（仮。12/8 に TARO が見る）
-const DONE_TEXT = 'ご家族を足しました。変更の控えをメールでお送りします。';
-const REPLAY_TEXT = 'ご家族は、もう足してあります。';
+const DONE_TEXT = 'ご家族を追加しました。変更内容の控えをメールでお送りします。';
+const REPLAY_TEXT = 'ご家族は、すでに追加されています。';
 
 type Choice = 'in' | 'maybe' | 'out';
 type Preview = { totalBefore: number; totalAfter: number; remainingAfter: number };
@@ -121,7 +121,7 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
       <div className="space-y-3">
         {done && <p className={msgCls}>{done}</p>}
         <button type="button" className={btnSecondary} onClick={() => { setOpen(true); setDone(null); }}>
-          ご家族を足す
+          ご家族を追加する
         </button>
       </div>
     );
@@ -142,7 +142,7 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
 
   return (
     <div className="space-y-4">
-      <p className="text-xs">パンフレットとエンドロールに載ります</p>
+      <p className="text-xs">パンフレットとエンドロールに掲載します</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="姓" error={fe('lastName')}>
           <input type="text" className={RECITAL_INPUT_CLS} value={d.lastName} onChange={(e) => update((x) => ({ ...x, lastName: e.target.value }))} />
@@ -173,16 +173,16 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
             {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((x) => <option key={x} value={x}>{Number(x)}日</option>)}
           </select>
         </div>
-        <p className="mt-1 text-xs">生年月日は、学年べつの名簿、控室の部屋分け、会員の確認に使います</p>
+        <p className="mt-1 text-xs">生年月日は、学年別の名簿、控室の割り当て、会員情報の確認に使用します</p>
         {fe('birthday') && <p className={errCls}>{fe('birthday')}</p>}
       </div>
-      <Field label="Instagram（任意）" hint="お子さまのアカウントが無いときは、保護者の方のものでもかまいません（どなたのものか、書いてください）。">
+      <Field label="Instagram（任意）" hint="お子さまのアカウントがない場合は、保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。">
         <input type="text" autoCapitalize="none" autoCorrect="off" className={RECITAL_INPUT_CLS} value={d.instaHandle} placeholder="@boom_sendai（母）" onChange={(e) => update((x) => ({ ...x, instaHandle: e.target.value }))} />
       </Field>
 
       <div className="space-y-2">
-        <span className="block text-sm font-bold">作品をえらぶ（1人{maxWorks}作品まで）</span>
-        <p className="text-xs leading-relaxed">分からないときは、『まだ迷っている』で大丈夫です。あとから変えられます。</p>
+        <span className="block text-sm font-bold">出演作品の選択（お1人{maxWorks}作品まで）</span>
+        <p className="text-xs leading-relaxed">迷われている場合は「検討中」をお選びください。あとから変更いただけます。</p>
         {works.map((w) => {
           const v = d.works[w.id] ?? 'out';
           return (
@@ -199,9 +199,9 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
       </div>
 
       {tshirtSizes.length > 0 && (
-        <Field label="Tシャツのサイズ" hint="色は、デザインが決まったらお知らせします" error={fe('tshirtSize')}>
+        <Field label="Tシャツのサイズ" hint="色は、デザインが決まり次第お知らせします" error={fe('tshirtSize')}>
           <select className={RECITAL_INPUT_CLS} value={d.tshirtSize ?? ''} onChange={(e) => update((x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
-            <option value="">あとで決める</option>
+            <option value="">あとで選ぶ</option>
             {tshirtSizes.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </Field>
@@ -209,10 +209,10 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
 
       {samePerson && (
         <div className={stopCls}>
-          <p>同じお名前・同じ生年月日のお申し込みが、もうあります。ご家族が申し込んでいないか、確かめてください。</p>
+          <p>同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。</p>
           <label className="mt-3 flex items-center gap-3">
             <input type="checkbox" className="h-5 w-5 accent-navy-700" checked={confirmSame} onChange={(e) => { setConfirmSame(e.target.checked); setPreview(null); }} />
-            それでも進む
+            このまま進む
           </label>
         </div>
       )}
@@ -220,13 +220,13 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
 
       {!preview && (
         <button type="button" className={btnSecondary} disabled={busy || chosen === 0 || (samePerson && !confirmSame)} onClick={look}>
-          金額を見る
+          追加後の金額を確認する
         </button>
       )}
       {preview && (
         <div className="space-y-3 rounded-xl border border-sand-300 bg-sand-100 p-4 text-navy-700">
           <p className="text-base font-bold">ご家族の合計　{yenJa(preview.totalBefore)} → {yenJa(preview.totalAfter)}</p>
-          <p className="text-base font-bold">足したあとのお支払いの残り　{yenJa(preview.remainingAfter)}</p>
+          <p className="text-base font-bold">追加後のお支払い残額　{yenJa(preview.remainingAfter)}</p>
           <p className="text-xs">{FAMILY_BEST_LINE}</p>
           <button type="button" className={btnPrimary} disabled={busy} onClick={save}>
             決定する
@@ -234,7 +234,7 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
         </div>
       )}
       <button type="button" className="block w-full text-center text-sm font-bold text-navy-700 underline" disabled={busy} onClick={() => { setOpen(false); setD(EMPTY); setPreview(null); setSamePerson(false); setConfirmSame(false); setError(null); setFieldErrors({}); }}>
-        やめる
+        キャンセル
       </button>
     </div>
   );

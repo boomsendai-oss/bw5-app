@@ -1,4 +1,4 @@
-// ⚠️ 公開ページ(認証なし)。理由: 公式LINE の『発表会』ボタン・申込フォームの画面0から開く「マイページのURLを送ります」。
+// ⚠️ 公開ページ(認証なし)。理由: 公式LINE の『発表会』ボタン・申込フォームの画面0から開く「マイページのURLの再送」。
 // 出すのはメールの欄とボタンだけ。答えはいつも同じ文で、申込があるかは出さない（resendUrlAction）。個人の情報を URL に載せない。
 import Link from 'next/link';
 import { getRecitalPublicContext } from '../context';
@@ -19,10 +19,10 @@ export default async function Bw6ResendPage({ searchParams }: { searchParams: Pr
       <Link href={`/bw6${ctx.qs}`} className="inline-block text-sm font-bold text-navy-700 underline">
         ← 発表会のページ
       </Link>
-      <h1 className="text-xl font-bold">マイページのURLを送ります</h1>
+      <h1 className="text-xl font-bold">マイページのURLの再送</h1>
       <ResendForm eventKey={ctx.eventKey} pv={ctx.pv} />
       <section className="space-y-3 rounded-xl border border-sand-200 bg-white p-4">
-        <p className="text-sm leading-relaxed">控えが届かないときは、公式LINEでお知らせください。</p>
+        <p className="text-sm leading-relaxed">メールが届かない場合は、公式LINEでお知らせください。</p>
         {lineUrl && (
           <a
             href={lineUrl}

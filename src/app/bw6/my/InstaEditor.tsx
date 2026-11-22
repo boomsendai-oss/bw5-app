@@ -9,7 +9,7 @@ import { updateInstaAction } from './actions';
 
 type Person = { id: number; name: string; insta: string | null };
 
-const btnCls = 'shrink-0 rounded-lg bg-navy-700 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
+const btnCls = 'shrink-0 rounded-xl bg-brand-600 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
 
 function PersonRow({ token, p, readOnly }: { token: string; p: Person; readOnly: boolean }) {
   const [value, setValue] = useState(p.insta ?? '');
@@ -33,7 +33,7 @@ function PersonRow({ token, p, readOnly }: { token: string; p: Person; readOnly:
     <div className="space-y-2">
       <p className="text-base font-bold">{p.name}さん</p>
       {readOnly ? (
-        <p className="text-sm">インスタ：{p.insta ?? '（なし）'}</p>
+        <p className="text-sm">Instagram：{p.insta ?? '（未登録）'}</p>
       ) : (
         <>
           <div className="flex gap-2">
@@ -44,7 +44,7 @@ function PersonRow({ token, p, readOnly }: { token: string; p: Person; readOnly:
               maxLength={100}
               autoCapitalize="none"
               autoCorrect="off"
-              aria-label={`${p.name}さんのインスタのアカウント`}
+              aria-label={`${p.name}さんのInstagramのアカウント`}
               onChange={(e) => setValue(e.target.value)}
             />
             <button type="button" className={btnCls} onClick={save} disabled={pending}>
@@ -60,18 +60,18 @@ function PersonRow({ token, p, readOnly }: { token: string; p: Person; readOnly:
 
 export function InstaEditor({ token, people, readOnly }: { token: string; people: Person[]; readOnly: boolean }) {
   return (
-    <section className="space-y-4 rounded-xl border border-sand-200 bg-white p-4 text-navy-700">
-      <h2 className="text-base font-bold">載せる名前・インスタ</h2>
+    <section className="space-y-4 rounded-2xl bg-white p-5 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+      <h2 className="border-l-[6px] border-brand-600 pl-3 text-xl font-black leading-tight">パンフレットの掲載名・Instagram</h2>
       <div className="space-y-1 text-sm leading-relaxed">
-        <p>発表会の投稿でタグ付けしてお知らせしたいので、Instagram をお持ちの方は、アカウントを入れてください（任意）</p>
-        <p>お子さまのアカウントが無いときは、保護者の方のものでもかまいません（どなたのものか、書いてください）。</p>
+        <p>発表会の投稿でタグ付けさせていただくため、Instagram をお持ちの方はアカウントをご登録ください（任意）。</p>
+        <p>お子さまのアカウントがない場合は、保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。</p>
       </div>
       {people.map((p) => (
         <PersonRow key={p.id} token={token} p={p} readOnly={readOnly} />
       ))}
       <div className="space-y-1 border-t border-sand-200 pt-3 text-xs leading-relaxed">
-        <p>お名前は、パンフレットとエンドロールに載ります。写真と映像は、パンフレットと、当日会場で流す映像・記録の映像に使います。</p>
-        <p>発表会の写真や映像は、スクールのSNS（Instagram など）でも使わせていただきます。事情のある方は、公式LINEでお知らせください。</p>
+        <p>お名前は、パンフレットとエンドロールに掲載します。写真・映像は、パンフレット、当日会場で上映する映像、記録映像に使用します。</p>
+        <p>発表会の写真・映像は、スクールのSNS（Instagram など）でも使用させていただきます。ご事情のある方は、公式LINEでお知らせください。</p>
       </div>
     </section>
   );

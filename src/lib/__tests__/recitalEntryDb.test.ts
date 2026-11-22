@@ -109,7 +109,7 @@ it('書き込みが SQLITE_BUSY で失敗したら busy の断り（何も書か
   const s = sub();
   sendRecitalMail.mockClear();
   txFault.next = Object.assign(new Error('SQLITE_BUSY: database is locked'), { code: 'SQLITE_BUSY' });
-  expect(await entry.submitEntry(s, NOW)).toEqual({ ok: false, code: 'busy', message: 'ただいま混み合っています。もう一度『送る』を押してください。二重にはなりません。' });
+  expect(await entry.submitEntry(s, NOW)).toEqual({ ok: false, code: 'busy', message: 'ただいま混み合っています。もう一度「送信する」を押してください。二重に登録されることはありません。' });
   expect(Number((await core.getOne('SELECT COUNT(*) n FROM recital_households WHERE submit_key=?', [s.submitKey])).n)).toBe(0);
   expect(sendRecitalMail).not.toHaveBeenCalled();
   // 同じ submit_key で押し直すと1つだけできる
@@ -160,7 +160,7 @@ it('seq の一意エラーも busy・ほかの例外は投げ直す', async () =
 it('同じメールでは作らず、もとの世帯へURLのメール', async () => {
   const a = await entry.submitEntry(sub({ contact: { ...sub().contact, email: 'same@example.com' } }), NOW);
   const b = await entry.submitEntry(sub({ contact: { ...sub().contact, email: 'same@example.com' } }), NOW);
-  expect(b).toMatchObject({ ok: false, code: 'same_email', message: 'このメールアドレスに、ご案内を送りました。メールをご確認ください。' });
+  expect(b).toMatchObject({ ok: false, code: 'same_email', message: 'このメールアドレスに、ご案内をお送りしました。メールをご確認ください。' });
   expect(sendRecitalMail).toHaveBeenCalledWith(expect.objectContaining({ kind: 'resend_url', householdId: a.ok && a.householdId }));
 });
 
@@ -236,7 +236,7 @@ it('入力のまちがいは invalid と欄ごとの文（メール・電話・�
     people: [kid({ birthday: '2027-01-01', tshirtSize: 'XXXXL', firstKana: 'イチ1' })],
     consentAccepted: false,
   }), NOW);
-  expect(r).toMatchObject({ ok: false, code: 'invalid', message: '入力を確かめてください。' });
+  expect(r).toMatchObject({ ok: false, code: 'invalid', message: '入力内容をご確認ください。' });
   const fe = (!r.ok && r.fieldErrors) || {};
   for (const k of ['contact.lastName', 'contact.lastKana', 'contact.email', 'contact.phone', 'people.0.birthday', 'people.0.tshirtSize', 'people.0.firstKana', 'consentAccepted']) expect(fe[k], k).toBeTruthy();
   expect(await entry.submitEntry(sub({ people: [] }), NOW)).toMatchObject({ ok: false, code: 'invalid' });
@@ -259,7 +259,7 @@ it('同じ電話は「家族ではない」なしで止まる／同じカナ＋�
   expect((await entry.submitEntry(sub({ contact: { ...sub().contact, phone: a.contact.phone }, confirmNotFamily: true }), NOW)).ok).toBe(true);
   const p = kid({ lastKana: 'オナジ', firstKana: 'ヒト', birthday: '2016-06-06' });
   await entry.submitEntry(sub({ people: [p] }), NOW);
-  expect(await entry.submitEntry(sub({ people: [p], confirmSamePerson: false }), NOW)).toMatchObject({ ok: false, code: 'same_person', message: '同じお名前・同じ生年月日のお申し込みが、もうあります。ご家族が申し込んでいないか、確かめてください。' });
+  expect(await entry.submitEntry(sub({ people: [p], confirmSamePerson: false }), NOW)).toMatchObject({ ok: false, code: 'same_person', message: '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。' });
 });
 
 it('same_phone では何も送らない', async () => {
@@ -272,12 +272,12 @@ it('same_phone では何も送らない', async () => {
 it('受付の状態：止めている／受付前／締切のあと', async () => {
   const { workIds: S } = await seedRecitalTestEvent('t-entry-st', { settings: { suspended: '1' } });
   const st = (now: Date) => entry.submitEntry(sub({ eventKey: 't-entry-st', people: [kid({ works: [{ workId: S.W01, status: 'in' }] })] }), now);
-  expect(await st(NOW)).toMatchObject({ ok: false, code: 'suspended', message: 'ただいま受付を止めています。再開までお待ちください' });
+  expect(await st(NOW)).toMatchObject({ ok: false, code: 'suspended', message: 'ただいま受付を一時停止しております。再開までお待ちください。' });
   await core.execute("UPDATE recital_settings SET value='0' WHERE event_key='t-entry-st' AND key='suspended'");
   await core.execute("UPDATE recital_settings SET value='2026-12-25 12:00' WHERE event_key='t-entry-st' AND key='entry_open_at'");
   expect(await st(NOW)).toMatchObject({ ok: false, code: 'before', message: '12月25日（金）12時から受け付けます' });
   await core.execute("UPDATE recital_settings SET value='2026-12-01 12:00' WHERE event_key='t-entry-st' AND key='entry_open_at'");
-  expect(await st(new Date('2027-01-31T15:00:00Z'))).toMatchObject({ ok: false, code: 'closed', message: '受付は終わりました。ご相談は公式LINEへ' });
+  expect(await st(new Date('2027-01-31T15:00:00Z'))).toMatchObject({ ok: false, code: 'closed', message: '受付は終了しました。ご相談は公式LINEへお寄せください。' });
   expect((await st(new Date('2027-01-31T14:59:00Z'))).ok).toBe(true);
 });
 
@@ -448,7 +448,7 @@ describe('足す例（払ったあと。05 5-5）', () => {
 });
 
 describe('へらす例（1人の世帯）', () => {
-  it('35,500→32,500（お支払いずみ 3,000）→35,500（当たる）→38,500（残り 3,000）', async () => {
+  it('35,500→32,500（お支払い済み 3,000）→35,500（当たる）→38,500（残り 3,000）', async () => {
     const id = await apply(['W01', 'W02', 'W03']); await pay(id, 35500);
     await set(id, P, 'W03', 'out');
     expect((await money(id)).m).toEqual({ total: 32500, paid: 35500, remaining: 0, overpaid: 3000 });
@@ -489,7 +489,7 @@ describe('場面 A〜E（05 5-5。Task 2 の it.each の13行を操作の並び�
     expect(await money(id)).toEqual({ m: { total: 32500, paid: 0, remaining: 32500, overpaid: 0 }, view: 'tentative' });
     expect(Number((await core.getOne('SELECT COUNT(*) n FROM recital_payments WHERE household_id=?', [id])).n)).toBe(0);
   });
-  it('E：兄1・妹1 34,500 → 払う → 兄が足す 37,500（妹が1人目・兄の base が 16,000→5,000）→ 妹をスタッフがやめる 32,500・お支払いずみ 2,000', async () => {
+  it('E：兄1・妹1 34,500 → 払う → 兄が足す 37,500（妹が1人目・兄の base が 16,000→5,000）→ 妹をスタッフがやめる 32,500・お支払い済み 2,000', async () => {
     const { id, pids } = await applyKids([{ in: ['W01'] }, { in: ['W02'] }]);
     await pay(id, 34500);
     const keep = (await active(id)).filter((r) => r[1] === 'coop_ticket' || (r[1] === 'tshirt' && r[2] === pids[0])).map((r) => r[0]);
@@ -510,12 +510,12 @@ describe('決まり', () => {
   });
   it('払ったあと、その人の最後の「出る」はボタンでなく LINE（迷っているが残っていても）', async () => {
     const id = await apply(['W01'], ['W02']); await pay(id, 26500);
-    expect(await set(id, P, 'W01', 'out')).toMatchObject({ ok: false, code: 'last_work', message: '出演を全部やめるときは、公式LINEでお知らせください。' });
+    expect(await set(id, P, 'W01', 'out')).toMatchObject({ ok: false, code: 'last_work', message: 'すべての出演を取り消す場合は、公式LINEでお知らせください。' });
     expect((await set(id, P, 'W01', 'out', 'staff')).ok).toBe(true);
   });
   it('家庭は5作品で止まる／スタッフは通る', async () => {
     const id = await apply(['W01', 'W02', 'W03', 'W04', 'W05']);
-    expect(await set(id, P, 'W06', 'in')).toMatchObject({ ok: false, code: 'max_works', message: '1人5作品までです。' });
+    expect(await set(id, P, 'W06', 'in')).toMatchObject({ ok: false, code: 'max_works', message: 'お1人5作品までお申し込みいただけます。' });
     expect((await set(id, P, 'W06', 'in', 'staff')).ok).toBe(true);
   });
   it('adjust の行は作り直しで残る', async () => {
@@ -667,11 +667,11 @@ describe('person_add（家族を足す）', () => {
     const id = await apply(['W01']);
     const before = await core.getAll('SELECT id FROM recital_people WHERE household_id=?', [id]);
     const r1 = await add(id, newKid({ birthday: '2026-12-21' }));
-    expect(r1).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { birthday: '生年月日を確かめてください' } });
+    expect(r1).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { birthday: '生年月日をご確認ください' } });
     const six = ['W01', 'W02', 'W03', 'W04', 'W05', 'W06'].map((c) => ({ workId: W[c], status: 'in' as const }));
-    expect(await add(id, newKid({ works: six }))).toMatchObject({ ok: false, code: 'max_works', message: '1人5作品までです。' });
+    expect(await add(id, newKid({ works: six }))).toMatchObject({ ok: false, code: 'max_works', message: 'お1人5作品までお申し込みいただけます。' });
     for (const c of ['W09', 'W10', 'W12']) {
-      expect(await add(id, newKid({ works: [{ workId: W[c], status: 'in' }] }))).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選べない作品があります' } });
+      expect(await add(id, newKid({ works: [{ workId: W[c], status: 'in' }] }))).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選択できない作品が含まれています' } });
     }
     expect(await add(id, newKid({ lastKana: 'abc' }))).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { lastKana: 'カタカナで入力してください' } });
     expect(await core.getAll('SELECT id FROM recital_people WHERE household_id=?', [id])).toHaveLength(before.length);
@@ -834,7 +834,7 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
   });
 
   it('メールの形がちがえば invalid（空でなければ形を見る）', async () => {
-    expect(await entry.submitEntryByStaff(withEmail('abc'), X, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'contact.email': 'メールアドレスの形で入力してください' } });
+    expect(await entry.submitEntryByStaff(withEmail('abc'), X, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'contact.email': 'メールアドレスを正しい形式で入力してください' } });
   });
 
   it('同じメールの世帯があれば same_email（URL のメールは送らない）', async () => {
@@ -874,7 +874,7 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
     expect(r).toMatchObject({ ok: true, total: 32500 });
     for (const c of ['W09', 'W12']) {
       expect(await entry.submitEntryByStaff(ssub({ people: [skid({ works: [{ workId: S[c], status: 'in' }] })] }), X, AFTER))
-        .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '選べない作品があります' } });
+        .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '選択できない作品が含まれています' } });
     }
     // 家庭のフォームは今までどおり form かつ open だけ
     expect(await entry.submitEntry(sub({ eventKey: EV, people: [kid({ works: [{ workId: S.W10, status: 'in' }] })] }), NOW)).toMatchObject({ ok: false, code: 'invalid' });
@@ -909,7 +909,7 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
     if (!r.ok) throw new Error('作れていない');
     const p = { lastName: 'テスト', firstName: 'スタ', lastKana: 'テスト', firstKana: 'スタフタス', birthday: '2017-01-01', category: 'student' as const, tshirtSize: null, instaHandle: null, works: [{ workId: S.W10, status: 'in' as const }, { workId: S.W07, status: 'in' as const }] };
     expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: p }], { actor: 'family', by: 'family', now: NOW, dryRun: true }))
-      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選べない作品があります' } });
+      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: '選択できない作品が含まれています' } });
     expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: p }], { actor: 'TARO', by: 'staff', reason: 'LINE', now: AFTER }))
       .toMatchObject({ ok: true, totalBefore: 26500, totalAfter: 37500 });
   });

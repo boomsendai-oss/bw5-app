@@ -22,7 +22,7 @@ export type EntryActionResult =
   | Extract<SubmitResult, { ok: false }>
   | { ok: false; code: 'rate'; message: string };
 
-const INVALID_PAGE = 'このページからは送れません。';
+const INVALID_PAGE = 'このページからは送信できません。';
 const MAX_PEOPLE = 10;
 
 async function ip(): Promise<string> {

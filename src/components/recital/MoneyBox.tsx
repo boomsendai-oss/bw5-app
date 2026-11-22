@@ -1,6 +1,7 @@
 // BW6 発表会のマイページの「金額とお支払い」（04 4-2）。お支払いの所は、いつもページのいちばん上に置く。
 // 文は呼ぶ側が作って渡す（いちばん上の文は recitalMyPage.ts の myTopLines、払うの置き場の文は payAreaText）。
 // children は「払う」を入れる口（Task 21）。ここには電話・メール・生年月日を渡さない（R-66）。
+// 見た目は 11/22 TARO「読みやすさ重視」：いまの状態・残りの金額・払うボタンが3秒でわかるように大きく。内わけは たたむ。
 import type { ReactNode } from 'react';
 import type { MoneySummary } from '@/lib/recital';
 import { jpDate, yenJa } from '@/lib/recitalPublic';
@@ -22,63 +23,73 @@ export type MoneyBoxProps = {
 
 export function MoneyBox(props: MoneyBoxProps) {
   const { refCode, viewLabel, lines, money, breakdown, lastPaid, manyPeople, hasMaybe, payText, children } = props;
+  const done = money.remaining <= 0 && money.total > 0;
   return (
-    <section className="space-y-4 rounded-xl border border-sand-200 bg-white p-4 text-navy-700">
-      <p className="text-sm">
-        あなたの整理番号 <span className="text-lg font-bold tracking-wider">{refCode}</span>
-      </p>
-      <p className="text-2xl font-bold">{viewLabel}</p>
+    <section className="space-y-4 rounded-2xl bg-white p-5 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+      <div className="flex items-center justify-between gap-3">
+        <span className={`rounded-full px-4 py-1.5 text-lg font-black ${done ? 'bg-brand-600 text-white' : 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'}`}>
+          {viewLabel}
+        </span>
+        <span className="text-right text-xs text-navy-700/70">
+          整理番号
+          <span className="ml-1 text-base font-black tracking-wider text-navy-700">{refCode}</span>
+        </span>
+      </div>
+
       {lines.length > 0 && (
-        <div className="space-y-2 text-base leading-relaxed">
+        <div className="space-y-1.5 text-base leading-relaxed">
           {lines.map((l, i) => (
             <p key={i}>{l}</p>
           ))}
         </div>
       )}
 
-      <div className="border-t border-sand-200 pt-3">
-        <p className="text-sm font-bold">ご家族の合計</p>
-        <p className="text-3xl font-bold">{yenJa(money.total)}</p>
-        {manyPeople && <p className="mt-1 text-xs">ご家族の中で、いちばんお得になる組み合わせで計算しています。</p>}
-        {hasMaybe && <p className="mt-1 text-xs">迷っている作品は、金額に入っていません。</p>}
+      <div className={`rounded-2xl px-4 py-4 text-center ${done ? 'bg-brand-50' : 'bg-amber-50 ring-1 ring-amber-200'}`}>
+        <p className="text-sm font-bold">{done ? 'お支払いは完了しています' : 'お支払い残額'}</p>
+        <p className="text-5xl font-black tabular-nums leading-tight">{yenJa(money.remaining)}</p>
+        <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-0.5 text-sm [&>span]:whitespace-nowrap">
+          <span>
+            ご家族の合計 <span className="font-bold tabular-nums">{yenJa(money.total)}</span>
+          </span>
+          <span>
+            お支払い済み <span className="font-bold tabular-nums">{yenJa(money.paid)}</span>
+          </span>
+        </div>
+        {hasMaybe && <p className="mt-1 text-xs font-bold">検討中の作品は、金額に含まれていません。</p>}
+        {lastPaid && (
+          <p className="mt-1 text-xs">
+            {jpDate(lastPaid.paidOn)} {METHOD_LABEL[lastPaid.method] ?? lastPaid.method} でお支払い
+          </p>
+        )}
       </div>
-
-      {breakdown.length > 0 && (
-        <div className="space-y-3">
-          {breakdown.map((b, i) => (
-            <div key={i}>
-              <p className="text-sm font-bold">{b.who}</p>
-              <ul className="mt-1 space-y-1 text-sm">
-                {b.items.map((it, j) => (
-                  <li key={j} className="flex justify-between gap-3">
-                    <span>{it.label}</span>
-                    <span className="shrink-0">{yenJa(it.amount)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <dl className="space-y-1 border-t border-sand-200 pt-3 text-sm">
-        <div className="flex justify-between gap-3">
-          <dt>お支払いずみ</dt>
-          <dd className="font-bold">{yenJa(money.paid)}</dd>
-        </div>
-        <div className="flex justify-between gap-3">
-          <dt>残り</dt>
-          <dd className="text-lg font-bold">{yenJa(money.remaining)}</dd>
-        </div>
-      </dl>
-      {lastPaid && (
-        <p className="text-sm">
-          {jpDate(lastPaid.paidOn)} {METHOD_LABEL[lastPaid.method] ?? lastPaid.method} でお支払い
-        </p>
-      )}
 
       {payText && <p className="rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-center text-base font-bold">{payText}</p>}
       {children}
+
+      {(breakdown.length > 0 || manyPeople) && (
+        <details className="group rounded-xl bg-sand-50 px-4 py-3 text-sm">
+          <summary className="cursor-pointer list-none font-bold">
+            <span className="mr-1 inline-block transition-transform group-open:rotate-90">▶</span>
+            金額の内訳を見る
+          </summary>
+          <div className="mt-3 space-y-3">
+            {breakdown.map((b, i) => (
+              <div key={i}>
+                <p className="font-bold">{b.who}</p>
+                <ul className="mt-1 space-y-1">
+                  {b.items.map((it, j) => (
+                    <li key={j} className="flex justify-between gap-3">
+                      <span>{it.label}</span>
+                      <span className="shrink-0 tabular-nums">{yenJa(it.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {manyPeople && <p className="text-xs">ご家族の中で、最もお得になる組み合わせで計算しています。</p>}
+          </div>
+        </details>
+      )}
     </section>
   );
 }

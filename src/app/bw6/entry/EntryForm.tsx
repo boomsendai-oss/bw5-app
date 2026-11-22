@@ -43,13 +43,13 @@ const boxCls = 'rounded-xl border border-sand-200 bg-white p-4';
 const stopCls = 'rounded-xl border-2 border-brand-600 bg-brand-50 p-4 text-sm font-bold leading-relaxed text-navy-700';
 const errCls = 'mt-1 text-sm font-bold text-red-700';
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
-const MAYBE_LINE = '迷っている作品がある方は、決まってからお支払いください。お支払いのあとは、お返しできません。';
-const STOP_SAME_EMAIL = 'もうお申し込みがあります。マイページのURLをメールで送りました。';
+const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
+const STOP_SAME_EMAIL = 'すでにお申し込みがあります。マイページのURLをメールでお送りしました。';
 const SAME_PHONE_LINE = 'ご家族のお申し込みが、すでにあります。マイページをご確認ください。';
-const SAME_PERSON_LINE = '同じお名前・同じ生年月日のお申し込みが、もうあります。ご家族が申し込んでいないか、確かめてください。';
-const COOP_LINE = '協力チケットは、1家族に3枚です。ご家族やお友だちに渡せる入場券です。';
-const FAMILY_BEST_LINE = 'ご家族の中で、いちばんお得になる組み合わせで計算しています。';
-const QUOTE_FAILED = '金額を出せませんでした。もう一度お試しください';
+const SAME_PERSON_LINE = '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。';
+const COOP_LINE = '協力チケットは1家族につき3枚です。ご家族・ご友人にお渡しいただける入場券です。';
+const FAMILY_BEST_LINE = 'ご家族の中で、最もお得になる組み合わせで計算しています。';
+const QUOTE_FAILED = '金額を計算できませんでした。もう一度お試しください。';
 
 let tempSeq = 0;
 function newPerson(): DraftPerson {
@@ -77,12 +77,12 @@ function personName(d: EntryDraft, p: DraftPerson): string {
 function fieldLabel(key: string, d: EntryDraft): string {
   const map: Record<string, string> = {
     lastName: '姓', firstName: '名', lastKana: 'セイ', firstKana: 'メイ', email: 'メールアドレス', phone: '電話番号',
-    birthday: '生年月日', isContact: '「連絡する人と同じ」', tshirtSize: 'Tシャツのサイズ', works: '作品', category: '区分',
+    birthday: '生年月日', isContact: '「連絡先の方と同じ」', tshirtSize: 'Tシャツのサイズ', works: '作品', category: '区分',
   };
   if (key === 'consentAccepted') return '同意';
-  if (key === 'people') return '出る人';
+  if (key === 'people') return '出演者';
   const c = /^contact\.(\w+)$/.exec(key);
-  if (c) return `連絡する人の${map[c[1]] ?? c[1]}`;
+  if (c) return `連絡先の方の${map[c[1]] ?? c[1]}`;
   const p = /^people\.(\d+)\.(\w+)$/.exec(key);
   if (p) {
     const person = d.people[Number(p[1])];
@@ -415,7 +415,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
 
   const backBtn = (onClick: () => void) => (
     <button type="button" onClick={onClick} className={btnSecondary}>
-      もどる
+      戻る
     </button>
   );
 
@@ -425,29 +425,29 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     body = (
       <section className="space-y-4">
         <div className={`${boxCls} space-y-3 text-sm leading-relaxed`}>
-          <p>お申し込みのときは、お支払いはありません。お支払いは、お申し込みのすぐあとから {jpDate(st.payDue)}まで、いつでもできます。お支払いいただいた時点で、お申し込み完了です。</p>
+          <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から {jpDate(st.payDue)}までの間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
           <p>
-            ごきょうだい・ご家族は、<strong>1回のお申し込みで、まとめて</strong>入れてください。別々に申し込むと、料金が高くなります。お子さま1人につき、お申し込みは1回です。ご家族で、どなたが申し込むかを決めてから、お進みください。
+            ごきょうだい・ご家族は、<strong>1回のお申し込みでまとめて</strong>ご登録ください。別々にお申し込みいただくと、ご家族の料金が適用されません。お申し込みはお子さま1人につき1回です。ご家族のどなたがお申し込みされるかをお決めのうえ、お進みください。
           </p>
-          <p>振りを見てから決めたい方は、『まだ迷っている』を選んでお申し込みください。{slashDate(st.changeCloseAt)}までに、マイページで『出る』に変えられます。お支払いは、決まってからで大丈夫です。期限は {jpDate(st.payDue)}です。</p>
+          <p>振付を見てから出演を決めたい方は、「検討中」を選んでお申し込みください。{slashDate(st.changeCloseAt)}までに、マイページで「出演する」に変更いただけます。お支払いは出演が決まってからで構いません（お支払い期限：{jpDate(st.payDue)}）。</p>
         </div>
         <button type="button" onClick={() => setShowFive((v) => !v)} className="text-sm font-bold text-navy-700 underline">
-          くわしくは、こちら
+          詳細はこちら
         </button>
         {showFive && <FiveLines lines={fiveLines} />}
         <div className="space-y-1 text-xs text-navy-700">
-          <p>途中でやめても、続きから入れられます</p>
-          <p>金額は、送る前に画面に出ます</p>
+          <p>入力の途中で中断しても、続きから再開できます</p>
+          <p>金額は、送信前に画面でご確認いただけます</p>
         </div>
         <button type="button" className={btnPrimary} onClick={() => go(1)}>
-          はじめる
+          入力をはじめる
         </button>
         <Link href={`/bw6/resend${qs}`} className="block text-center text-sm font-bold text-navy-700 underline">
-          もう申し込んだ方はこちら（お支払い・作品を足す・やめる）
+          お申し込み済みの方はこちら（お支払い・出演作品の追加・取り消し）
         </Link>
         <div className="flex justify-center gap-6 text-sm font-bold">
           <Link href={`/bw6/guide${qs}`} className="text-navy-700 underline">出演のご案内</Link>
-          <Link href={`/bw6/fee${qs}`} className="text-navy-700 underline">料金の早見</Link>
+          <Link href={`/bw6/fee${qs}`} className="text-navy-700 underline">料金表</Link>
         </div>
       </section>
     );
@@ -455,10 +455,10 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const c = draft.contact;
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">連絡する人</h2>
+        <h2 className="text-xl font-bold">ご連絡先</h2>
         <div className="space-y-1 text-sm leading-relaxed">
-          <p>お子さんが出るときは、保護者の方のことを書いてください。出演するご本人が大人の方は、ご本人のことを書いてください</p>
-          <p>高校生の方は、保護者の方と一緒に入れてください。</p>
+          <p>お子さまが出演される場合は、保護者の方の情報をご入力ください。ご本人が成人の場合は、ご本人の情報をご入力ください。</p>
+          <p>高校生の方は、保護者の方と一緒にご入力ください。</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="姓" error={err('lastName', 'contact.')}>
@@ -477,7 +477,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <Field label="メールアドレス" error={err('email', 'contact.')}>
           <input type="email" inputMode="email" autoComplete="email" className={RECITAL_INPUT_CLS} value={c.email} onChange={(e) => { setContact('email', e.target.value); setSameEmailStop(false); }} />
         </Field>
-        <Field label="電話番号" hint="本番の日につながる番号" error={err('phone', 'contact.')}>
+        <Field label="電話番号" hint="本番当日に連絡のつく番号" error={err('phone', 'contact.')}>
           <input type="tel" inputMode="tel" autoComplete="tel" className={RECITAL_INPUT_CLS} value={c.phone} onChange={(e) => setContact('phone', e.target.value)} />
         </Field>
         {sameEmailStop ? (
@@ -491,7 +491,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           </div>
         ) : (
           <button type="button" className={btnPrimary} disabled={busy} onClick={nextFrom1}>
-            つぎへ
+            次へ
           </button>
         )}
         {backBtn(() => go(0))}
@@ -510,7 +510,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const someoneElseIsContact = draft.people.some((x, i) => i !== personIdx && x.sameAsContact);
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">出る人{draft.people.length > 1 ? `（${personIdx + 1}人目）` : ''}</h2>
+        <h2 className="text-xl font-bold">出演者{draft.people.length > 1 ? `（${personIdx + 1}人目）` : ''}</h2>
         {!someoneElseIsContact && (
           <button
             type="button"
@@ -518,7 +518,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             aria-pressed={p.sameAsContact}
             onClick={() => updatePerson(personIdx, (x) => ({ ...x, sameAsContact: !x.sameAsContact }))}
           >
-            連絡する人と同じ{p.sameAsContact ? '（えらんでいます）' : ''}
+            ご連絡先の方と同じ{p.sameAsContact ? '（選択中）' : ''}
           </button>
         )}
         {err('sameAsContact', '') && <p className={errCls}>{errors.sameAsContact}</p>}
@@ -526,11 +526,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         {p.sameAsContact ? (
           <div className={`${boxCls} text-sm`}>
             <p className="font-bold">{draft.contact.lastName} {draft.contact.firstName}（{toKatakana(draft.contact.lastKana)} {toKatakana(draft.contact.firstKana)}）</p>
-            <p className="mt-1 text-xs">パンフレットとエンドロールに載ります</p>
+            <p className="mt-1 text-xs">パンフレットとエンドロールに掲載します</p>
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-xs">パンフレットとエンドロールに載ります</p>
+            <p className="text-xs">パンフレットとエンドロールに掲載します</p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="姓" error={err('lastName', `people.${personIdx}.`)}>
                 <input type="text" className={RECITAL_INPUT_CLS} value={p.lastName} onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, lastName: e.target.value }))} />
@@ -563,28 +563,28 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
               {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((d) => <option key={d} value={d}>{Number(d)}日</option>)}
             </select>
           </div>
-          <p className="mt-1 text-xs">生年月日は、学年べつの名簿、控室の部屋分け、会員の確認に使います</p>
+          <p className="mt-1 text-xs">生年月日は、学年別の名簿、控室の割り当て、会員情報の確認に使用します</p>
           {err('birthday', `people.${personIdx}.`) && <p className={errCls}>{err('birthday', `people.${personIdx}.`)}</p>}
         </div>
         <Field
           label="Instagram（任意）"
           hint={
             <>
-              発表会の投稿でタグ付けしてお知らせしたいので、Instagram をお持ちの方は、アカウントを入れてください（任意）
+              発表会の投稿でタグ付けさせていただくため、Instagram をお持ちの方はアカウントをご登録ください（任意）。
               <br />
-              お子さまのアカウントが無いときは、保護者の方のものでもかまいません（どなたのものか、書いてください）。
+              お子さまのアカウントがない場合は、保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。
             </>
           }
         >
           <input type="text" autoCapitalize="none" autoCorrect="off" className={RECITAL_INPUT_CLS} value={p.instaHandle} placeholder="@boom_sendai（母）" onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, instaHandle: e.target.value }))} />
         </Field>
         <button type="button" className={btnPrimary} onClick={nextFrom2}>
-          つぎへ
+          次へ
         </button>
         {backBtn(backFrom2)}
         {personIdx > 0 && (
           <button type="button" className="block w-full text-center text-sm font-bold text-navy-700 underline" onClick={removePerson}>
-            この人を消す
+            この出演者を削除する
           </button>
         )}
       </section>
@@ -595,14 +595,14 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const notice = workCountNotice(p);
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">作品をえらぶ（{personName(draft, p)}さん）</h2>
+        <h2 className="text-xl font-bold">出演作品の選択（{personName(draft, p)}さん）</h2>
         <div className="space-y-1 text-sm leading-relaxed">
-          <p>ふだん通っているクラスの作品をえらんでください。分からないときは、担当イントラに聞いてください</p>
-          <p>分からないときは、『まだ迷っている』で送って大丈夫です。あとから変えられます。</p>
-          <p>人数が少ないクラスは、他のクラスと合同での作品制作になる場合があります</p>
+          <p>通っているクラスの作品をお選びください。ご不明な場合は、担当インストラクターにおたずねください。</p>
+          <p>迷われている場合は「検討中」のまま送信いただけます。あとから変更いただけます。</p>
+          <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
         </div>
         <div className={`${boxCls} space-y-3`}>
-          <p className="text-sm font-bold">しぼる</p>
+          <p className="text-sm font-bold">絞り込み</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="曜日">
             {WEEKDAYS.map((d) => (
               <button
@@ -625,31 +625,31 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           )}
         </div>
         <div className="space-y-3">
-          {shownWorks.length === 0 && <p className="text-center text-sm">あてはまる作品がありません</p>}
+          {shownWorks.length === 0 && <p className="text-center text-sm">該当する作品がありません</p>}
           {shownWorks.map((w) => {
             const v = (p.works[w.id] as 'in' | 'maybe' | undefined) ?? 'out';
             return <WorkCard key={w.id} work={w} value={v} onChange={(x) => setWork(w.id, x)} disabled={limit && v === 'out'} />;
           })}
         </div>
         <p className="text-sm">
-          MOCCHINナンバーのお申し込みは、別のページです
+          MOCCHINナンバーのお申し込みは、別のページから承ります
           <Link href="/mocchin" className="ml-2 font-bold text-navy-700 underline">こちら</Link>
         </p>
         {notice && <p className={stopCls}>{notice}</p>}
         {errors.works && <p className={errCls}>{errors.works}</p>}
         {serverErrors[`people.${personIdx}.works`] && <p className={errCls}>{serverErrors[`people.${personIdx}.works`]}</p>}
         <div className={`${boxCls} space-y-2`}>
-          <p className="text-sm font-bold">ご家族の合計（いま）</p>
+          <p className="text-sm font-bold">ご家族の合計（現在）</p>
           <p className="text-3xl font-bold">{totalText}</p>
           {draft.people.length > 1 && <p className="text-xs">{FAMILY_BEST_LINE}</p>}
-          <p className="pt-2 text-sm font-bold">{personName(draft, p)}さんの内わけ</p>
+          <p className="pt-2 text-sm font-bold">{personName(draft, p)}さんの内訳</p>
           {lineList(personLines(personIdx))}
         </div>
         <button type="button" className={btnPrimary} onClick={nextFrom3}>
-          つぎへ
+          次へ
         </button>
         <button type="button" className={btnSecondary} onClick={addPerson}>
-          もう1人、家族を足す
+          ご家族をもう1人追加する
         </button>
         {backBtn(() => go(2))}
       </section>
@@ -658,17 +658,17 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     body = (
       <section className="space-y-4">
         <h2 className="text-xl font-bold">Tシャツ</h2>
-        <p className="text-sm">色は、デザインが決まったらお知らせします</p>
+        <p className="text-sm">色は、デザインが決まり次第お知らせします</p>
         {draft.people.map((p, i) => (
           <Field key={p.tempId} label={`${personName(draft, p)}さんのサイズ`} error={serverErrors[`people.${i}.tshirtSize`]}>
             <select className={RECITAL_INPUT_CLS} value={p.tshirtSize ?? ''} onChange={(e) => updatePerson(i, (x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
-              <option value="">あとで決める</option>
+              <option value="">あとで選ぶ</option>
               {st.tshirtSizes.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </Field>
         ))}
         <button type="button" className={btnPrimary} onClick={() => go(5)}>
-          つぎへ
+          次へ
         </button>
         {backBtn(() => go(3, draft.people.length - 1))}
       </section>
@@ -688,30 +688,30 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           ))}
           {householdLines.length > 0 && (
             <div className="border-t border-sand-200 pt-2">
-              <p className="text-sm font-bold">ご家族で</p>
+              <p className="text-sm font-bold">ご家族共通</p>
               {lineList(householdLines)}
             </div>
           )}
         </div>
         <div className="space-y-2 text-sm leading-relaxed">
-          <p>お申し込みのときは、お支払いはありません。お支払いは、お申し込みのすぐあとから {jpDate(st.payDue)}まで、いつでもできます。お支払いいただいた時点で、お申し込み完了です。</p>
+          <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から {jpDate(st.payDue)}までの間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
           <p>{FAMILY_BEST_LINE}</p>
           {coopLine && <p>{coopLine.label}。{COOP_LINE}</p>}
           {hasMaybe && quote && !quoteFailed && (
             <>
-              <p className="font-bold">迷っている作品は、金額に入っていません。出ると決めると {yenJa(quote.totalIfAllIn)} になります</p>
+              <p className="font-bold">検討中の作品は、金額に含まれていません。すべて出演する場合は {yenJa(quote.totalIfAllIn)} になります</p>
               <p>{MAYBE_LINE}</p>
             </>
           )}
         </div>
         {st.extraCostsText.trim() !== '' && (
           <div className={boxCls}>
-            <p className="text-sm font-bold">このほかにかかるもの</p>
+            <p className="text-sm font-bold">そのほかの費用</p>
             <p className="mt-1 whitespace-pre-line text-sm">{st.extraCostsText}</p>
           </div>
         )}
         <button type="button" className={btnPrimary} onClick={() => go(6)}>
-          つぎへ
+          次へ
         </button>
         {backBtn(() => (hasTshirt ? go(4) : go(3, draft.people.length - 1)))}
       </section>
@@ -727,7 +727,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <h2 className="text-xl font-bold">確認と同意</h2>
         <div className={`${boxCls} space-y-2`}>
           <div className="flex items-center justify-between">
-            <p className="text-sm font-bold">連絡する人</p>
+            <p className="text-sm font-bold">ご連絡先</p>
             <button type="button" className={btnSmall} onClick={() => go(1)}>直す</button>
           </div>
           <p className="text-sm">{c.lastName} {c.firstName}（{toKatakana(c.lastKana)} {toKatakana(c.firstKana)}）</p>
@@ -742,12 +742,12 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             </div>
             <p>生年月日：{p.birthday}</p>
             {p.instaHandle.trim() && <p>Instagram：{p.instaHandle.trim()}</p>}
-            {hasTshirt && <p>Tシャツ：{p.tshirtSize ?? 'あとで決める'}</p>}
+            {hasTshirt && <p>Tシャツ：{p.tshirtSize ?? 'あとで選ぶ'}</p>}
             <ul className="list-disc pl-5">
               {Object.entries(p.works)
                 .filter(([, v]) => v === 'in' || v === 'maybe')
                 .map(([k, v]) => (
-                  <li key={k}>{worksById.get(Number(k))?.title ?? '作品'}（{v === 'in' ? '出る' : 'まだ迷っている'}）</li>
+                  <li key={k}>{worksById.get(Number(k))?.title ?? '作品'}（{v === 'in' ? '出演する' : '検討中'}）</li>
                 ))}
             </ul>
           </div>
@@ -759,13 +759,13 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
 
         {st.privacyText.trim() !== '' && (
           <div className={boxCls}>
-            <p className="text-sm font-bold">お名前・連絡先などの使い道</p>
+            <p className="text-sm font-bold">個人情報の取り扱い</p>
             <p className="mt-2 whitespace-pre-line text-sm leading-relaxed">{st.privacyText}</p>
           </div>
         )}
         {consentItems.length > 0 && (
           <div className={boxCls}>
-            <p className="text-sm font-bold">同意のお願い</p>
+            <p className="text-sm font-bold">同意事項</p>
             <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-relaxed">
               {consentItems.map((s, i) => <li key={i}>{s}</li>)}
             </ol>
@@ -774,11 +774,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <div className="space-y-3">
           <label className="flex items-start gap-3 text-sm font-bold">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-navy-700" checked={chkRefund} onChange={(e) => setChkRefund(e.target.checked)} />
-            お支払いのあとはお返しできないことを、確かめました
+            お支払い後のご返金はいたしかねることを確認しました
           </label>
           <label className="flex items-start gap-3 text-sm font-bold">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-navy-700" checked={chkOthers} onChange={(e) => setChkOthers(e.target.checked)} />
-            ほかの5つを読みました
+            上記の同意事項をすべて確認しました
           </label>
           {serverErrors.consentAccepted && <p className={errCls}>{serverErrors.consentAccepted}</p>}
         </div>
@@ -807,7 +807,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             <p>{SAME_PERSON_LINE}</p>
             <label className="mt-3 flex items-center gap-3">
               <input type="checkbox" className="h-5 w-5 accent-navy-700" checked={confirmSamePerson} onChange={(e) => setConfirmSamePerson(e.target.checked)} />
-              それでも進む
+              このまま進む
             </label>
           </div>
         )}
@@ -818,10 +818,10 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         )}
 
         <p className="text-sm font-bold leading-relaxed">
-          {zeroWithIn ? '送ると、お申し込みが完了します。お支払いはありません。' : '送ると『仮受付』になります。このあと、マイページからお支払いいただけます。'}
+          {zeroWithIn ? '送信すると、お申し込みが完了します。お支払いはありません。' : '送信すると「仮受付」となります。お支払いは、このあとマイページから行えます。'}
         </p>
         <button type="button" className={btnPrimary} disabled={blocked || busy} onClick={send}>
-          {busy ? '送っています…' : '送る'}
+          {busy ? '送信しています…' : '送信する'}
         </button>
         {backBtn(() => go(5))}
       </section>
@@ -830,11 +830,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const ds = doneScreen({ view: done.view, total: done.total, gate: done.gate, payOpenAt: st.payOpenAt, payDue: st.payDue, hasMaybe: done.hasMaybe });
     body = (
       <section className="space-y-4">
-        <h2 className="text-xl font-bold">送りました</h2>
+        <h2 className="text-xl font-bold">お申し込みを受け付けました</h2>
         <div className={`${boxCls} space-y-2 text-center`}>
           <p className="text-sm font-bold">整理番号</p>
           <p className="text-4xl font-bold tracking-widest">{done.refCode}</p>
-          <p className="pt-2 text-sm font-bold">いまの金額</p>
+          <p className="pt-2 text-sm font-bold">現在の金額</p>
           <p className="text-2xl font-bold">{yenJa(done.total)}</p>
         </div>
         <div className="space-y-2 text-sm leading-relaxed">
@@ -844,19 +844,19 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           {ds.button}
         </Link>
         <div className={boxCls}>
-          <p className="text-sm font-bold">次にやること</p>
+          <p className="text-sm font-bold">このあとのお手続き</p>
           <ol className="mt-2 list-decimal pl-5 text-sm">
-            <li>控えのメールが届いたか、確かめてください。</li>
+            <li>控えのメールが届いているか、ご確認ください。</li>
           </ol>
         </div>
         <div className="space-y-2">
-          <p className="text-sm font-bold">控えが届いていないとき</p>
+          <p className="text-sm font-bold">控えのメールが届いていない場合</p>
           {st.lineUrl ? (
             <a href={st.lineUrl} target="_blank" rel="noreferrer noopener" className={btnSecondary}>
               公式LINEへ
             </a>
           ) : (
-            <p className="text-sm">公式LINEへお知らせください</p>
+            <p className="text-sm">公式LINEでお知らせください</p>
           )}
         </div>
       </section>
@@ -867,7 +867,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     // 下書きの形がこわれていた時など。連絡する人の画面から入り直す
     body = (
       <button type="button" className={btnPrimary} onClick={() => go(1)}>
-        はじめから入れる
+        最初から入力する
       </button>
     );
   }
@@ -879,9 +879,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <p className="text-sm font-bold text-brand-700">BOOMダンススクール 発表会</p>
         <h1 className="text-2xl font-bold">出演のお申し込み</h1>
         {step !== 7 && (
-          <p className="rounded-lg bg-sand-100 px-3 py-2 text-sm font-bold">{slashDateTime(st.entryCloseAt)} までに、『送る』を押してください。</p>
+          <p className="rounded-lg bg-sand-100 px-3 py-2 text-sm font-bold">{slashDateTime(st.entryCloseAt)} までに送信してください。</p>
         )}
-        {step >= 1 && <p className="text-right text-sm font-bold">いま {pos}／{stepCount}</p>}
+        {step >= 1 && <p className="text-right text-sm font-bold">{pos}／{stepCount}</p>}
       </header>
       {body}
       {msg && <p className="rounded-xl border border-red-300 bg-white p-3 text-sm font-bold text-red-700">{msg}</p>}

@@ -2,7 +2,7 @@
 export function FiveLines({ lines }: { lines: string[] }) {
   return (
     <section className="rounded-xl border border-sand-200 bg-white p-4">
-      <h2 className="text-base font-bold text-navy-700">お金のこと（大事な5つ）</h2>
+      <h2 className="text-base font-bold text-navy-700">料金・お支払いについて</h2>
       <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-navy-700">
         {lines.map((l, i) => (
           <li key={i}>{l}</li>

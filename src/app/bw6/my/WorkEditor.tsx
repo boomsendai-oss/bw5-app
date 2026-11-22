@@ -19,13 +19,20 @@ export type WorkEditorPerson = {
   addable: { id: number; title: string; draft?: boolean }[];
 };
 
-const CAST_LABEL: Record<string, string> = { in: '出る', maybe: '迷っている', out: 'やめた作品', passed: '見送り' };
-const DRAFT_LABEL = '準備中（決まったら、マイページから足せます）';
-const LINE_ONLY_TEXT = '出演を全部やめるときは、公式LINEでお知らせください。';
+const CAST_LABEL: Record<string, string> = { in: '出演', maybe: '検討中', out: '取り消した作品', passed: '見送り' };
+const DRAFT_LABEL = '準備中（決まり次第、マイページから追加いただけます）';
+const LINE_ONLY_TEXT = 'すべての出演を取り消す場合は、公式LINEでお知らせください。';
 
-const smallBtnCls = 'shrink-0 rounded-lg border-2 border-navy-700 bg-white px-3 py-1 text-sm font-bold text-navy-700 disabled:opacity-40';
-const bigBtnCls = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
-const subBtnCls = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+const smallBtnCls = 'shrink-0 rounded-xl border-2 border-navy-700 bg-white px-3 py-1.5 text-sm font-bold text-navy-700 disabled:opacity-40';
+const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+/** 出る・迷っているなどの札の色 */
+function pillCls(k: string): string {
+  if (k === 'in') return 'bg-brand-600 text-white';
+  if (k === 'maybe') return 'bg-amber-100 text-amber-900 ring-1 ring-amber-300';
+  if (k === 'pending') return 'bg-navy-700 text-white';
+  return 'bg-sand-100 text-navy-700';
+}
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 
 type Pending = FamilyEdit & { key: string };
@@ -98,7 +105,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
           totalBefore: r.totalBefore, totalAfter: r.totalAfter, remainingBefore: r.remainingBefore, remainingAfter: r.remainingAfter,
         }));
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
       }
     });
   };
@@ -117,7 +124,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
         setDone(true);
         router.refresh();
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
       } finally {
         saving.current = false;
       }
@@ -132,9 +139,9 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
         const picked = choice[p.personId] ?? '';
         const added = pending.filter((e) => e.personId === p.personId && e.status === 'in' && !p.rows.some((r) => r.workId === e.workId && r.status === 'maybe'));
         return (
-          <div key={p.personId} className="space-y-2">
-            <p className="font-bold">{p.name}さん</p>
-            <ul className="space-y-2 text-sm">
+          <div key={p.personId} className="space-y-3 rounded-xl border border-sand-200 p-4">
+            <p className="text-lg font-black">{p.name}さん</p>
+            <ul className="space-y-3 text-base">
               {p.rows.map((r) => {
                 const pe = pendingOf(p.personId, r.workId);
                 const reAdding = pe?.status === 'in' && !r.canToIn;
@@ -144,8 +151,8 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                   <li key={r.workId} className={`space-y-1 ${faded ? 'opacity-50' : ''}`}>
                     <div className="flex justify-between gap-3">
                       <span>{r.title}</span>
-                      <span className="shrink-0 font-bold">
-                        {r.dropped ? 'スクールの都合で、なくなりました' : pe ? (pe.status === 'in' ? '→ 出る' : '→ やめる') : CAST_LABEL[r.status] ?? ''}
+                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${pillCls(r.dropped ? 'dropped' : pe ? 'pending' : r.status)}`}>
+                        {r.dropped ? 'スクールの都合により中止となりました' : pe ? (pe.status === 'in' ? '→ 出演' : '→ 取り消し') : CAST_LABEL[r.status] ?? ''}
                       </span>
                     </div>
                     {pe ? (
@@ -159,12 +166,12 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                         <div className="flex flex-wrap justify-end gap-2">
                           {r.canToIn && (
                             <button type="button" className={smallBtnCls} disabled={busy} onClick={() => setEdit(p.personId, r.workId, 'in')}>
-                              出るに変える
+                              出演に変更する
                             </button>
                           )}
                           {r.canOut && (
                             <button type="button" className={smallBtnCls} disabled={busy} onClick={() => setEdit(p.personId, r.workId, 'out')}>
-                              この作品をやめる
+                              この作品の出演を取り消す
                             </button>
                           )}
                         </div>
@@ -178,7 +185,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                 <li key={e.key} className="flex items-center justify-between gap-3">
                   <span>{p.addable.find((a) => a.id === e.workId)?.title ?? p.rows.find((r) => r.workId === e.workId)?.title ?? ''}</span>
                   <span className="flex shrink-0 items-center gap-2">
-                    <span className="font-bold">→ 足す</span>
+                    <span className="font-bold">→ 追加</span>
                     <button type="button" className={smallBtnCls} disabled={busy} onClick={() => undo(e.key)}>
                       取り消す
                     </button>
@@ -191,18 +198,19 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                 <select
                   className={RECITAL_INPUT_CLS}
                   value={picked}
-                  aria-label={`${p.name}さんに足す作品`}
+                  aria-label={`${p.name}さんに追加する作品`}
                   disabled={busy}
                   onChange={(e) => setChoice({ ...choice, [p.personId]: e.target.value })}
                 >
-                  <option value="">足す作品をえらぶ</option>
+                  <option value="">追加する作品を選択</option>
                   {addable.map((a) => (
                     <option key={a.id} value={String(a.id)}>
                       {a.title}
                     </option>
                   ))}
                   {drafts.map((a) => (
-                    <option key={a.id} value="" disabled>
+                    // 値を空にすると「選択」の行と同じ値になり、準備中の作品が選ばれて見えるため、別の値にする（選べない）
+                    <option key={a.id} value={`draft-${a.id}`} disabled>
                       {a.title}：{DRAFT_LABEL}
                     </option>
                   ))}
@@ -216,7 +224,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                     setChoice({ ...choice, [p.personId]: '' });
                   }}
                 >
-                  作品を足す
+                  作品を追加する
                 </button>
               </div>
             )}
@@ -224,12 +232,12 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
         );
       })}
 
-      {done && <p className={msgCls}>変更しました。</p>}
+      {done && <p className={msgCls}>変更を受け付けました。</p>}
       {error && <p className={msgCls}>{error}</p>}
 
       {pending.length > 0 && !confirm && (
         <button type="button" className={subBtnCls} disabled={busy} onClick={preview}>
-          金額を見る
+          変更後の金額を確認する
         </button>
       )}
       {confirm && (

@@ -24,12 +24,12 @@ export default async function Bw6EntryPage({ searchParams }: { searchParams: Pro
 
   if (phase !== 'open') {
     let body;
-    if (phase === 'before') body = `${jpOpenLabel(s.entry_open_at)}から受け付けます`;
-    else if (phase === 'suspended') body = 'ただいま受付を止めています。再開までお待ちください';
+    if (phase === 'before') body = `${jpOpenLabel(s.entry_open_at)}より受付を開始します`;
+    else if (phase === 'suspended') body = 'ただいま受付を一時停止しております。再開までお待ちください。';
     else {
       body = (
         <>
-          受付は終わりました。ご相談は
+          受付は終了しました。ご相談は
           {s.line_url ? (
             <a href={s.line_url} target="_blank" rel="noreferrer noopener" className="underline">
               公式LINE

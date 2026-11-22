@@ -7,7 +7,7 @@ import { useState, useTransition } from 'react';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { setMocchinBirthdayAction } from './actions';
 
-const btnCls = 'shrink-0 rounded-lg bg-navy-700 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
+const btnCls = 'shrink-0 rounded-xl bg-brand-600 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
 
 function PersonRow({ token, p }: { token: string; p: { id: number; name: string } }) {
   const [value, setValue] = useState('');
@@ -25,7 +25,7 @@ function PersonRow({ token, p }: { token: string; p: { id: number; name: string 
         ok = false;
       }
       if (ok) setSaved(true);
-      setMsg(ok ? { ok: true, text: '保存しました' } : { ok: false, text: '保存できませんでした。生年月日を確かめて、もう一度お試しください。' });
+      setMsg(ok ? { ok: true, text: '保存しました' } : { ok: false, text: '保存できませんでした。生年月日をご確認のうえ、もう一度お試しください。' });
     });
   };
 
@@ -53,9 +53,9 @@ function PersonRow({ token, p }: { token: string; p: { id: number; name: string 
 
 export function MocchinBirthday({ token, people }: { token: string; people: { id: number; name: string }[] }) {
   return (
-    <section className="space-y-4 rounded-xl border border-sand-200 bg-white p-4 text-navy-700">
-      <h2 className="text-base font-bold">生年月日</h2>
-      <p className="text-sm leading-relaxed">発表会の準備に使います。生年月日を入れてください。</p>
+    <section className="space-y-4 rounded-2xl bg-white p-5 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
+      <h2 className="border-l-[6px] border-brand-600 pl-3 text-xl font-black leading-tight">生年月日</h2>
+      <p className="text-sm leading-relaxed">発表会の準備に使用します。生年月日をご登録ください。</p>
       {people.map((p) => (
         <PersonRow key={p.id} token={token} p={p} />
       ))}

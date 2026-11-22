@@ -41,7 +41,7 @@ export async function payByCardAction(
     // Stripe に聞けなかった時は、2回払わせないよう「確認しています」を出す（R-98）
     if (msg === 'recital_stripe:retrieve_failed' || msg === 'recital_pay:no_amount') return { error: CARD_CHECKING_TEXT };
     console.error('[recital] カードで払うに失敗しました', msg);
-    return { error: 'もう一度押してください' };
+    return { error: '処理できませんでした。もう一度お試しください。' };
   }
 }
 
@@ -56,14 +56,14 @@ export async function chooseBankAction(token: string): Promise<BankChooseResult 
   } catch (e) {
     if (e instanceof RecitalPayError) return { error: e.message };
     console.error('[recital] 銀行振込を選べませんでした', e instanceof Error ? e.message : String(e));
-    return { error: 'もう一度押してください' };
+    return { error: '処理できませんでした。もう一度お試しください。' };
   }
 }
 
 const TOLD_ERRORS = {
-  future: 'お振込みの日に、今日より先の日は入れられません。',
-  nothing_due: 'お支払いの残りはありません。',
-  not_open: 'いまは、お支払いの受付をしていません。',
+  future: 'お振込み日に、今日より後の日付は指定できません。',
+  nothing_due: 'お支払い残額はありません。',
+  not_open: '現在、お支払いの受付を行っておりません。',
 } as const;
 
 /**
@@ -74,28 +74,28 @@ export async function markBankToldAction(
   token: string,
   x: { date: string; name: string; amount: string },
 ): Promise<{ ok: true } | { error: string }> {
-  if (typeof token !== 'string' || !x || typeof x !== 'object') return { error: '入力を確かめてください。' };
-  if (typeof x.date !== 'string' || typeof x.name !== 'string' || typeof x.amount !== 'string') return { error: '入力を確かめてください。' };
-  if ([...x.name.trim()].length > BANK_TOLD_NAME_MAX) return { error: '入力を確かめてください。' };
+  if (typeof token !== 'string' || !x || typeof x !== 'object') return { error: '入力内容をご確認ください。' };
+  if (typeof x.date !== 'string' || typeof x.name !== 'string' || typeof x.amount !== 'string') return { error: '入力内容をご確認ください。' };
+  if ([...x.name.trim()].length > BANK_TOLD_NAME_MAX) return { error: '入力内容をご確認ください。' };
   const amount = parseYenInput(x.amount);
-  if (amount == null) return { error: '金額を確かめてください。' };
+  if (amount == null) return { error: '金額をご確認ください。' };
   const d = await requireHouseholdByToken(token);
   if (!d || d.household.status !== 'active') return { error: 'お申し込みが見つかりません' };
   try {
     const r = await markBankTold(Number(d.household.id), { date: x.date, name: x.name, amount }, 'family', 'family');
     if (r.ok) return { ok: true };
-    return { error: r.code ? TOLD_ERRORS[r.code] : '入力を確かめてください。' };
+    return { error: r.code ? TOLD_ERRORS[r.code] : '入力内容をご確認ください。' };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (msg !== 'recital_pay:bad_input') console.error(`[recital] 振り込みましたの印を付けられませんでした household=${d.household.id}`, msg);
-    return { error: '入力を確かめてください。' };
+    return { error: '入力内容をご確認ください。' };
   }
 }
 
 // ---------- 作品を足す・やめる（Task 15。12/8 に出すか決める。出さない時はこの欄ごと git revert で抜く） ----------
 
 const NOT_FOUND = { ok: false as const, code: 'not_found' as const, message: 'お申し込みが見つかりません' };
-const BAD_EDITS = { ok: false as const, code: 'invalid' as const, message: '入力を確かめてください。' };
+const BAD_EDITS = { ok: false as const, code: 'invalid' as const, message: '入力内容をご確認ください。' };
 // 1回の決定で変える数の上限（人数×作品より十分大きい。形のおかしい大きな配列を通さないため）
 const MAX_EDITS = 50;
 
@@ -138,7 +138,7 @@ export async function saveWorkEditsAction(token: string, edits: FamilyEdit[]) {
 export type FamilyAddInput = Omit<FamilyAddPerson, 'category'>;
 
 const ADD_NOT_FOUND = { ok: false as const, code: 'not_found' as const, message: 'お申し込みが見つかりません' };
-const ADD_BAD = { ok: false as const, code: 'invalid' as const, message: '入力を確かめてください。' };
+const ADD_BAD = { ok: false as const, code: 'invalid' as const, message: '入力内容をご確認ください。' };
 const ADD_FIELDS = ['lastName', 'firstName', 'lastKana', 'firstKana', 'birthday'] as const;
 
 /** 家庭から来た人を、決まった欄だけの形にする（型のちがう物は null。中身の確かめはサーバの validatePerson） */
@@ -184,9 +184,9 @@ export async function saveFamilyAddAction(token: string, person: FamilyAddInput,
 
 // 家庭の画面に出す失敗の文（仮。家庭に見える文なので TARO が見る）
 const WITHDRAW_ALL_ERRORS = {
-  paid: '出演を全部やめるときは、公式LINEでお知らせください。',
-  closed: 'いまは、マイページから変えられません。公式LINEでお知らせください。',
-  nothing: '出演は、もうありません。',
+  paid: 'すべての出演を取り消す場合は、公式LINEでお知らせください。',
+  closed: '現在、マイページからは変更いただけません。公式LINEでお知らせください。',
+  nothing: '取り消す出演はありません。',
   invalid: 'お申し込みが見つかりません',
 } as const;
 
@@ -199,7 +199,7 @@ export async function withdrawAllAction(token: string, dryRun: boolean): Promise
     return { ok: false, message: WITHDRAW_ALL_ERRORS[r.code] };
   } catch (e) {
     console.error('[recital] 全部やめるに失敗しました', e instanceof Error ? e.message : String(e));
-    return { ok: false, message: 'もう一度押してください' };
+    return { ok: false, message: '処理できませんでした。もう一度お試しください。' };
   }
 }
 

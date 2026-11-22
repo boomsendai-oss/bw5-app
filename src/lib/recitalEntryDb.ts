@@ -57,13 +57,13 @@ type FeeInputPerson = {
 // ---------- 失敗の文 ----------
 
 export const ENTRY_MESSAGES: Record<Exclude<FailCode, 'before'>, string> = {
-  suspended: 'ただいま受付を止めています。再開までお待ちください',
-  closed: '受付は終わりました。ご相談は公式LINEへ',
-  same_email: 'このメールアドレスに、ご案内を送りました。メールをご確認ください。',
+  suspended: 'ただいま受付を一時停止しております。再開までお待ちください。',
+  closed: '受付は終了しました。ご相談は公式LINEへお寄せください。',
+  same_email: 'このメールアドレスに、ご案内をお送りしました。メールをご確認ください。',
   same_phone: 'ご家族のお申し込みが、すでにあります。マイページをご確認ください。',
-  same_person: '同じお名前・同じ生年月日のお申し込みが、もうあります。ご家族が申し込んでいないか、確かめてください。',
-  busy: 'ただいま混み合っています。もう一度『送る』を押してください。二重にはなりません。',
-  invalid: '入力を確かめてください。',
+  same_person: '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。',
+  busy: 'ただいま混み合っています。もう一度「送信する」を押してください。二重に登録されることはありません。',
+  invalid: '入力内容をご確認ください。',
 };
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -114,9 +114,9 @@ function validate(
   checkKana(e, 'contact.lastKana', c.lastKana);
   checkKana(e, 'contact.firstKana', c.firstKana);
   const emailBlank = mode.by === 'staff' && isBlankEmail(c.email);
-  if (!emailBlank && !EMAIL_RE.test(normalizeEmail(c.email ?? ''))) e['contact.email'] = 'メールアドレスの形で入力してください';
+  if (!emailBlank && !EMAIL_RE.test(normalizeEmail(c.email ?? ''))) e['contact.email'] = 'メールアドレスを正しい形式で入力してください';
   const phone = normalizePhone(c.phone ?? '');
-  if (phone.length < 10 || phone.length > 11) e['contact.phone'] = '電話番号は10〜11けたで入力してください';
+  if (phone.length < 10 || phone.length > 11) e['contact.phone'] = '電話番号は10〜11桁で入力してください';
   if (mode.by === 'family') {
     if (!mode.consentAccepted) e.consentAccepted = '同意が必要です';
   } else {
@@ -163,17 +163,17 @@ function validatePerson(
   checkKana(e, k('lastKana'), p.lastKana);
   checkKana(e, k('firstKana'), p.firstKana);
   const bdOk = isIsoDate(p.birthday) && p.birthday <= today;
-  if (!bdOk) e[k('birthday')] = '生年月日を確かめてください';
-  if (!CATEGORIES.includes(p.category)) e[k('category')] = '区分を選んでください';
+  if (!bdOk) e[k('birthday')] = '生年月日をご確認ください';
+  if (!CATEGORIES.includes(p.category)) e[k('category')] = '区分を選択してください';
   if (p.isContact && (!bdOk || !(ageOn(p.birthday, today) >= settings.min_self_apply_age))) {
     e[k('isContact')] = `${settings.min_self_apply_age}歳未満の方は「連絡する人と同じ」を選べません`;
   }
-  if (p.tshirtSize !== null && !settings.tshirt_sizes.includes(p.tshirtSize)) e[k('tshirtSize')] = 'サイズを選び直してください';
+  if (p.tshirtSize !== null && !settings.tshirt_sizes.includes(p.tshirtSize)) e[k('tshirtSize')] = 'サイズを選択し直してください';
   const ws = Array.isArray(p.works) ? p.works : [];
-  if (ws.length < 1) e[k('works')] = '作品を1つ以上選んでください';
+  if (ws.length < 1) e[k('works')] = '作品を1つ以上選択してください';
   else if (ws.length > settings.max_works_per_person) e[k('works')] = `作品は1人${settings.max_works_per_person}つまでです（迷っている作品も数えます）`;
-  else if (new Set(ws.map((w) => w.workId)).size !== ws.length) e[k('works')] = '同じ作品が2回選ばれています';
-  else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId), by))) e[k('works')] = '選べない作品があります';
+  else if (new Set(ws.map((w) => w.workId)).size !== ws.length) e[k('works')] = '同じ作品が重複して選択されています';
+  else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId), by))) e[k('works')] = '選択できない作品が含まれています';
 }
 
 /**
@@ -610,10 +610,10 @@ export type EditResult =
 
 function editFailMessage(code: EditFailCode, maxWorks: number): string {
   switch (code) {
-    case 'closed': return 'お申し込みと変更の受付は、1月31日（日）で終わりました。中身を変えたいときは、公式LINEでお知らせください。';
-    case 'max_works': return `1人${maxWorks}作品までです。`;
-    case 'paid_no_maybe': return 'お支払いのあとは、『まだ迷っている』に戻せません。';
-    case 'last_work': return '出演を全部やめるときは、公式LINEでお知らせください。';
+    case 'closed': return 'お申し込みと変更の受付は、1月31日（日）で終了しました。内容の変更をご希望の場合は、公式LINEでお知らせください。';
+    case 'max_works': return `お1人${maxWorks}作品までお申し込みいただけます。`;
+    case 'paid_no_maybe': return 'お支払い後は「検討中」に戻すことはできません。';
+    case 'last_work': return 'すべての出演を取り消す場合は、公式LINEでお知らせください。';
     case 'same_person': return ENTRY_MESSAGES.same_person;
     case 'after_close_maybe': return STAFF_AFTER_CLOSE_MAYBE;
     case 'invalid': return ENTRY_MESSAGES.invalid;

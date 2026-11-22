@@ -39,7 +39,7 @@ export function ResendForm({ eventKey, pv }: { eventKey: string; pv: string | nu
         />
       </label>
       <button type="button" className={btnCls} onClick={send} disabled={pending || message !== null || email.trim() === ''}>
-        送る
+        送信する
       </button>
       {message && <p className="rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-center text-base font-bold">{message}</p>}
     </div>

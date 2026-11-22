@@ -7,8 +7,8 @@ import { useRouter } from 'next/navigation';
 import { withdrawAllConfirmText } from '@/lib/recitalWorkEdit';
 import { withdrawAllAction } from './actions';
 
-const bigBtnCls = 'block w-full rounded-xl bg-navy-700 px-4 py-3 text-center text-lg font-bold text-white disabled:opacity-40';
-const subBtnCls = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 
 export function WithdrawAll({ token }: { token: string }) {
@@ -26,7 +26,7 @@ export function WithdrawAll({ token }: { token: string }) {
         if (!r.ok) { setError(r.message); return; }
         setAsking({ totalAfter: r.totalAfter });
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
       }
     });
   };
@@ -42,7 +42,7 @@ export function WithdrawAll({ token }: { token: string }) {
         setAsking(null);
         router.refresh();
       } catch {
-        setError('もう一度押してください');
+        setError('処理できませんでした。もう一度お試しください。');
       } finally {
         saving.current = false;
       }
@@ -54,17 +54,17 @@ export function WithdrawAll({ token }: { token: string }) {
       {error && <p className={msgCls}>{error}</p>}
       {!asking && (
         <button type="button" className={subBtnCls} disabled={busy} onClick={ask}>
-          出演を全部やめる
+          すべての出演を取り消す
         </button>
       )}
       {asking && (
         <div className="space-y-3 rounded-xl border border-sand-300 bg-sand-100 p-4">
           <p className="text-base font-bold leading-relaxed text-navy-700">{withdrawAllConfirmText(asking.totalAfter)}</p>
           <button type="button" className={bigBtnCls} disabled={busy} onClick={save}>
-            決定する
+            取り消しを確定する
           </button>
           <button type="button" className={subBtnCls} disabled={busy} onClick={() => setAsking(null)}>
-            やめる
+            キャンセル
           </button>
         </div>
       )}

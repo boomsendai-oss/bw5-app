@@ -31,7 +31,7 @@ export const RECITAL_CHECKOUT_MINUTES = 30;
 /** カードの入金を Stripe に確かめられなかった時の文（「払う」は出さない。04 4-2・R-98） */
 export const CARD_CHECKING_TEXT = 'ご入金を確認しています';
 /** 決済の画面から戻った時（?paid=1）の文。残りが無い・確認中の時だけ出す（04 4-2） */
-export const CARD_PAID_RETURN_TEXT = 'お支払いを受け付けました。完了のメールが届きます。この画面は、閉じて大丈夫です。もう一度払う必要は、ありません。';
+export const CARD_PAID_RETURN_TEXT = 'お支払いを受け付けました。完了のメールをお送りします。この画面は閉じていただいて構いません。再度のお支払いは不要です。';
 /** 番号（stripe_session_id）がまだ空の行を「作っている途中」と見る時間。これより前の物だけ閉じる */
 const CREATING_GRACE_MS = 60_000;
 

@@ -11,7 +11,7 @@ import { resendMyPageUrl } from '@/lib/recitalFamilyDb';
 import { RECITAL_MSG } from '@/lib/recitalPublic';
 import { checkPublicEventKey } from '../context';
 
-const DONE = 'お申し込みがあれば、マイページのURLを送りました';
+const DONE = 'お申し込みが確認できた場合は、マイページのURLをメールでお送りしました。';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 254;
 
