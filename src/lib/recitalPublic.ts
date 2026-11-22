@@ -4,7 +4,7 @@
 
 import { jstToMs, type EntryPhase, type RecitalSettings } from './recital';
 import { expectedCharges, type FeePerson, type FeeRule } from './recitalFee';
-import { weekdayJst } from './dateJst';
+import { todayJst as todayJstDate, weekdayJst } from './dateJst';
 
 const WEEKDAY_JA = ['日', '月', '火', '水', '木', '金', '土'] as const;
 
@@ -103,3 +103,15 @@ export const RECITAL_MSG: { rate: string; busy: string } = {
   rate: '少し時間をおいて、もう一度お試しください。',
   busy: 'ただいま混み合っています。もう一度「送信する」を押してください。二重に登録されることはありません。',
 };
+
+/**
+ * 申込の締切までの日数（入口のカウントダウン）。日本時間の今日から締切の日（entry_close_at の日付）まで。
+ * 締切の日の当日は 0、過ぎていたら null。
+ */
+export function daysUntilClose(closeAt: string, now: Date = new Date()): number | null {
+  const close = closeAt.slice(0, 10);
+  const today = todayJstDate(now);
+  const diff = Math.round((Date.parse(`${close}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+  if (Number.isNaN(diff) || diff < 0) return null;
+  return diff;
+}

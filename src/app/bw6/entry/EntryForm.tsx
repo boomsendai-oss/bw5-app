@@ -324,6 +324,35 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     });
   }
 
+  // ---------- 試し用：見本を入れる（preview の時だけ画面に出す。本番の表示には出さない） ----------
+  function fillSample() {
+    if (!preview) return;
+    const rnd = Math.random().toString(36).slice(2, 8);
+    if (step === 1) {
+      setSameEmailStop(false);
+      setDraft((d) => ({
+        ...d,
+        contact: {
+          lastName: '試し', firstName: '花子', lastKana: 'タメシ', firstKana: 'ハナコ',
+          email: `sample+${rnd}@example.com`, phone: `090${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
+        },
+      }));
+    } else if (step === 2) {
+      updatePerson(personIdx, (x) => ({ ...x, sameAsContact: false, lastName: '試し', firstName: 'ひなた', lastKana: 'タメシ', firstKana: 'ヒナタ', birthday: '2015-04-01' }));
+    } else if (step === 3) {
+      const w = works.find((x) => x.status === 'open');
+      if (w) setWork(w.id, 'in');
+    } else if (step === 4) {
+      const size = st.tshirtSizes[0] ?? null;
+      setDraft((d) => ({ ...d, people: d.people.map((x) => ({ ...x, tshirtSize: size })) }));
+    } else if (step === 6) {
+      setChkRefund(true);
+      setChkOthers(true);
+      setConfirmNotFamily(true);
+      setConfirmSamePerson(true);
+    }
+  }
+
   // ---------- 送る ----------
   /** 全部の画面の確かめをやり直す（下書きから戻った時など）。止まった画面へ行く */
   function allChecksOk(): boolean {
@@ -439,13 +468,25 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   if (step === 0) {
     body = (
       <section className="space-y-4">
-        <div className={`${boxCls} space-y-3 text-sm leading-relaxed`}>
+        <div className={`${boxCls} space-y-3`}>
           <p className="text-base font-black">お申し込みの前に</p>
-          <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から {jpDate(st.payDue)}までの間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
-          <p>
-            ごきょうだい・ご家族は、<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください。別々にお申し込みいただくと、ご家族の料金が適用されません。お申し込みはお子さま1人につき1回です。ご家族のどなたがお申し込みされるかをお決めのうえ、お進みください。
-          </p>
-          <p>振付を見てから出演を決めたい方は、「検討中」を選んでお申し込みください。{slashDate(st.changeCloseAt)}までに、マイページで「出演する」に変更いただけます。お支払いは出演が決まってからで構いません（お支払い期限：{jpDate(st.payDue)}）。</p>
+          <ul className="space-y-2.5 text-base leading-relaxed">
+            <li className="flex gap-2">
+              <span aria-hidden className="font-black text-brand-600">✓</span>
+              <span>お申し込みの時点での<Bw6Marker>お支払いはありません</Bw6Marker>（お支払い期限：{slashDate(st.payDue)}）</span>
+            </li>
+            <li className="flex gap-2">
+              <span aria-hidden className="font-black text-brand-600">✓</span>
+              <span>ごきょうだい・ご家族は<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください</span>
+            </li>
+            <li className="flex gap-2">
+              <span aria-hidden className="font-black text-brand-600">✓</span>
+              <span>迷っている作品は「検討中」でお申し込みいただけます（{slashDate(st.changeCloseAt)}までにご決定ください）</span>
+            </li>
+          </ul>
+          <Link href={`/bw6/guide${qs}`} className="inline-block text-sm font-bold text-navy-700 underline">
+            詳細は「出演のご案内」をご覧ください
+          </Link>
         </div>
         <button type="button" onClick={() => setShowFive((v) => !v)} className="text-sm font-bold text-navy-700 underline" aria-expanded={showFive}>
           {showFive ? 'お申し込みの流れを閉じる' : 'お申し込みの流れを見る'}
@@ -456,7 +497,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <p>金額は、送信前に画面でご確認いただけます</p>
         </div>
         <button type="button" className={btnPrimary} onClick={() => go(1)}>
-          入力をはじめる
+          お申し込みを始める
         </button>
         <Link href={`/bw6/resend${qs}`} className="block text-center text-sm font-bold text-navy-700 underline">
           お申し込み済みの方はこちら（お支払い・出演作品の追加・取り消し）
@@ -904,6 +945,15 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       </Bw6Band>
       <main className="space-y-5 px-4 pt-5 text-navy-700">
         {step >= 1 && step <= 6 && <Bw6Progress pos={pos} count={stepCount} label={STEP_LABEL[step]} />}
+        {preview && step >= 1 && step <= 6 && step !== 5 && (
+          <button
+            type="button"
+            onClick={fillSample}
+            className="min-h-12 w-full rounded-2xl border-2 border-dashed border-brand-600 bg-brand-50 px-4 py-2 text-base font-bold text-brand-700"
+          >
+            見本を入れる（試し用）
+          </button>
+        )}
         {body}
         {msg && <p className="rounded-2xl border-2 border-red-300 bg-white p-4 text-sm font-bold text-red-700">{msg}</p>}
       </main>

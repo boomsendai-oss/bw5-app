@@ -6,7 +6,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Bw6Card, Bw6Heading, Bw6Page, Bw6Marker, Bw6MoneySteps, Bw6Tag, Bw6Tentative } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
-import { feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
+import { daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
@@ -52,6 +52,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
   const coop = rules.filter((r) => r.payer_role === 'first' && r.item_code === 'coop_ticket').reduce((a, r) => a + r.unit_amount * r.qty, 0);
   const oneWork = table?.first[0] ?? null;
   const show = bigDate(event.show_date);
+  const daysLeft = phase === 'open' ? daysUntilClose(s.entry_close_at, new Date(ctx.nowMs)) : null;
 
   let entryArea: ReactNode;
   if (phase === 'open') {
@@ -97,6 +98,12 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
         </div>
       </section>
 
+      {/* 何のページか（11/22 TARO：ひと目でわかるように） */}
+      <div className="bg-navy-700 px-5 py-4 text-white">
+        <h1 className="text-2xl font-black leading-tight">出演のお申し込み</h1>
+        <p className="mt-1 text-sm text-white/85">発表会に出演される方は、こちらのページからお申し込みください。</p>
+      </div>
+
       <div className="space-y-8 px-4 pt-5">
         {/* 日付・会場・締切・申込 */}
         <Bw6Card className="space-y-4">
@@ -116,6 +123,9 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           <div className="rounded-xl bg-amber-50 px-4 py-3 text-center ring-1 ring-amber-200">
             <p className="text-xs font-bold text-amber-800">申込の締切</p>
             <p className="text-2xl font-black">{slashDate(s.entry_close_at)} まで</p>
+            {daysLeft != null && (
+              <p className="mt-1 text-base font-black text-red-600">{daysLeft === 0 ? '本日締切' : `締切まで あと${daysLeft}日`}</p>
+            )}
           </div>
           {entryArea}
         </Bw6Card>
@@ -126,16 +136,16 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           <Bw6Card>
             <ol>
               <TimelineItem when={`〜${slashDate(s.entry_close_at)}`} title="お申し込み">
-                出演を検討中の作品も、「検討中」としてお申し込みいただけます。
+                出演するか迷っている作品は「検討中」でお申し込みいただけます（{slashDate(s.change_close_at)}までにご決定ください）。
               </TimelineItem>
-              <TimelineItem when="1月から" title="ふだんのレッスンで振り入れ">
-                通常クラスのレッスン時間に、作品の振付を練習します。
+              <TimelineItem when="1月から" title="振り入れスタート">
+                各クラスのレッスンで振付を練習します。
               </TimelineItem>
-              <TimelineItem when="3月" title="ブロックリハ 2回" tentative>
+              <TimelineItem when="3月" title="ブロックリハーサル（2回）" tentative>
                 日程が決まり次第、お知らせいたします。
               </TimelineItem>
               {event.rehearsal_date && (
-                <TimelineItem when={slashDate(event.rehearsal_date)} title="前日リハ（会場で）" tentative>
+                <TimelineItem when={slashDate(event.rehearsal_date)} title="前日会場リハーサル" tentative>
                   午後から夕方にかけて実施する予定です。
                 </TimelineItem>
               )}
