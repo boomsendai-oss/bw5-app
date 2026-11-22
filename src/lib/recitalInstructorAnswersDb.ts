@@ -3,7 +3,7 @@
 // 鍵は必ず isTokenShape と revoked_at IS NULL で確かめる（止めた鍵・作り直した古い鍵では読めない・書けない）。
 // 作品ごとの答えは、その鍵の人の担当の作品（取りやめた作品を除く）だけに書ける。イントラごとの答えは、その鍵の行にだけ書ける。
 // 鍵の文字・名前・答えの中身は記録・ログ・エラー文に入れない。期限を直した記録 ask_due には頼みごとの鍵（a01 など）と期限だけ。
-import { getAll, getOne, withWriteTx } from '@/lib/db';
+import { getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES } from '@/lib/recital';
 import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
