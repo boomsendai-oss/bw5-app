@@ -23,7 +23,7 @@ export default function CheckoutButton({ token, label }: { token: string; label:
 
   return (
     <>
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
       <button type="button" className={`${btnCls} mt-3`} disabled={busy} onClick={go}>
         {busy ? '決済画面を準備中…' : label}
       </button>

@@ -15,8 +15,8 @@ export const metadata: Metadata = {
 export default function MocchinLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      {/* アプリ全体のbody下地はBW5オレンジ。/mocchin 配下だけ告知画像と同じ黒にする */}
-      <style>{'html, body { background: #000 !important; }'}</style>
+      {/* アプリ全体のbody下地はBW5オレンジ・白文字。/mocchin 配下は申込の画面なので、明るい地に紺の文字にする（11/22 TARO） */}
+      <style>{'html, body { background: #f4f6f8 !important; color: #101040 !important; }'}</style>
       {children}
     </>
   );

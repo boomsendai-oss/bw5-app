@@ -7,17 +7,16 @@ export const metadata: Metadata = { title: 'BW6 スペシャルナンバー by M
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="border-b border-white/15 py-2 last:border-0">
-      <dt className="text-xs font-black text-[#19F2D6]">{label}</dt>
-      <dd className="text-sm font-bold">{children}</dd>
+    <div className="border-b border-sand-200 py-2 last:border-0">
+      <dt className="text-xs font-bold text-brand-700">{label}</dt>
+      <dd className="text-sm">{children}</dd>
     </div>
   );
 }
 
 export default function MocchinLegalPage() {
   return (
-    <Shell>
-      <h1 className="text-2xl font-black">特定商取引法に基づく表記</h1>
+    <Shell title="特定商取引法に基づく表記">
       <Panel>
         <dl>
           <Row label="販売事業者">BOOM DANCE SCHOOL(ブーム ダンス スクール)</Row>
@@ -32,7 +31,7 @@ export default function MocchinLegalPage() {
         </dl>
       </Panel>
       <Panel title="キャンセル・返金">
-        <ul className="space-y-2 text-sm font-bold">
+        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
           <li>お客様のご都合によるキャンセル・返金はお受けできません。お休みしたり途中でやめたりした場合も、返金・減額はありません</li>
           <li>主催者の都合で中止した場合は、お支払いいただいた代金を全額返金します</li>
         </ul>
