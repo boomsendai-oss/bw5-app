@@ -51,6 +51,8 @@ export default async function Bf7Page() {
 
   // 受付開始後(とスタッフの下見)は、DOJOと同じ型の見やすい並びで出す(TARO 2026-11-27)
   if (started) {
+    // 審査員・DJ・MCの欄は、公開してよいとTAROが決めるまでスタッフのログイン中だけに出す
+    const showCast = BF7_CAST_ANNOUNCED || preview || (await isAuthorizedServer());
     return (
       <Bf7Shell>
         {preview && <Bf7PreviewBanner />}
@@ -61,6 +63,7 @@ export default async function Bf7Page() {
           remaining={remaining}
           countOf={countOf}
           faqs={faqs}
+          showCast={showCast}
         />
       </Bf7Shell>
     );

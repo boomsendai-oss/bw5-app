@@ -44,6 +44,7 @@ export default function Bf7StartedView({
   remaining,
   countOf,
   faqs,
+  showCast,
 }: {
   settings: Bf7Settings;
   entryOpen: boolean;
@@ -51,6 +52,8 @@ export default function Bf7StartedView({
   remaining: Record<string, number> | null;
   countOf: (key: string) => number;
   faqs: { q: string; a: string }[];
+  /** 審査員・DJ・MCの欄を出すか(未公開の間はスタッフのログイン中だけ) */
+  showCast: boolean;
 }) {
   const p = settings.pricing;
   return (
@@ -149,9 +152,11 @@ export default function Bf7StartedView({
           </Link>
         </Card>
 
-        <Card title="審査員・DJ・MC">
-          <Bf7CastList />
-        </Card>
+        {showCast && (
+          <Card title="審査員・DJ・MC">
+            <Bf7CastList />
+          </Card>
+        )}
 
         <Card title="1/31 HIRO WORKSHOP" id="workshop">
           <p className="text-sm font-bold leading-relaxed text-neutral-200">
