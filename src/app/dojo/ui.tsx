@@ -1,6 +1,7 @@
 // BOOM DOJO(/dojo)の共通パーツ。夜の道場の背景・和紙のカード・墨の見出し・朱のはんこ(デザイン案A)。
 // イベント名・日付・会場などの文字は必ず設定(DB)から受け取る。ここに直書きしない。
 import type { ReactNode } from 'react';
+import { yen, type BattleSummary } from '@/lib/battle';
 
 const WEEK_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
@@ -27,25 +28,38 @@ export function BattleShell({ children }: { children: ReactNode }) {
  * 箱に対する％で置く。文字の大きさも箱の幅(cqw)に比例させるので、画面幅が変わっても紙の位置からずれない。
  * 位置の元は見本(mockA.html・幅390px)の数値を％に直したもの。
  */
+/**
+ * 開催月の背景。奥の床に月のシンボル(12月=ツリー・1月=鏡餅とみかん・2月=豆と鬼の面・3月=ひな祭り・4月=桜)を
+ * 写真になじませて置いた版。どの回かひと目でわかるように(TARO 11/22)。背景ごと替えるので電球のちらつきも一緒にかかる。
+ * 用意のない月はふつうの背景。
+ */
+const DOJO_SEASON_MONTHS = new Set(['12', '01', '02', '03', '04']);
+export function dojoBackground(ymd: string): string {
+  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(ymd)?.[1];
+  return m && DOJO_SEASON_MONTHS.has(m) ? `/dojo/season/bg_m${m}.webp` : '/dojo/bg_dojo.webp';
+}
+
 export function DojoHero({
   dateYmd,
   venue,
-  startTime,
+  openTime,
   ctaHref,
   ctaLabel,
+  entriesHref,
   numbering,
 }: {
   numbering?: string;
   dateYmd: string;
   venue: string;
-  startTime: string;
+  openTime: string;
   ctaHref?: string;
   ctaLabel?: string;
+  entriesHref?: string;
 }) {
   return (
     <header
       className="relative w-full overflow-hidden bg-[#0d0906] bg-cover bg-top [container-type:inline-size]"
-      style={{ aspectRatio: '941 / 1672', backgroundImage: 'url(/dojo/bg_dojo.webp)' }}
+      style={{ aspectRatio: '941 / 1672', backgroundImage: `url(${dojoBackground(dateYmd)})` }}
     >
       {/* 天井の電球のちらつき(TARO 11/20)。光の輪を明滅させ、ときどき全体が一瞬暗くなる。動きを減らす設定の端末では止める */}
       <style>{`
@@ -89,13 +103,13 @@ export function DojoHero({
         <span className="pt-[2cqw] text-[2.96cqw] tracking-[0.14em] [writing-mode:vertical-rl]">心・技・ノリ</span>
       </div>
 
-      {/* 道着(ノースリーブ・白帯)のBOOMくん。ラジカセと反対側の床に立たせる(TARO 11/19) */}
+      {/* 道着(ノースリーブ・白帯)のBOOMくん。奥の床は月のシンボルに使うので、手前の床(右下)に立たせる(TARO 11/22) */}
       {/* eslint-disable-next-line @next/next/no-img-element -- 位置を％で合わせる静的画像 */}
       <img
         src="/dojo/boomkun_dogi.webp"
         alt=""
         aria-hidden
-        className="absolute left-[71%] top-[54.6%] w-[25%] [filter:drop-shadow(0_6px_10px_rgba(0,0,0,0.7))]"
+        className="absolute left-[80.5%] top-[79%] w-[19%] [filter:drop-shadow(0_6px_10px_rgba(0,0,0,0.7))]"
       />
 
       <div className="absolute left-0 right-0 top-[67.8%] px-[4cqw] text-center">
@@ -104,24 +118,64 @@ export function DojoHero({
         </p>
         <p className="mt-[1cqw] text-[3.1cqw] tracking-[0.16em] text-[#f3eadb]/90 [text-shadow:0_1px_6px_#000]">
           {venue}
-          {startTime && <> ／ <span className="f-num">{startTime} START</span></>}
+          {/* エントリーの人に受付の時刻に来てもらうため、開始ではなく OPEN を出す(TARO 11/22) */}
+          {openTime && <> ／ <span className="f-num">{openTime} OPEN</span></>}
         </p>
       </div>
 
-      {ctaHref && (
-        <a
-          href={ctaHref}
-          className="absolute left-1/2 top-[85.1%] -translate-x-1/2 whitespace-nowrap rounded-[4px] border-2 border-[#e9b3a5] bg-[#b8261c] px-[7.7cqw] py-[3.6cqw] text-[4.6cqw] font-black tracking-[0.15em] text-white shadow-[0_4px_0_#6d140e,0_0_30px_rgba(184,38,28,0.5)] active:translate-y-[2px]"
-        >
-          {ctaLabel ?? '挑戦する　ENTRY'}
-        </a>
+      {/* ENTRYと、そのすぐ下のエントリー一覧への入口(TARO 11/22)。端末で文字の高さが変わっても重ならないよう縦に積む */}
+      {(ctaHref || entriesHref) && (
+        <div className="absolute left-1/2 top-[82.6%] flex -translate-x-1/2 flex-col items-center gap-[3.2cqw]">
+          {ctaHref && (
+            <a
+              href={ctaHref}
+              className="whitespace-nowrap rounded-[4px] border-2 border-[#e9b3a5] bg-[#b8261c] px-[7.7cqw] py-[3.4cqw] text-[4.6cqw] font-black leading-[1.2] tracking-[0.15em] text-white shadow-[0_4px_0_#6d140e,0_0_30px_rgba(184,38,28,0.5)] active:translate-y-[2px]"
+            >
+              {ctaLabel ?? '挑戦する　ENTRY'}
+            </a>
+          )}
+          {entriesHref && (
+            <a
+              href={entriesHref}
+              className="whitespace-nowrap rounded-[4px] border border-[#f3eadb]/60 bg-black/55 px-[5cqw] py-[1.7cqw] text-[3.4cqw] font-bold leading-[1.2] tracking-[0.08em] text-[#f3eadb] backdrop-blur-[2px]"
+            >
+              エントリー一覧を見る →
+            </a>
+          )}
+        </div>
       )}
     </header>
   );
 }
 
+/** 其の一・其の二…を切り替えるタブ(TARO 11/22：先の回もキャストと一緒に今から見られるように)。 */
+export function DojoRoundTabs({ rounds, current }: { current: string; rounds: { key: string; label: string; date: string; accepting: boolean }[] }) {
+  if (rounds.length < 2) return null;
+  return (
+    <nav aria-label="開催回" className="sticky top-0 z-20 border-b border-[#f3eadb]/15 bg-[#0d0906]/95 px-[18px] py-2.5 backdrop-blur">
+      <ul className="flex gap-2 overflow-x-auto">
+        {rounds.map((r) => {
+          const on = r.key === current;
+          return (
+            <li key={r.key} className="shrink-0">
+              <a
+                href={`/dojo?e=${encodeURIComponent(r.key)}`}
+                aria-current={on ? 'page' : undefined}
+                className={`block rounded-md border px-3 py-1.5 text-center leading-tight ${on ? 'border-[#e04a3c] bg-[#b8261c] text-white' : 'border-[#f3eadb]/30 text-[#f3eadb]/85 hover:border-[#f3eadb]/70'}`}
+              >
+                <span className="f-brush block text-[15px]">{r.label}</span>
+                <span className="f-num block text-[11px] tracking-wider">{r.date}{r.accepting ? ' 受付中' : ''}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
 /** 下層ページ(完了画面・エントリー一覧)の小さなヘッダー。 */
-export function BattleHero({ eventTitle, title, subtitle }: { eventTitle: string; title: string; subtitle?: string }) {
+export function BattleHero({ eventTitle, title, subtitle, stamp }: { eventTitle: string; title: string; subtitle?: string; stamp?: string }) {
   return (
     <header className="relative overflow-hidden px-4 pb-6 pt-8 text-[#f3eadb]">
       <div
@@ -138,10 +192,18 @@ export function BattleHero({ eventTitle, title, subtitle }: { eventTitle: string
         >
           BOOM DANCE SCHOOL PRESENTS
         </a>
-        <a href="/dojo" className="mt-3 block w-56">
-          {/* eslint-disable-next-line @next/next/no-img-element -- 静的なロゴ画像 */}
-          <img src="/dojo/logo_dojo.webp" alt={eventTitle} className="w-full" />
-        </a>
+        <div className="mt-3 flex items-center gap-3">
+          <a href="/dojo" className="block w-56 shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element -- 静的なロゴ画像 */}
+            <img src="/dojo/logo_dojo.webp" alt={eventTitle} className="w-full" />
+          </a>
+          {/* 回の呼び方(其の一…)を、ロゴのすぐ右に朱のはんこで出す(TARO 11/22) */}
+          {stamp && (
+            <span className="f-brush rotate-[6deg] rounded-[4px] border-[3px] border-[#c8352a] bg-[#0d0906]/40 px-1.5 py-2 text-[20px] leading-none text-[#e04a3c] [writing-mode:vertical-rl]">
+              {stamp}
+            </span>
+          )}
+        </div>
         <h1 className="f-brush mt-5 text-3xl text-[#f3eadb]">{title}</h1>
         {subtitle && <p className="mt-1 text-sm font-bold text-[#f3eadb]/80">{subtitle}</p>}
         <div className="mt-4 h-[3px] w-16 bg-[#b8261c]" />
@@ -382,4 +444,53 @@ export function DivisionName({ name, note }: { name: string; note?: string }) {
 /** エラー表示(和紙の上でも黒地の上でも読める色)。 */
 export function DojoError({ children }: { children: ReactNode }) {
   return <p className="rounded-md border-2 border-[#b8261c] bg-[#fff1ec] p-3 text-sm font-bold text-[#8f1b13]">{children}</p>;
+}
+
+/**
+ * 申込内容の明細(確認画面・完了画面で同じ並び)。
+ * 「バトルエントリー」(部門ごとに1行)と「観覧チケット」を見出しで分け、合計と支払い方法を大きく出す。
+ */
+export function BattleSummaryView({ sum, total, payLabel }: { sum: BattleSummary; total: number; payLabel: string }) {
+  const row = 'flex items-baseline justify-between gap-3 py-1.5 text-[15px]';
+  const head = 'mb-1 flex items-center gap-2 border-l-4 border-[#b8261c] pl-2 text-sm font-black tracking-wider text-[#1d140c]';
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className={head}>バトルエントリー</p>
+        <ul className="divide-y divide-[#d8c8aa]">
+          {sum.entries.map((x) => (
+            <li key={x.name} className={row}>
+              <span className="font-bold">{x.name}</span>
+              <span className="f-num font-bold">{yen(x.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div>
+        <p className={head}>観覧チケット</p>
+        {sum.tickets.length === 0 ? (
+          <p className="py-1.5 text-sm text-[#6b5a44]">なし</p>
+        ) : (
+          <ul className="divide-y divide-[#d8c8aa]">
+            {sum.tickets.map((t) => (
+              <li key={t.label} className={row}>
+                <span>
+                  <span className="font-bold">{t.label} {t.count}名</span>
+                  {t.amount > 0 && <span className="ml-1 text-xs text-[#6b5a44]">{yen(t.unit)} × {t.count}</span>}
+                </span>
+                <span className="f-num font-bold">{t.amount > 0 ? yen(t.amount) : '無料'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="border-t-2 border-[#1d140c] pt-3">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm font-black tracking-widest">合計</span>
+          <span className="f-num text-3xl font-bold">{yen(total)}</span>
+        </div>
+        <p className="mt-1 text-right text-sm font-bold text-[#7a2a1c]">{payLabel}</p>
+      </div>
+    </div>
+  );
 }

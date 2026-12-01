@@ -53,6 +53,8 @@ export function parseBattleCast(raw: unknown): BattleCast[] {
 
 export interface BattleEvent {
   eventKey: string;
+  /** 第何回か(其の一=1・其の二=2…)。受付番号 BD01-001 の 01。0=回の番号なし(テスト回など) */
+  roundNo: number;
   title: string;
   subtitle: string;
   description: string;
@@ -125,7 +127,7 @@ export function parseDivisionKeys(raw: unknown): string[] {
   }
 }
 
-/** 基準日(YYYY-MM-DD)時点の満年齢。生年月日が不正なら null。 */
+/** 基準日(YYYY-MM-DD)時点の満年齢。生年月日が不正なら null。2026-11-21以前の申込(生年月日で受けていた分)の表示用。 */
 export function ageOn(birthdate: string, onDate: string): number | null {
   const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthdate);
   const o = /^(\d{4})-(\d{2})-(\d{2})$/.exec(onDate);
@@ -138,17 +140,36 @@ export function ageOn(birthdate: string, onDate: string): number | null {
   return age;
 }
 
-/** 部門に出られる年齢か(開催日時点の満年齢で判定)。 */
-export function isAgeEligible(div: BattleDivision, birthdate: string, eventDate: string): boolean {
+export const BATTLE_MIN_AGE = 3;
+export const BATTLE_MAX_AGE = 100;
+
+/** 入力された「開催日の年齢」を整数に。空・数字でない・範囲外は null。全角数字も受ける。 */
+export function parseBattleAge(raw: unknown): number | null {
+  const s = String(raw ?? '')
+    .trim()
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/歳$/, '')
+    .trim();
+  if (!/^\d{1,3}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= BATTLE_MIN_AGE && n <= BATTLE_MAX_AGE ? n : null;
+}
+
+/** 部門に出られる年齢か(開催日の年齢=申込者が入力した数字で判定)。 */
+export function isAgeEligible(div: BattleDivision, age: number | null): boolean {
   if (div.maxAge == null) return true;
-  const age = ageOn(birthdate, eventDate);
   return age != null && age >= 0 && age <= div.maxAge;
 }
 
-/** 申込時点で18歳未満か(保護者の同意が要るか)。 */
-export function needsGuardian(birthdate: string, today: string): boolean {
-  const age = ageOn(birthdate, today);
+/** 18歳未満か(保護者の同意が要るか)。開催日の年齢で判定する(TARO 2026-11-21)。 */
+export function needsGuardian(age: number | null): boolean {
   return age != null && age < 18;
+}
+
+/** 申込の「開催日の年齢」。新しい申込は age 列、2026-11-21以前の申込は生年月日から出す。 */
+export function entryAge(e: { age: number | null; birthdate: string }, eventDate: string): number | null {
+  if (e.age != null) return e.age;
+  return e.birthdate ? ageOn(e.birthdate, eventDate) : null;
 }
 
 /** その時点のエントリー料(1部門あたり)。 */
@@ -198,7 +219,8 @@ export interface BattleEntryInput {
   dancerName: string;
   dancerKana: string;
   realName: string;
-  birthdate: string;
+  /** 開催日の年齢(申込者が数字で入力)。生年月日はもう聞かない(TARO 2026-11-21) */
+  age: number | null;
   rep: string;
   genre: string;
   phone: string;
@@ -231,15 +253,18 @@ function toCount(v: unknown): number {
 
 /**
  * 入力チェック(サーバ側で必ず通す)。OKなら整えた値、NGならエラー文。
- * today=申込日(JST)。18歳未満の判定に使う。部門の年齢判定は開催日で行う。
+ * 年齢は「開催日の年齢」の数字。部門の年齢判定・保護者の同意の要否はこの数字で行う。
  */
-export function validateBattleEntry(raw: Partial<BattleEntryInput>, ev: BattleEvent, today: string): ValidatedBattleEntry | string {
+export function validateBattleEntry(
+  raw: Partial<Omit<BattleEntryInput, 'age'>> & { age?: unknown },
+  ev: BattleEvent
+): ValidatedBattleEntry | string {
   const v: BattleEntryInput = {
     email: clean(raw.email),
     dancerName: clean(raw.dancerName, 40),
     dancerKana: clean(raw.dancerKana, 60),
     realName: clean(raw.realName, 60),
-    birthdate: clean(raw.birthdate, 10),
+    age: parseBattleAge(raw.age),
     rep: clean(raw.rep, 60),
     genre: clean(raw.genre, 40),
     phone: clean(raw.phone, 20),
@@ -247,7 +272,8 @@ export function validateBattleEntry(raw: Partial<BattleEntryInput>, ev: BattleEv
     divisions: Array.isArray(raw.divisions) ? [...new Set(raw.divisions.map(String))] : [],
     noWinConfirmed: raw.noWinConfirmed === true,
     spectators: toCount(raw.spectators),
-    spectatorsPreschool: toCount(raw.spectatorsPreschool),
+    // 未就学児は無料・申込不要(TARO 2026-11-21)。人数は聞かない(列は残して0)
+    spectatorsPreschool: 0,
     guardianName: clean(raw.guardianName, 60),
     guardianConsent: raw.guardianConsent === true,
     agreePolicy: raw.agreePolicy === true,
@@ -258,22 +284,20 @@ export function validateBattleEntry(raw: Partial<BattleEntryInput>, ev: BattleEv
   if (!v.dancerName) return 'ダンサー名を入力してください';
   if (!v.dancerKana) return 'ダンサー名のよみがなを入力してください';
   if (!v.realName) return '本名を入力してください';
-  if (ageOn(v.birthdate, today) == null) return '生年月日を正しく入力してください';
-  const age = ageOn(v.birthdate, today)!;
-  if (age < 3 || age > 100) return '生年月日を正しく入力してください';
-  if (!v.rep) return '所属(レペゼン)を入力してください';
+  if (v.age == null) return '開催日の年齢を数字で入力してください(例: 11)';
+  if (!v.rep) return '活動地域(レペゼン)を入力してください';
   if (!v.genre) return 'ジャンルを入力してください';
   if (!v.phone || !isValidBf6Phone(v.phone)) return '電話番号は数字10〜11桁で入力してください';
   if (v.divisions.length === 0) return '出る部門を1つ以上選んでください';
   for (const key of v.divisions) {
     const div = ev.divisions.find((d) => d.key === key);
     if (!div) return '部門の選び方が正しくありません。ページを読み込み直してください';
-    if (!isAgeEligible(div, v.birthdate, ev.eventDate)) {
+    if (!isAgeEligible(div, v.age)) {
       return `${div.name}は開催日に${div.maxAge}歳以下の方のみです`;
     }
   }
   if (!v.noWinConfirmed) return '「優勝未経験」の確認にチェックしてください';
-  if (needsGuardian(v.birthdate, today)) {
+  if (needsGuardian(v.age)) {
     if (!v.guardianName) return '18歳未満の方は保護者の方のお名前を入力してください';
     if (!v.guardianConsent) return '18歳未満の方は保護者の方の同意にチェックしてください';
   } else {
@@ -285,10 +309,31 @@ export function validateBattleEntry(raw: Partial<BattleEntryInput>, ev: BattleEv
   return v;
 }
 
-/** 受付番号の表記(例 BT1226-003)。回ごとに分かるよう開催月日を入れる。 */
-export function formatBattleReceiptNo(entryId: number, eventKey: string): string {
-  const md = eventKey.replace(/^\d{4}-(\d{2})-(\d{2}).*$/, '$1$2');
-  return `BT${md}-${String(entryId).padStart(3, '0')}`;
+/**
+ * 受付番号の表記(例 BD01-003)。BD=BOOM DOJO・01=第何回(battle_events.round_no)・003=その回の確定した順(receipt_seq)。
+ * 確定前(決済待ち・期限切れ)は番号が無いので「—」。スタッフの確認用テストは「テスト」。
+ */
+export function formatBattleReceiptNo(e: { receiptSeq: number | null; paymentStatus?: string }, roundNo: number): string {
+  if (e.receiptSeq != null && e.receiptSeq > 0) {
+    return `BD${String(Math.max(0, roundNo || 0)).padStart(2, '0')}-${String(e.receiptSeq).padStart(3, '0')}`;
+  }
+  if (e.paymentStatus === 'test') return 'テスト';
+  return '—';
+}
+
+const KANJI_DIGITS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/** 回の番号を漢数字に(1→一・10→十・12→十二・21→二十一)。1〜99。 */
+export function roundKanji(n: number): string {
+  if (!Number.isInteger(n) || n < 1 || n > 99) return String(n);
+  const t = Math.floor(n / 10);
+  const o = n % 10;
+  return `${t === 0 ? '' : t === 1 ? '十' : `${KANJI_DIGITS[t]}十`}${KANJI_DIGITS[o]}`;
+}
+
+/** 新しい回のタイトル: 「其の一」を次の回の「其の二」に書き換える(其のN が無ければそのまま)。 */
+export function nextRoundTitle(title: string, nextRound: number): string {
+  return title.replace(/其の[一二三四五六七八九十]+/, `其の${roundKanji(nextRound)}`);
 }
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -321,9 +366,49 @@ export const BATTLE_STATUS_LABEL: Record<string, string> = {
   test: 'テスト',
 };
 
+/** 申込内容の表示(完了画面・確定メール・確認画面で同じ並びにする)。 */
+export interface BattleSummary {
+  /** バトルエントリー: 出る部門ごとに1行 */
+  entries: { name: string; amount: number }[];
+  entryTotal: number;
+  /** 観覧チケット(小学生以上のみ。未就学児は無料・申込不要なので載せない)。0名なら空 */
+  tickets: { label: string; count: number; unit: number; amount: number }[];
+  ticketTotal: number;
+  total: number;
+}
+
+export function buildBattleSummary(
+  e: { divisions: string[]; spectators: number; spectatorsPreschool: number; entryUnit: number; spectatorUnit: number },
+  ev: Pick<BattleEvent, 'divisions'>
+): BattleSummary {
+  // 部門名の頭の「優勝未経験」は全部門共通なので明細では省く(例: 優勝未経験 U12 ALL STYLE 1on1 → U12 ALL STYLE 1on1)
+  const entries = e.divisions.map((k) => ({
+    name: (ev.divisions.find((d) => d.key === k)?.name ?? k).replace(/^優勝未経験\s*/, ''),
+    amount: e.entryUnit,
+  }));
+  const tickets: BattleSummary['tickets'] = [];
+  if (e.spectators > 0) tickets.push({ label: '小学生以上', count: e.spectators, unit: e.spectatorUnit, amount: e.spectators * e.spectatorUnit });
+  const entryTotal = entries.reduce((a, x) => a + x.amount, 0);
+  const ticketTotal = tickets.reduce((a, x) => a + x.amount, 0);
+  return { entries, entryTotal, tickets, ticketTotal, total: entryTotal + ticketTotal };
+}
+
+/** 支払い方法・状態のひとこと(完了画面・メールで使う)。 */
+export function battlePayLabel(e: { paymentStatus?: string; amountTotal: number; stripeSessionId?: string; note?: string }): string {
+  const st = e.paymentStatus ?? 'paid';
+  if (st === 'onsite') return '当日、受付で現金でお支払い(未払い)';
+  if (st === 'pending') return 'カード決済待ち';
+  if (st === 'test') return 'テスト申込(決済なし)';
+  if (st === 'paid') {
+    if (e.amountTotal === 0) return 'お支払いなし(無料)';
+    if (e.note?.includes('当日現金で受領')) return '当日現金でお支払い済み';
+    return 'カードでお支払い済み';
+  }
+  return BATTLE_STATUS_LABEL[st] ?? st;
+}
+
 export interface BattleMailEntry {
-  entryId: number;
-  eventKey: string;
+  receiptSeq: number | null;
   dancerName: string;
   dancerKana: string;
   divisions: string[];
@@ -333,31 +418,41 @@ export interface BattleMailEntry {
   spectatorUnit: number;
   amountTotal: number;
   paymentStatus?: string;
+  stripeSessionId?: string;
+  note?: string;
 }
 
-/** 確定メールの文面(Webhookで決済確定した瞬間に送る)。 */
+/** 確定メールの文面(Webhookで決済確定した瞬間・当日払いは申込直後に送る)。 */
 export function buildBattleConfirmEmail(
   e: BattleMailEntry,
   ev: BattleEvent,
-  links: { completeUrl: string; entriesUrl: string }
-): { subject: string; text: string } {
-  const receiptNo = formatBattleReceiptNo(e.entryId, e.eventKey);
-  const divNames = e.divisions.map((k) => ev.divisions.find((d) => d.key === k)?.name ?? k);
+  links: { completeUrl: string; entriesUrl: string; /** 画像(ロゴ・BOOMくん)の置き場の origin。無ければ画像なし */ assetOrigin?: string }
+): { subject: string; text: string; html: string } {
+  const receiptNo = formatBattleReceiptNo(e, ev.roundNo);
+  const sum = buildBattleSummary(e, ev);
+  const onsite = e.paymentStatus === 'onsite';
   const lines: string[] = [];
   lines.push(`${e.dancerName} 様`);
   lines.push('');
   lines.push(`${ev.title} へのエントリーありがとうございます。`);
-  const onsite = e.paymentStatus === 'onsite';
   lines.push(onsite ? 'エントリーが確定しました!(お支払いは当日会場で)' : 'お支払いが完了し、エントリーが確定しました!');
   lines.push('');
-  lines.push(`■ 受付番号: ${receiptNo}`);
-  lines.push(`■ ダンサー名: ${e.dancerName}(${e.dancerKana})`);
-  for (const n of divNames) lines.push(`■ 部門: ${n} — ${yen(e.entryUnit)}`);
-  if (e.spectators > 0) lines.push(`■ 同行の観覧 ${e.spectators}名 — ${yen(e.spectators * e.spectatorUnit)}`);
-  if (e.spectatorsPreschool > 0) lines.push(`■ 同行の観覧(未就学児) ${e.spectatorsPreschool}名 — 無料`);
-  lines.push(onsite
-    ? `■ 合計: ${yen(e.amountTotal)}(当日、受付で現金でお支払いください。おつりの出ないようご用意いただけると助かります)`
-    : `■ 合計: ${yen(e.amountTotal)}(カード決済でお支払い済み)`);
+  lines.push(`受付番号: ${receiptNo}`);
+  lines.push(`ダンサー名: ${e.dancerName}(${e.dancerKana})`);
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━');
+  lines.push('■ バトルエントリー');
+  for (const x of sum.entries) lines.push(`  ${x.name}  ${yen(x.amount)}`);
+  lines.push('');
+  lines.push('■ 観覧チケット');
+  if (sum.tickets.length === 0) lines.push('  なし');
+  for (const t of sum.tickets) {
+    lines.push(t.amount > 0 ? `  ${t.label} ${t.count}名  ${yen(t.unit)} × ${t.count} = ${yen(t.amount)}` : `  ${t.label} ${t.count}名  無料`);
+  }
+  lines.push('━━━━━━━━━━━━━━');
+  lines.push(`■ 合計  ${yen(e.amountTotal)}`);
+  lines.push(`■ お支払い  ${battlePayLabel(e)}`);
+  if (onsite) lines.push('  当日、受付で現金でお支払いください。おつりの出ないようご用意いただけると助かります。');
   lines.push('');
   lines.push(`日時: ${formatJpDateLong(ev.eventDate)} ${ev.openTime}〜${ev.endTime}`);
   if (ev.openTime) lines.push(`  ${ev.openTime} 受付開始${ev.startTime ? ` / ${ev.startTime} 開始` : ''}`);
@@ -375,6 +470,177 @@ export function buildBattleConfirmEmail(
   if (onsite) lines.push('※お申し込み後のキャンセルには、当日払いの方もキャンセル料(エントリー料と同額)がかかります。');
   lines.push('');
   lines.push('BOOM DANCE SCHOOL');
-  return { subject: `【${ev.title}】エントリー確定(受付番号 ${receiptNo})`, text: lines.join('\n') };
+  return {
+    subject: `【${ev.title}】エントリー確定(受付番号 ${receiptNo})`,
+    text: lines.join('\n'),
+    html: buildBattleConfirmHtml(e, ev, links, receiptNo, sum),
+  };
 }
 
+function esc(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * 確定メールのHTML版(申込ページ /dojo と同じ世界観: 夜の道場の墨色・生成りの和紙カード・朱)。
+ * Gmail・iPhoneのメールで崩れないよう、表組み＋インラインCSSだけで組む(<style>・flex・背景画像は使わない)。
+ * 文面の構成はテキスト版と同じ。利用者の入力(ダンサー名など)は必ず esc() を通す。
+ */
+function buildBattleConfirmHtml(
+  e: BattleMailEntry,
+  ev: BattleEvent,
+  links: { completeUrl: string; entriesUrl: string; assetOrigin?: string },
+  receiptNo: string,
+  sum: BattleSummary
+): string {
+  const INK = '#1d140c';
+  const PAPER = '#efe4cf';
+  const NIGHT = '#0d0906';
+  const BOARD = '#16100b';
+  const SHU = '#b8261c';
+  const AKA = '#7a2a1c';
+  const SUB = '#6b5a44';
+  const LINE = '#d8c8aa';
+  const KINARI = '#f3eadb';
+  const MINCHO = "'Hiragino Mincho ProN','Yu Mincho','YuMincho',serif";
+  const GOTHIC = "'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic','Meiryo',sans-serif";
+  const onsite = e.paymentStatus === 'onsite';
+  const img = (path: string) => (links.assetOrigin ? `${links.assetOrigin.replace(/\/$/, '')}${path}` : '');
+  const logo = img('/dojo/mail/logo_dojo.png');
+  const bow = img('/dojo/mail/boomkun_bow.png');
+  const T = 'role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
+
+  const heading = (t: string) =>
+    `<tr><td style="padding:18px 0 6px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+    `<td style="width:4px;background:${SHU};font-size:0;line-height:0;">&nbsp;</td>` +
+    `<td style="padding-left:8px;font-family:${GOTHIC};font-size:14px;font-weight:bold;letter-spacing:0.08em;color:${INK};">${esc(t)}</td>` +
+    `</tr></table></td></tr>`;
+  const row = (left: string, right: string) =>
+    `<tr><td style="padding:0;"><table ${T}><tr>` +
+    `<td style="padding:8px 0;border-bottom:1px solid ${LINE};font-family:${GOTHIC};font-size:15px;color:${INK};">${left}</td>` +
+    `<td align="right" style="padding:8px 0;border-bottom:1px solid ${LINE};font-family:${GOTHIC};font-size:15px;font-weight:bold;color:${INK};white-space:nowrap;">${right}</td>` +
+    `</tr></table></td></tr>`;
+  const card = (inner: string) =>
+    `<tr><td style="padding:0 16px 16px 16px;"><table ${T} style="background:${PAPER};border-radius:6px;">` +
+    `<tr><td style="padding:20px 18px;">${inner}</td></tr></table></td></tr>`;
+  const cardTitle = (t: string) =>
+    `<div style="font-family:${MINCHO};font-size:20px;font-weight:bold;color:${INK};border-bottom:2px solid ${INK};padding-bottom:6px;margin-bottom:4px;">${esc(t)}</div>`;
+  const button = (href: string, label: string, primary: boolean) =>
+    `<table ${T} style="margin-top:10px;"><tr>` +
+    `<td align="center" style="border-radius:4px;background:${primary ? SHU : BOARD};border:${primary ? `2px solid ${SHU}` : '1px solid #6b5f52'};">` +
+    `<a href="${esc(href)}" style="display:block;padding:13px 10px;font-family:${GOTHIC};font-size:15px;font-weight:bold;letter-spacing:0.1em;color:${primary ? '#ffffff' : KINARI};text-decoration:none;">${esc(label)}</a>` +
+    `</td></tr></table>`;
+
+  const entryRows = sum.entries.map((x) => row(`<b>${esc(x.name)}</b>`, esc(yen(x.amount)))).join('');
+  const ticketRows =
+    sum.tickets.length === 0
+      ? `<tr><td style="padding:8px 0;font-family:${GOTHIC};font-size:14px;color:${SUB};">なし</td></tr>`
+      : sum.tickets
+          .map((t) =>
+            row(
+              `<b>${esc(t.label)} ${t.count}名</b>${t.amount > 0 ? ` <span style="font-size:12px;color:${SUB};">${esc(yen(t.unit))} × ${t.count}</span>` : ''}`,
+              t.amount > 0 ? esc(yen(t.amount)) : '無料'
+            )
+          )
+          .join('');
+
+  const parts: string[] = [];
+  // 見出し(夜の道場): ロゴ・回の名前・BOOMくんのお辞儀
+  parts.push(
+    `<tr><td align="center" style="padding:28px 16px 4px 16px;">` +
+      `<div style="font-family:${GOTHIC};font-size:10px;letter-spacing:0.3em;color:#bfb3a2;">BOOM DANCE SCHOOL PRESENTS</div>` +
+      (logo
+        ? `<img src="${esc(logo)}" width="300" alt="BOOM DOJO ROAD TO BLACK BELT" style="display:block;width:300px;max-width:100%;height:auto;margin:14px auto 0 auto;border:0;">`
+        : `<div style="font-family:${MINCHO};font-size:30px;font-weight:bold;color:${KINARI};margin-top:12px;">BOOM DOJO</div>`) +
+      `<div style="font-family:${MINCHO};font-size:15px;color:${KINARI};margin-top:10px;">${esc(ev.title)}</div>` +
+      `</td></tr>`
+  );
+  if (bow) {
+    parts.push(
+      `<tr><td align="center" style="padding:10px 16px 0 16px;">` +
+        `<img src="${esc(bow)}" width="240" alt="BOOMくん(お辞儀)" style="display:block;width:240px;max-width:70%;height:auto;margin:0 auto;border:0;">` +
+        `</td></tr>`
+    );
+  }
+  parts.push(
+    `<tr><td align="center" style="padding:14px 16px 20px 16px;">` +
+      `<div style="font-family:${MINCHO};font-size:28px;font-weight:bold;letter-spacing:0.1em;color:${KINARI};">エントリー完了</div>` +
+      `<div style="font-family:${GOTHIC};font-size:14px;line-height:1.7;color:${KINARI};margin-top:6px;">${esc(e.dancerName)} 様<br>` +
+      `${esc(ev.title)} へのエントリーありがとうございます。<br>` +
+      `${onsite ? 'エントリーが確定しました。お支払いは当日、会場で。' : 'お支払いが完了し、エントリーが確定しました。'}</div>` +
+      `</td></tr>`
+  );
+  // 受付番号
+  parts.push(
+    card(
+      `<table ${T}><tr><td align="center">` +
+        `<div style="font-family:${GOTHIC};font-size:12px;font-weight:bold;letter-spacing:0.3em;color:${AKA};">受付番号</div>` +
+        `<div style="font-family:${GOTHIC};font-size:38px;font-weight:bold;letter-spacing:0.04em;color:${INK};margin-top:4px;">${esc(receiptNo)}</div>` +
+        `<div style="font-family:${GOTHIC};font-size:13px;color:${SUB};margin-top:6px;">当日は受付で受付番号かダンサー名をお伝えください</div>` +
+        `</td></tr></table>`
+    )
+  );
+  // 申込内容
+  parts.push(
+    card(
+      cardTitle('申込内容') +
+        `<div style="font-family:${GOTHIC};font-size:20px;font-weight:bold;color:${INK};padding-top:8px;">${esc(e.dancerName)} ` +
+        `<span style="font-size:13px;color:${SUB};">${esc(e.dancerKana)}</span></div>` +
+        `<table ${T}>` +
+        heading('バトルエントリー') +
+        entryRows +
+        heading('観覧チケット') +
+        ticketRows +
+        `<tr><td style="padding:14px 0 0 0;"><table ${T} style="border-top:2px solid ${INK};"><tr>` +
+        `<td style="padding-top:12px;font-family:${GOTHIC};font-size:14px;font-weight:bold;letter-spacing:0.2em;color:${INK};">合計</td>` +
+        `<td align="right" style="padding-top:8px;font-family:${GOTHIC};font-size:30px;font-weight:bold;color:${INK};white-space:nowrap;">${esc(yen(e.amountTotal))}</td>` +
+        `</tr></table></td></tr>` +
+        `<tr><td align="right" style="padding-top:4px;font-family:${GOTHIC};font-size:14px;font-weight:bold;color:${AKA};">${esc(battlePayLabel(e))}</td></tr>` +
+        (onsite
+          ? `<tr><td style="padding-top:8px;font-family:${GOTHIC};font-size:13px;line-height:1.6;color:${INK};">当日、受付で現金でお支払いください。おつりの出ないようご用意いただけると助かります。</td></tr>`
+          : '') +
+        `</table>`
+    )
+  );
+  // 開催
+  const timeLine = `${ev.openTime ? `${esc(ev.openTime)} 受付開始` : ''}${ev.startTime ? ` / ${esc(ev.startTime)} 開始` : ''}`;
+  const infoRow = (k: string, v: string) =>
+    `<tr><td width="56" valign="top" style="padding:6px 0;font-family:${GOTHIC};font-size:13px;font-weight:bold;color:${AKA};">${k}</td>` +
+    `<td style="padding:6px 0;font-family:${GOTHIC};font-size:14px;line-height:1.6;color:${INK};">${v}</td></tr>`;
+  parts.push(
+    card(
+      cardTitle('開催') +
+        `<table ${T} style="margin-top:6px;">` +
+        infoRow(
+          '日時',
+          `${esc(formatJpDateLong(ev.eventDate))} ${esc(ev.openTime)}〜${esc(ev.endTime)}${timeLine ? `<br><span style="font-size:12px;color:${SUB};">${timeLine}</span>` : ''}`
+        ) +
+        infoRow('会場', `${esc(ev.venue)}${ev.venueAddress ? `<br><span style="font-size:12px;color:${SUB};">${esc(ev.venueAddress)}</span>` : ''}`) +
+        `</table>`
+    )
+  );
+  // リンクと案内
+  parts.push(`<tr><td style="padding:0 16px 8px 16px;">${button(links.completeUrl, 'お申し込み内容の確認', true)}${button(links.entriesUrl, 'エントリー一覧', false)}</td></tr>`);
+  parts.push(
+    `<tr><td style="padding:12px 20px 28px 20px;font-family:${GOTHIC};font-size:12px;line-height:1.8;color:${KINARI};">` +
+      `当日は受付で受付番号かダンサー名をお伝えください。<br>内容の変更・キャンセルはBOOM公式LINEまでご連絡ください。` +
+      (onsite ? `<br>※お申し込み後のキャンセルには、当日払いの方もキャンセル料(エントリー料と同額)がかかります。` : '') +
+      `<div style="margin-top:14px;font-family:${MINCHO};font-size:13px;letter-spacing:0.2em;color:#bfb3a2;text-align:center;">BOOM DANCE SCHOOL</div>` +
+      `</td></tr>`
+  );
+
+  return (
+    `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>${esc(ev.title)}</title></head>` +
+    `<body style="margin:0;padding:0;background:${NIGHT};">` +
+    `<table ${T} style="background:${NIGHT};"><tr><td align="center" style="padding:0;">` +
+    `<table ${T} style="max-width:480px;background:${BOARD};">` +
+    parts.join('') +
+    `</table></td></tr></table></body></html>`
+  );
+}

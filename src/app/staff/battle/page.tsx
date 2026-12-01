@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
-import { BATTLE_STATUS_LABEL, ageOn, formatBattleReceiptNo, formatJpDateLong, formatJpDateTime, isBattleAccepting, nowJstMinute, yen } from '@/lib/battle';
+import { BATTLE_STATUS_LABEL, entryAge, formatBattleReceiptNo, formatJpDateLong, formatJpDateTime, isBattleAccepting, nowJstMinute, yen } from '@/lib/battle';
 import { getBattleRemaining, getCurrentBattleEvent, getBattleEvent, listBattleEntriesStaff, listBattleEvents } from '@/lib/battleDb';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { createNextBattleEvent, markOnsitePaid, saveBattleEventSettings } from './actions';
@@ -40,7 +40,6 @@ export default async function StaffBattlePage({
   const onsiteTotal = onsite.reduce((s, x) => s + x.amountTotal, 0);
   const pending = entries.filter((x) => x.paymentStatus === 'pending').length;
   const spectators = paid.reduce((s, x) => s + x.spectators, 0);
-  const preschool = paid.reduce((s, x) => s + x.spectatorsPreschool, 0);
   const divName = (k: string) => ev.divisions.find((d) => d.key === k)?.name ?? k;
   const divRows = [...ev.divisions, { key: '', name: '', note: '', capacity: 16, maxAge: null }];
   const castRows = [...ev.cast, { role: '', mark: '', name: '', photo: '', note: '', instagram: '', announced: false }];
@@ -86,7 +85,7 @@ export default async function StaffBattlePage({
           <Summary label="確定" value={`${paid.length}人`} note={pending > 0 ? `決済待ち ${pending}件` : undefined} />
           <Summary label="受け取り済み" value={yen(paidTotal)} />
           <Summary label="当日払い(未収)" value={yen(onsiteTotal)} note={onsite.length > 0 ? `${onsite.length}件` : undefined} />
-          <Summary label="同行の観覧" value={`${spectators}名`} note={preschool > 0 ? `ほか未就学児 ${preschool}名` : undefined} />
+          <Summary label="同行の観覧" value={`${spectators}名`} note="小学生以上(未就学児は申込不要)" />
           <Summary label="申込(全状態)" value={`${entries.length}件`} />
         </section>
 
@@ -122,7 +121,7 @@ export default async function StaffBattlePage({
               <tbody>
                 {entries.map((x) => (
                   <tr key={x.entryId} className={`border-t border-sand-200 align-top text-navy-900 ${x.paymentStatus === 'paid' || x.paymentStatus === 'onsite' ? '' : 'opacity-60'}`}>
-                    <td className="px-3 py-2 font-bold tabular-nums">{formatBattleReceiptNo(x.entryId, x.eventKey)}</td>
+                    <td className="px-3 py-2 font-bold tabular-nums">{formatBattleReceiptNo(x, ev.roundNo)}</td>
                     <td className="px-3 py-2">
                       <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${x.paymentStatus === 'paid' ? 'bg-brand-100 text-brand-800' : x.paymentStatus === 'onsite' ? 'bg-red-100 text-red-800' : x.paymentStatus === 'test' ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-600'}`}>
                         {BATTLE_STATUS_LABEL[x.paymentStatus] ?? x.paymentStatus}
@@ -142,12 +141,12 @@ export default async function StaffBattlePage({
                     </td>
                     <td className="px-3 py-2 text-xs text-neutral-700">
                       <p className="text-sm font-bold text-navy-900">{x.realName}</p>
-                      <p>{x.birthdate}(開催日{ageOn(x.birthdate, ev.eventDate)}歳)</p>
+                      <p>開催日に{entryAge(x, ev.eventDate) ?? '?'}歳</p>
                       <p>{x.email} / {x.phone}</p>
                       {x.guardianName && <p>保護者: {x.guardianName}{x.guardianConsent ? '(同意)' : ''}</p>}
                     </td>
                     <td className="px-3 py-2 text-xs text-neutral-700">{x.divisions.map(divName).map((n) => <p key={n}>{n}</p>)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{x.spectators}{x.spectatorsPreschool > 0 && <span className="text-xs text-neutral-500">+幼{x.spectatorsPreschool}</span>}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{x.spectators}</td>
                     <td className="px-3 py-2 text-right font-bold tabular-nums">{yen(x.amountTotal)}</td>
                     <td className="px-3 py-2 text-xs tabular-nums text-neutral-500">{toJst(x.createdAt)}</td>
                   </tr>
@@ -168,6 +167,7 @@ export default async function StaffBattlePage({
             <Grid>
               <F label="イベント名"><input name="title" defaultValue={ev.title} className={inputCls} /></F>
               <F label="サブタイトル"><input name="subtitle" defaultValue={ev.subtitle} className={inputCls} /></F>
+              <F label="第何回か(受付番号 BD01-001 の 01。テスト回は0)"><input type="number" min={0} name="round_no" defaultValue={ev.roundNo} className={inputCls} /></F>
             </Grid>
             <F label="説明文"><textarea name="description" defaultValue={ev.description} rows={3} className={inputCls} /></F>
             <Grid>
