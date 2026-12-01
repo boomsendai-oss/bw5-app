@@ -61,10 +61,13 @@ export const BF7_JUDGES: Bf7CastMember[] = [
 ];
 
 export const BF7_CREW: Bf7CastMember[] = [
+  // 本人のプロフィール(2026-12-01 LINE)：DJネーム「太郎マック」・仙台・YURERU / 剛田タヒチ / MINT JAMS・経歴なし
+  // ページの表記はTARO決定の「DJ 太郎MAC」(2026-11-27)。写真は届き次第 photo に入れる
   {
     role: 'BATTLE DJ',
     name: 'DJ 太郎MAC',
-    team: 'YURERU',
+    team: 'YURERU / 剛田タヒチ / MINT JAMS',
+    meta: '仙台',
   },
   // フロアDJは前回に続きayumi(2026-10-27 TARO)。写真はvol.6と同じ
   {
