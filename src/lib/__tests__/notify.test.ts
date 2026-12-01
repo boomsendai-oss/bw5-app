@@ -73,7 +73,7 @@ describe('notifyTaro', () => {
   it('Pushoverが成功していれば、メールが失敗しても throw しない', async () => {
     const { impl } = fakeFetch({});
     const sendMail = vi.fn(async () => { throw new Error('535 Invalid login'); });
-    await expect(notifyTaro({ subject: 's', body: 'b' }, { env: PO_ENV, fetchImpl: impl, sendMail })).resolves.toBeUndefined();
+    await expect(notifyTaro({ subject: 's', body: 'b' }, { env: PO_ENV, fetchImpl: impl, sendMail })).resolves.toBe('pushover');
   });
 
   it('Pushoverの上限(タイトル250・本文1024文字)に切り詰める', async () => {
@@ -109,7 +109,7 @@ describe('notifyTaro', () => {
     const sendMail = vi.fn(async () => {});
     await expect(
       notifyTaro({ subject: 's', body: 'b' }, { env: { ...PO_ENV, ...LINE_ENV }, fetchImpl: impl, sendMail }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe('mail');
     expect(sendMail).toHaveBeenCalledTimes(1);
   });
 

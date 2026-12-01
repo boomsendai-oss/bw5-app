@@ -57,6 +57,9 @@ async function defaultSendMail(subject: string, body: string): Promise<void> {
   await sendEmail({ to: TARO_EMAIL, subject, text: body });
 }
 
+/** どの経路で届けたか。'mail' はスマホに届いていない(メールだけ)ことを表す */
+export type NotifyChannel = 'pushover' | 'line' | 'mail';
+
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function notifyTaro(
@@ -66,7 +69,7 @@ export async function notifyTaro(
     subjectPrefix?: string;
   },
   deps: NotifyDeps = {},
-): Promise<void> {
+): Promise<NotifyChannel> {
   const env = deps.env ?? process.env;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sendMail = deps.sendMail ?? defaultSendMail;
@@ -92,13 +95,17 @@ export async function notifyTaro(
       } catch (e) {
         console.warn(`通知メール(控え)の送信失敗・Pushoverには送信済み: ${errMsg(e)}`);
       }
-      return;
+      console.info(`TAROへの通知: Pushoverで送信(${subject.slice(0, 40)})`);
+      return 'pushover';
     } catch (e) {
       failures.push(`Pushover: ${errMsg(e)}`);
       console.warn(`Pushover通知失敗→次の経路へ: ${errMsg(e)}`);
     }
   } else {
     failures.push('Pushover: 未設定(PUSHOVER_USER_KEY / PUSHOVER_TOKEN_*)');
+  }
+  if (!(env.LINE_CHANNEL_ACCESS_TOKEN && env.TARO_LINE_USER_ID)) {
+    failures.push('LINE: 未設定(LINE_CHANNEL_ACCESS_TOKEN / TARO_LINE_USER_ID)');
   }
 
   // 2. LINE
@@ -107,7 +114,8 @@ export async function notifyTaro(
   if (lineToken && lineUser) {
     try {
       await pushLine(lineToken, lineUser, `${subject}\n\n${opts.body}`, fetchImpl);
-      return;
+      console.warn(`TAROへの通知: LINEで送信(Pushoverは失敗: ${failures.join(' / ')})`);
+      return 'line';
     } catch (e) {
       failures.push(`LINE: ${errMsg(e)}`);
       console.warn(`LINE通知失敗→メールへフォールバック: ${errMsg(e)}`);
@@ -117,7 +125,9 @@ export async function notifyTaro(
   // 3. メール
   try {
     await sendMail(subject, opts.body);
-    return;
+    // ここに来た＝スマホへは届いていない(メールだけ)。記録に残して気づけるようにする(2026-12-01)
+    console.error(`TAROへの通知がメールだけになった: ${failures.join(' / ')}`);
+    return 'mail';
   } catch (e) {
     failures.push(`メール: ${errMsg(e)}`);
   }
