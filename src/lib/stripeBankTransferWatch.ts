@@ -36,7 +36,7 @@ export function decideBankTransferNotice(account: any, lastNotified: string): Ba
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-export async function runStripeBankTransferWatch(notify: (o: { subject: string; body: string }) => Promise<void>): Promise<void> {
+export async function runStripeBankTransferWatch(notify: (o: { subject: string; body: string }) => Promise<unknown>): Promise<void> {
   if (todayJst() >= WATCH_UNTIL) return;
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) return;

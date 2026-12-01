@@ -26,7 +26,7 @@ export function mailHealthBody(error: string): string {
 
 export async function runMailHealth(deps: {
   verify: () => Promise<{ ok: true } | { ok: false; error: string }>;
-  notify: (opts: { subjectPrefix: string; subject: string; body: string }) => Promise<void>;
+  notify: (opts: { subjectPrefix: string; subject: string; body: string }) => Promise<unknown>;
 }): Promise<MailHealthResult> {
   const r = await deps.verify();
   if (r.ok) return { ok: true };
