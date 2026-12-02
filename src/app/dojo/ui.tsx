@@ -261,6 +261,9 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
       <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(cast.length, 3)}, minmax(0, 1fr))` }}>
         {cast.map((c, i) => {
           const shown = c.announced && c.name;
+          // 名前・チーム名・地域の行が多い札は、下の漢字を小さく下げて字と重ならないようにする(12/2 Myの札で「仙台」が隠れた)
+          const lines = shown ? splitCastName(c.name).length + (c.team ? splitCastName(c.team).length : 0) + (c.area ? splitCastName('from ' + c.area).length : 0) : 1;
+          const crowded = lines >= 5;
           return (
             // 伝えたいのは役割(JUDGE・DJ・MC)が先。札の上部に役割を大きく、真ん中にアーティスト写真、
             // 役職の漢字(裁・音・沸)は朱の落款として写真に添える世界観の飾り(TARO 11/19)
@@ -281,7 +284,7 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
                 )}
               </div>
               {c.mark && (
-                <span className="f-sho absolute inset-x-0 bottom-[5%] rotate-[-3deg] text-center text-[44cqw] leading-none text-[#120c06]/85 mix-blend-multiply">
+                <span className={`f-sho absolute inset-x-0 rotate-[-3deg] text-center leading-none text-[#120c06]/85 mix-blend-multiply ${crowded ? 'bottom-[2.5%] text-[30cqw]' : 'bottom-[5%] text-[44cqw]'}`}>
                   {c.mark}
                 </span>
               )}
