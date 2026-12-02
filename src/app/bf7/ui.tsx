@@ -207,6 +207,6 @@ export function Bf7PreviewBanner() {
 /** 世界観に合わせた金属プレートのボタン(画像生成した素材・2026-12-02 TARO「ボタンも世界観を合わせたい」)。
  *  文字は画像に入れず、上に重ねる(文言を変えても作り直さなくてよいように) */
 export const plateBlueCls =
-  "bg-[url('/bf7/btn-primary.webp')] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.85)] drop-shadow-[0_0_14px_rgba(56,189,248,0.35)]";
+  "bg-[url('/bf7/btn-primary.webp')] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.85)]";
 export const plateDarkCls =
   "bg-[url('/bf7/btn-dark.webp')] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]";
