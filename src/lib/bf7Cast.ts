@@ -70,13 +70,7 @@ export const BF7_CREW: Bf7CastMember[] = [
     meta: '仙台',
     photo: '/bf7/dj-taromac-sq.webp',
   },
-  // フロアDJは前回に続きayumi(2026-10-27 TARO)。写真はvol.6と同じ
-  {
-    role: 'FLOOR DJ',
-    name: 'DJ ayumi',
-    meta: '宮城',
-    photo: '/bf7/dj-ayumi.jpg',
-  },
+  // フロアDJは未定(2026-12-02 TARO「あゆみちゃんにはまだオファーしてないから外して」)。決まったらここに足す
   // MCはTARO(2026-11-27 TARO決定)。表記はvol.6のページと同じ
   {
     role: 'MC',
