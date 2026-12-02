@@ -3,6 +3,7 @@
 // トップのボタンが見えている間は出さず、少し下へ読み進めたら出す。
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { plateBlueCls, plateDarkCls } from './ui';
 
 export default function Bf7StickyBar({ entryOpen, ticketOpen }: { entryOpen: boolean; ticketOpen: boolean }) {
   const [show, setShow] = useState(false);
@@ -19,22 +20,22 @@ export default function Bf7StickyBar({ entryOpen, ticketOpen }: { entryOpen: boo
         show ? 'translate-y-0' : 'translate-y-full'
       }`}
     >
-      <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-2 rounded-2xl bg-neutral-950/90 p-2 ring-1 ring-white/10 backdrop-blur">
+      <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-1 rounded-2xl bg-neutral-950/90 p-1.5 ring-1 ring-white/10 backdrop-blur">
         {entryOpen ? (
-          <Link href="/bf7/entry" className="flex h-11 items-center justify-center rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-sm font-black text-white">
+          <Link href="/bf7/entry" className={`flex h-12 items-center justify-center text-sm font-black italic ${plateBlueCls}`}>
             エントリー
           </Link>
         ) : (
           <span className="flex h-11 items-center justify-center rounded-xl bg-neutral-800 text-xs font-bold text-neutral-400">受付終了</span>
         )}
         {ticketOpen ? (
-          <Link href="/bf7/ticket" className="flex h-11 items-center justify-center rounded-xl bg-neutral-800 text-xs font-black text-white">
+          <Link href="/bf7/ticket" className={`flex h-12 items-center justify-center text-[11px] font-black ${plateDarkCls}`}>
             観覧チケット
           </Link>
         ) : (
           <span className="flex h-11 items-center justify-center rounded-xl bg-neutral-900 text-xs font-bold text-neutral-500">観覧 終了</span>
         )}
-        <Link href="/bf7/entries" className="flex h-11 items-center justify-center rounded-xl bg-neutral-800 text-xs font-black text-white">
+        <Link href="/bf7/entries" className={`flex h-12 items-center justify-center text-[11px] font-black ${plateDarkCls}`}>
           出場者一覧
         </Link>
       </div>

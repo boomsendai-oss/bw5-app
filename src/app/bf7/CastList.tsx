@@ -1,26 +1,35 @@
+'use client';
 // DETAIL の「JUDGE / DJ / MC」。
 // 審査員3人は同じ大きさで横に並べる(マイナビDANCEALIVE・Red Bull BC One と同じく、ゲストも同じ形。TARO 2026-11-27)。
-// 目玉のHIROさんはページ上の大きい紹介枠で見せるので、ここでは差をつけない(小さな印だけ)。
-// 紹介文・戦績は下の「プロフィールを見る」で開く。DJ・MCは同じ形で次の行に並べる。
+// カードをタップすると、その人のプロフィール(写真・所属・紹介文・戦績)が開く(TARO 2026-12-02「それぞれで見れるといい」)。
 // 中身は src/lib/bf7Cast.ts。公開するかどうかは page.tsx 側(BF7_CAST_ANNOUNCED / 下見)で決める。
+import { useEffect, useState } from 'react';
 import { BF7_CREW, BF7_JUDGES, type Bf7CastMember } from '@/lib/bf7Cast';
 
-function Tile({ m, label }: { m: Bf7CastMember; label: string }) {
+function Photo({ m, className }: { m: Bf7CastMember; className: string }) {
+  return m.photo ? (
+    /* eslint-disable-next-line @next/next/no-img-element -- 本人提供の静的画像 */
+    <img
+      src={m.photo}
+      alt={m.name}
+      className={`${className} object-cover object-top ${m.cutout ? 'bg-gradient-to-b from-sky-900/50 via-neutral-900 to-neutral-950' : ''}`}
+    />
+  ) : (
+    <div className={`${className} flex items-center justify-center bg-gradient-to-b from-neutral-800 to-neutral-950`}>
+      <span className="text-[10px] font-black tracking-[0.2em] text-neutral-500">PHOTO SOON</span>
+    </div>
+  );
+}
+
+function Tile({ m, label, onOpen }: { m: Bf7CastMember; label: string; onOpen: () => void }) {
   return (
-    <div className="overflow-hidden rounded-xl bg-neutral-900 ring-1 ring-neutral-700">
+    <button
+      type="button"
+      onClick={onOpen}
+      className="overflow-hidden rounded-xl bg-neutral-900 text-left ring-1 ring-neutral-700 transition active:scale-[0.98] hover:ring-sky-500/60"
+    >
       <div className="relative">
-        {m.photo ? (
-          /* eslint-disable-next-line @next/next/no-img-element -- 本人提供の静的画像 */
-          <img
-            src={m.photo}
-            alt={m.name}
-            className={`aspect-square w-full object-cover object-top ${m.cutout ? 'bg-gradient-to-b from-sky-900/50 via-neutral-900 to-neutral-950' : ''}`}
-          />
-        ) : (
-          <div className="flex aspect-square w-full items-center justify-center bg-gradient-to-b from-neutral-800 to-neutral-950">
-            <span className="text-[10px] font-black tracking-[0.2em] text-neutral-500">PHOTO SOON</span>
-          </div>
-        )}
+        <Photo m={m} className="aspect-square w-full" />
         {m.badge && (
           <span className="absolute bottom-1.5 left-1.5 rounded bg-sky-500 px-1.5 py-0.5 text-[8px] font-black tracking-[0.12em] text-white">
             GUEST
@@ -32,50 +41,89 @@ function Tile({ m, label }: { m: Bf7CastMember; label: string }) {
         <p className="mt-0.5 whitespace-nowrap text-[13px] font-black italic leading-tight text-white">{m.name}</p>
         {m.team && <p className="mt-0.5 text-[10px] font-bold leading-snug text-neutral-400">{m.team}</p>}
         {m.meta && <p className="text-[10px] font-bold tracking-wide text-neutral-500">{m.meta}</p>}
+        <p className="mt-1 text-[10px] font-black text-sky-300">プロフィール ›</p>
+      </div>
+    </button>
+  );
+}
+
+function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={`${m.name}のプロフィール`}>
+      <div
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-neutral-950 ring-1 ring-sky-500/30 sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative">
+          <Photo m={m} className="aspect-square w-full" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-neutral-950 to-transparent" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-lg font-black text-white"
+            aria-label="閉じる"
+          >
+            ×
+          </button>
+          <div className="absolute inset-x-0 bottom-0 px-5 pb-3">
+            <p className="text-[11px] font-black tracking-[0.2em] text-sky-300">
+              {m.badge ? `${m.badge} ${label}` : label}
+            </p>
+            <p className="text-4xl font-black italic leading-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{m.name}</p>
+          </div>
+        </div>
+        <div className="px-5 pb-8 pt-2">
+          <p className="text-sm font-bold text-neutral-300">{[m.team, m.meta].filter(Boolean).join(' ・ ')}</p>
+          {m.bio && <p className="mt-4 text-sm leading-relaxed text-neutral-200">{m.bio}</p>}
+          {m.records && m.records.length > 0 && (
+            <div className="mt-4">
+              <p className="text-xs font-black tracking-widest text-sky-300">主な戦績</p>
+              <ul className="mt-1.5 space-y-1 text-[13px] leading-relaxed text-neutral-300">
+                {m.records.map((r) => (
+                  <li key={r}>・{r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-6 h-12 w-full rounded-xl border border-neutral-700 text-sm font-black text-neutral-200"
+          >
+            閉じる
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
 export default function Bf7CastList() {
+  const [open, setOpen] = useState<{ m: Bf7CastMember; label: string } | null>(null);
   return (
     <div>
       <div className="grid grid-cols-3 gap-2">
         {BF7_JUDGES.map((m) => (
-          <Tile key={m.name} m={m} label="JUDGE" />
+          <Tile key={m.name} m={m} label="JUDGE" onOpen={() => setOpen({ m, label: 'JUDGE' })} />
         ))}
       </div>
-
-      <details className="mt-2 rounded-xl border border-neutral-800 bg-neutral-900/60 px-3 py-2">
-        <summary className="cursor-pointer text-center text-xs font-black text-sky-300">審査員のプロフィールを見る ▾</summary>
-        <div className="mt-2 divide-y divide-neutral-800">
-          {BF7_JUDGES.map((m) => (
-            <div key={m.name} className="py-3">
-              <p className="text-base font-black italic text-white">
-                {m.name}
-                {m.badge && <span className="ml-2 text-[10px] font-black not-italic tracking-[0.15em] text-sky-300">{m.badge}</span>}
-              </p>
-              <p className="text-[11px] font-bold text-neutral-400">
-                {[m.team, m.meta].filter(Boolean).join(' ・ ')}
-              </p>
-              {m.bio && <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">{m.bio}</p>}
-              {m.records && m.records.length > 0 && (
-                <ul className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-neutral-400">
-                  {m.records.map((r) => (
-                    <li key={r}>・{r}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-        </div>
-      </details>
-
-      <div className="mt-3 grid grid-cols-3 gap-2">
+      <div className="mt-2 grid grid-cols-3 gap-2">
         {BF7_CREW.map((m) => (
-          <Tile key={`${m.role}-${m.name}`} m={m} label={m.role} />
+          <Tile key={`${m.role}-${m.name}`} m={m} label={m.role} onOpen={() => setOpen({ m, label: m.role })} />
         ))}
       </div>
+      <p className="mt-2 text-center text-[11px] font-bold text-neutral-500">写真をタップするとプロフィールが開きます</p>
+      {open && <Profile m={open.m} label={open.label} onClose={() => setOpen(null)} />}
     </div>
   );
 }

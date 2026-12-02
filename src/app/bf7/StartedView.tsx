@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
-import { btnDarkCls, btnPrimaryCls } from './ui';
+import { plateBlueCls, plateDarkCls } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
 
@@ -101,7 +101,7 @@ export default function Bf7StartedView({
 
         <div className="mt-5 space-y-2.5">
           {entryOpen ? (
-            <Link href="/bf7/entry" className={`flex h-[72px] w-full items-center justify-center rounded-2xl text-xl font-black active:scale-[0.99] ${btnPrimaryCls}`}>
+            <Link href="/bf7/entry" className={`flex h-[96px] w-full items-center justify-center text-2xl font-black italic tracking-wide active:scale-[0.98] ${plateBlueCls}`}>
               バトルエントリー
             </Link>
           ) : (
@@ -109,13 +109,13 @@ export default function Bf7StartedView({
           )}
           <div className="grid grid-cols-2 gap-2.5">
             {ticketOpen ? (
-              <Link href="/bf7/ticket" className={`flex h-14 items-center justify-center rounded-2xl text-base font-black active:scale-[0.99] ${btnDarkCls}`}>
+              <Link href="/bf7/ticket" className={`flex h-14 items-center justify-center text-sm font-black active:scale-[0.98] ${plateDarkCls}`}>
                 観覧チケット
               </Link>
             ) : (
               <p className="flex h-14 items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900 text-xs font-bold text-neutral-400">観覧 受付終了</p>
             )}
-            <Link href="/bf7/entries" className={`flex h-14 items-center justify-center rounded-2xl text-base font-black active:scale-[0.99] ${btnDarkCls}`}>
+            <Link href="/bf7/entries" className={`flex h-14 items-center justify-center text-sm font-black active:scale-[0.98] ${plateDarkCls}`}>
               出場者一覧
             </Link>
           </div>
@@ -203,7 +203,7 @@ export default function Bf7StartedView({
           </div>
           <Link
             href="/bf7/workshop"
-            className={`mt-3 flex h-12 w-full items-center justify-center rounded-xl text-sm font-black ${btnDarkCls}`}
+            className={`mt-3 flex h-14 w-full items-center justify-center text-sm font-black ${plateDarkCls}`}
           >
             内容・料金・申込はこちら →
           </Link>
