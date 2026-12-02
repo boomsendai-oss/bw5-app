@@ -61,6 +61,7 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
     const showCast = BF7_CAST_ANNOUNCED || staff;
     const bgKey = String((await searchParams).bg ?? '');
     const heroBg = (staff && BF7_HERO_BGS[bgKey]) || BF7_HERO_BG;
+    const btn = staff ? String((await searchParams).btn ?? '') : '';
     return (
       <Bf7Shell>
         {preview && <Bf7PreviewBanner />}
@@ -73,6 +74,7 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
           faqs={faqs}
           showCast={showCast}
           heroBg={heroBg}
+          btn={btn}
         />
       </Bf7Shell>
     );

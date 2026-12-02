@@ -4,12 +4,12 @@
 //   案内は「項目名｜短い答え」の表、長い説明は畳む、カード1枚に話は1つ
 // 色はvol.7の青と黒のまま。受付前(ウェイトリスト)の表示は page.tsx の従来の並びを使う。
 // ⚠️ 金額と定員は bf7_settings から取り、ここに直書きしない。
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
-import { plateBlueCls, plateDarkCls } from './ui';
+import { plateBlueCls, plateDarkCls, bf7PlateVars } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
 
@@ -47,6 +47,7 @@ export default function Bf7StartedView({
   faqs,
   showCast,
   heroBg,
+  btn,
 }: {
   settings: Bf7Settings;
   entryOpen: boolean;
@@ -58,10 +59,12 @@ export default function Bf7StartedView({
   showCast: boolean;
   /** トップの背景画像(縦長)。null なら今までの黒地 */
   heroBg: string | null;
+  /** ボタンの素材の候補(a〜d) */
+  btn: string;
 }) {
   const p = settings.pricing;
   return (
-    <>
+    <div style={bf7PlateVars(btn) as CSSProperties}>
       {/* ヒーロー(背景画像があれば、ロゴの後ろに敷いて下を黒へなじませる) */}
       <div className="relative overflow-hidden px-4 pb-2 pt-10">
         {heroBg && (
@@ -251,6 +254,6 @@ export default function Bf7StartedView({
       </div>
       <div className="h-20" aria-hidden />
       <Bf7StickyBar entryOpen={entryOpen} ticketOpen={ticketOpen} />
-    </>
+    </div>
   );
 }

@@ -206,7 +206,14 @@ export function Bf7PreviewBanner() {
 
 /** 世界観に合わせた金属プレートのボタン(画像生成した素材・2026-12-02 TARO「ボタンも世界観を合わせたい」)。
  *  文字は画像に入れず、上に重ねる(文言を変えても作り直さなくてよいように) */
+/** ボタンの素材の候補(2026-12-02 TARO「3、4パターン見たい」)。スタッフは /bf7?btn=b のように切り替えて見られる */
+export const BF7_BTN_KEYS = ['a', 'b', 'c', 'd'] as const;
+export const BF7_BTN_DEFAULT = 'a';
+export function bf7PlateVars(key: string): Record<string, string> {
+  const k = (BF7_BTN_KEYS as readonly string[]).includes(key) ? key : BF7_BTN_DEFAULT;
+  return { '--plate-blue': `url('/bf7/btn/${k}-blue.webp')`, '--plate-dark': `url('/bf7/btn/${k}-dark.webp')` };
+}
 export const plateBlueCls =
-  "bg-[url('/bf7/btn-primary.webp')] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.85)]";
+  "[background-image:var(--plate-blue,url('/bf7/btn/a-blue.webp'))] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.85)]";
 export const plateDarkCls =
-  "bg-[url('/bf7/btn-dark.webp')] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]";
+  "[background-image:var(--plate-dark,url('/bf7/btn/a-dark.webp'))] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]";
