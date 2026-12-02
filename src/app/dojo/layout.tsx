@@ -21,6 +21,7 @@ export default function BattleLayout({ children }: { children: ReactNode }) {
         .f-brush { font-family: var(--font-dojo-brush), 'Hiragino Mincho ProN', serif; }
         .f-sho { font-family: var(--font-dojo-sho), var(--font-dojo-brush), 'Hiragino Mincho ProN', serif; }
         .f-num { font-family: var(--font-dojo-num), 'Oswald', sans-serif; }
+        .f-name { font-family: var(--font-dojo-num), var(--font-dojo-gothic), 'Hiragino Sans', sans-serif; letter-spacing: 0.02em; }
       `}</style>
       {children}
     </div>

@@ -233,6 +233,19 @@ export function Hanko({ children }: { children: ReactNode }) {
   );
 }
 
+/** 木札の名前を行に分ける。「TARO / KOSUKE」のように「/」があればそこで改行する。 */
+export function splitCastName(name: string): string[] {
+  return name.split(/\s*\/\s*/).map((s, i, a) => (i < a.length - 1 ? `${s} /` : s)).filter(Boolean);
+}
+
+/** 木札の名前の文字の大きさ(札の幅に対する%)。いちばん長い行が札に収まる範囲で、なるべく大きく。 */
+export function castNameSize(name: string): number {
+  // 英字(細めの字)は1文字0.5、日本語などは1文字1として長さを数える
+  const width = (s: string) => [...s].reduce((n, ch) => n + (/[\x20-\x7e]/.test(ch) ? 0.5 : 1), 0);
+  const longest = Math.max(...splitCastName(name).map(width), 1);
+  return Math.max(10, Math.min(22, Math.floor(88 / longest)));
+}
+
 /**
  * 出演者(ジャッジ・DJ・MC)を道場の木札(名札)の形で並べる。
  * announced=false の人は名前を出さず「近日発表」(出演が決まる前に名前を公開しないため)。
@@ -272,21 +285,30 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
                   {c.mark}
                 </span>
               )}
-              <p
-                className={`f-brush absolute inset-x-[4%] top-[55%] text-center leading-tight [overflow-wrap:anywhere] ${shown ? 'text-[15cqw] text-[#1b120b]' : 'text-[11cqw] text-[#1b120b]/55'}`}
-              >
-                {shown ? c.name : '近日発表'}
-              </p>
-              {shown && (c.note || c.instagram) && (
-                <div className="absolute inset-x-0 top-[62%] text-center text-[7cqw] font-bold leading-tight text-[#2a1a0c]">
-                  {c.note && <p>{c.note}</p>}
-                  {c.instagram && (
-                    <a href={`https://www.instagram.com/${c.instagram}/`} target="_blank" rel="noopener noreferrer" className="underline">
-                      @{c.instagram}
-                    </a>
-                  )}
-                </div>
-              )}
+              {/* 名前と肩書きは1つの箱で縦に並べる(名前が2行になっても肩書きと重ならないように)。
+                  名前は英字=JUDGEと同じ字・日本語=太いゴシック(TARO 12/2「細字で見づらい」→C案)。
+                  大きさは名前の長さで決める(短い名前ほど大きく)。「 / 」は改行に置き換える */}
+              <div className="absolute inset-x-[4%] top-[54%] text-center">
+                {shown ? (
+                  <p className="f-name font-bold leading-[1.05] text-[#1b120b]" style={{ fontSize: `${castNameSize(c.name)}cqw` }}>
+                    {splitCastName(c.name).map((line, j) => (
+                      <span key={j} className="block whitespace-nowrap">{line}</span>
+                    ))}
+                  </p>
+                ) : (
+                  <p className="f-name text-[11cqw] font-bold text-[#1b120b]/55">近日発表</p>
+                )}
+                {shown && (c.note || c.instagram) && (
+                  <div className="mt-[2cqw] text-[7cqw] font-bold leading-tight text-[#2a1a0c]">
+                    {c.note && <p>{c.note}</p>}
+                    {c.instagram && (
+                      <a href={`https://www.instagram.com/${c.instagram}/`} target="_blank" rel="noopener noreferrer" className="underline">
+                        @{c.instagram}
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
