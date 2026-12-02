@@ -61,10 +61,10 @@ describe('参加費だけの申込(pending)', () => {
     expect(m.text).toContain('/mocchin/pay?t=t');
   });
 
-  it('払い方の案内メールに3つの払い方と選ぶページが出る(会員以外は7,000円×6日)', () => {
+  it('払い方の案内メールに3つの払い方と選ぶページが出る(会員以外は7,000円×5日)', () => {
     const m = buildMocchinPlanEmail({ id: 3, name: 'テスト', payToken: 'abc', isMember: false, kind: 'invite' });
-    expect(m.text).toContain('一括(1回): 42,000円(1月10日(日)まで)');
-    expect(m.text).toContain('3回に分ける: 14,000円(1月10日(日)まで) / 14,000円(2月10日(水)まで) / 14,000円(3月1日(月)まで)');
+    expect(m.text).toContain('一括(1回): 35,000円(1月10日(日)まで)');
+    expect(m.text).toContain('3回に分ける: 12,000円(1月10日(日)まで) / 12,000円(2月10日(水)まで) / 11,000円(3月1日(月)まで)');
     expect(m.text).toContain('/mocchin/pay?t=abc');
     expect(m.subject).toContain('MC-003');
   });

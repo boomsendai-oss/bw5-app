@@ -6,12 +6,12 @@
 // 支払いは銀行振込かカード(手数料はBOOM負担)。
 // 2026-11-08 TARO: 申込時は参加費だけ(pending)。参加費の入金を確認したらすぐ、メールで
 // レッスン代の払い方(一括・2回・3回)を選んでもらう(締切を待たない)。旧4択(full など)の値も読めるように残す。
-// レッスン代は全6日分。休んでも減らない(来た日だけ払う形だと収入が読めないため)。
+// レッスン代は全5日分(2026-12-02 TARO: 2/27・2/28 を 2/23 の1日にまとめたため6→5)。休んでも減らない(来た日だけ払う形だと収入が読めないため)。
 
 export const MOCCHIN_FEE = 15000;
 export const MOCCHIN_LESSON_FEE_MEMBER = 6000;
 export const MOCCHIN_LESSON_FEE_GUEST = 7000;
-export const MOCCHIN_LESSON_DAYS = 6;
+export const MOCCHIN_LESSON_DAYS = 5;
 /** レッスン代の分割の期限(1回目は初日1/17の1週間前。最終は3/6より前に終える) */
 export const MOCCHIN_LESSON_DUES = ['2027-01-10', '2027-02-10', '2027-03-01'] as const;
 /** お知らせメールを送る日(期限の何日前か) */
@@ -52,8 +52,7 @@ export const MOCCHIN_BANK = {
 export const MOCCHIN_SCHEDULE = [
   { date: '1/17(日)', time: '18:00〜19:30 / 19:45〜21:15', venue: '日立システムズホール仙台' },
   { date: '1/24(日)', time: '18:00〜19:30 / 19:45〜21:15', venue: '日立システムズホール仙台' },
-  { date: '2/27(土)', time: '17:30〜19:00 / 19:15〜20:45', venue: '戦災復興記念館' },
-  { date: '2/28(日)', time: '18:00〜19:30 / 19:45〜21:15', venue: '日立システムズホール仙台' },
+  { date: '2/23(火・祝)', time: '18:30〜21:30ごろ(2レッスン)', venue: '戦災復興記念館' },
   { date: '3/6(土)', time: '17:30〜19:00 / 19:15〜20:45', venue: '戦災復興記念館' },
   { date: '4/10(土)', time: '時間は後日お知らせ', venue: '若林区文化センター' },
 ] as const;
@@ -63,7 +62,7 @@ export const MOCCHIN_PROMISES = [
   '参加できない日程がある場合は、必ず事前にスクールに相談します',
   '参加費は返金できないことを了承します',
   'BW6でクラスのナンバーにも出る場合は、そちらの参加費などが別途かかることを了承します',
-  'レッスン代は全6日分のお支払いです。お休みしたり途中でやめたりしても、返金・減額はないことを了承します',
+  'レッスン代は全5日分のお支払いです。お休みしたり途中でやめたりしても、返金・減額はないことを了承します',
 ] as const;
 
 export const PAY_METHODS = ['transfer', 'card'] as const;
@@ -151,15 +150,17 @@ export function mocchinPaySteps(planRaw: string, isMember: boolean, appliedOn: s
     return [{ step: 0, label: '参加費', amount: MOCCHIN_FEE, due: first }];
   }
   if (plan === 'full') {
-    return [{ step: 0, label: '参加費＋レッスン代(全6日分)', amount: MOCCHIN_FEE + lessonTotal, due: first }];
+    return [{ step: 0, label: '参加費＋レッスン代(全5日分)', amount: MOCCHIN_FEE + lessonTotal, due: first }];
   }
   const times = plan === 'lesson_three' ? 3 : plan === 'lesson_two' ? 2 : 1;
   const steps: MocchinPayStep[] = [{ step: 0, label: '参加費', amount: MOCCHIN_FEE, due: first }];
+  // 割り切れないとき(会員以外35,000円の3回など)は千円単位に切り上げ、最後の回で合わせる(12,000/12,000/11,000)
+  const per = Math.ceil(lessonTotal / times / 1000) * 1000;
   for (let i = 0; i < times; i++) {
     steps.push({
       step: i + 1,
-      label: times === 1 ? 'レッスン代(全6日分)' : `レッスン代 ${i + 1}回目`,
-      amount: lessonTotal / times,
+      label: times === 1 ? 'レッスン代(全5日分)' : `レッスン代 ${i + 1}回目`,
+      amount: i === times - 1 ? lessonTotal - per * (times - 1) : per,
       due: MOCCHIN_LESSON_DUES[i],
     });
   }
@@ -363,7 +364,7 @@ function pushBankLines(L: string[], id: number): void {
 /** 申込時は参加費だけ、という説明(メール用) */
 function pushLessonLaterLines(L: string[]): void {
   L.push('【レッスン代について】');
-  L.push('参加費のお支払いを確認したら、レッスン代(全6日分)の払い方を選んでいただくご案内をメールでお送りします。');
+  L.push('参加費のお支払いを確認したら、レッスン代(全5日分)の払い方を選んでいただくご案内をメールでお送りします。');
   L.push(`一括・2回・3回から選べます(選ぶ期限: ${formatJpDate(MOCCHIN_PLAN_CHOOSE_BY)} / 1回目のお支払い期限: ${formatJpDate(MOCCHIN_LESSON_DUES[0])})。`);
 }
 
@@ -375,7 +376,7 @@ export function buildMocchinPlanEmail(p: { id: number; name: string; payToken: s
   L.push('');
   if (p.kind === 'invite') {
     L.push('BW6 スペシャルナンバー by MOCCHIN の参加費のお支払いを確認しました。ありがとうございます。');
-    L.push('続いて、レッスン代(全6日分)の払い方を選んでください。');
+    L.push('続いて、レッスン代(全5日分)の払い方を選んでください。');
   } else {
     L.push(`レッスン代の払い方が、まだ選ばれていません。${formatJpDate(MOCCHIN_PLAN_CHOOSE_BY)}までに選んでください。`);
   }

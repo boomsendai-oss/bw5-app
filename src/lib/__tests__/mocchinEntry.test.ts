@@ -112,26 +112,26 @@ describe('isMinor', () => {
 
 describe('mocchinPaySteps', () => {
   const sum = (plan: string, member: boolean) => mocchinPaySteps(plan, member, '2026-11-08').reduce((a, s) => a + s.amount, 0);
-  it('どの払い方でも合計は同じ(会員51,000円・会員以外57,000円)', () => {
+  it('どの払い方でも合計は同じ(会員45,000円・会員以外50,000円)', () => {
     for (const p of ['full', 'lesson_once', 'lesson_two', 'lesson_three']) {
-      expect(sum(p, true)).toBe(51000);
-      expect(sum(p, false)).toBe(57000);
+      expect(sum(p, true)).toBe(45000);
+      expect(sum(p, false)).toBe(50000);
     }
   });
   it('全額一括は1回だけ・申込から7日以内', () => {
     const s = mocchinPaySteps('full', true, '2026-11-08');
     expect(s).toHaveLength(1);
-    expect(s[0]).toMatchObject({ amount: 51000, due: '2026-11-15' });
+    expect(s[0]).toMatchObject({ amount: 45000, due: '2026-11-15' });
   });
   it('3回払いは参加費のあと1/10・2/10・3/1', () => {
     const s = mocchinPaySteps('lesson_three', false, '2026-11-20');
-    expect(s.map((x) => x.amount)).toEqual([15000, 14000, 14000, 14000]);
+    expect(s.map((x) => x.amount)).toEqual([15000, 12000, 12000, 11000]);
     expect(s.map((x) => x.due)).toEqual(['2026-11-27', '2027-01-10', '2027-02-10', '2027-03-01']);
   });
   it('2回払いの期限は1/10・2/10', () => {
     expect(mocchinPaySteps('lesson_two', true, '2026-11-20').slice(1)).toMatchObject([
-      { amount: 18000, due: '2027-01-10' },
-      { amount: 18000, due: '2027-02-10' },
+      { amount: 15000, due: '2027-01-10' },
+      { amount: 15000, due: '2027-02-10' },
     ]);
   });
   it('支払い方法の未選択はNG', () => {
@@ -159,7 +159,7 @@ describe('mocchinRemindSteps', () => {
   });
   it('お知らせメールに金額・期限・振込名義の頭が入る', () => {
     const m = buildMocchinReminderEmail({ id: 2, name: 'A', payToken: 'tok', steps: mocchinPaySteps('lesson_two', true, '2026-11-08').slice(1, 2) });
-    expect(m.text).toContain('18,000円');
+    expect(m.text).toContain('15,000円');
     expect(m.text).toContain('1月10日(日)');
     expect(m.text).toContain('MC002');
     expect(m.text).toContain(mocchinPayUrl('tok'));
@@ -205,13 +205,13 @@ describe('buildMocchinEmail', () => {
     expect(m.subject).toContain('MC-003');
     expect(m.text).toContain('MC003');
     expect(m.text).toContain('15,000円');
-    expect(m.text).toContain('レッスン代 3回目: 12,000円(3月1日(月) まで)');
+    expect(m.text).toContain('レッスン代 3回目: 10,000円(3月1日(月) まで)');
     expect(m.text).toContain('11月15日(日) まで');
     expect(m.text).not.toContain('オーディション');
   });
   it('会員以外は7,000円・定員超えはオーディションの案内', () => {
     const m = buildMocchinEmail({ id: 31, name: 'A', appliedOn: '2026-11-20', isMember: false, paymentPlan: 'full', payMethod: 'card', payToken: 'abc', overCapacity: true });
-    expect(m.text).toContain('57,000円');
+    expect(m.text).toContain('50,000円');
     expect(m.text).toContain('オーディション');
   });
 });
