@@ -207,7 +207,7 @@ export function Bf7PreviewBanner() {
 /** 世界観に合わせた金属プレートのボタン(画像生成した素材・2026-12-02 TARO「ボタンも世界観を合わせたい」)。
  *  文字は画像に入れず、上に重ねる(文言を変えても作り直さなくてよいように) */
 /** ボタンの素材の候補(2026-12-02 TARO「3、4パターン見たい」→「Cの質感がいい・ボタンごとに色を変えたい」)。
- *  スタッフは /bf7?btn=a のように切り替えて見られる。e = C(縞鋼板)を エントリー青・チケット橙・一覧銀 に塗り分けた案 */
+ *  スタッフは /bf7?btn=a のように切り替えて見られる。e = C(縞鋼板)を青の濃淡で塗り分けた案(エントリー青・チケット水色・一覧紺)。橙と銀は「急に赤が入ると変」でやめた */
 export const BF7_BTN_KEYS = ['a', 'b', 'c', 'd', 'e'] as const;
 export const BF7_BTN_DEFAULT = 'e';
 export function bf7PlateVars(key: string): Record<string, string> {
@@ -216,10 +216,8 @@ export function bf7PlateVars(key: string): Record<string, string> {
   if (k === 'e') {
     return {
       '--plate-blue': u('e-blue'),
-      '--plate-ticket': u('e-orange'),
-      '--plate-list': u('e-silver'),
-      '--plate-list-text': '#111',
-      '--plate-list-shadow': '0 1px 0 rgba(255,255,255,0.6)',
+      '--plate-ticket': u('e-cyan'),
+      '--plate-list': u('e-navy'),
       '--plate-dark': u('c-dark'),
     };
   }
