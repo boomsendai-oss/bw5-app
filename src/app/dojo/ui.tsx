@@ -263,7 +263,7 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
           const shown = c.announced && c.name;
           // 名前・チーム名・地域の行が多い札は、下の漢字を小さく下げて字と重ならないようにする(12/2 Myの札で「仙台」が隠れた)
           const lines = shown ? splitCastName(c.name).length + (c.team ? splitCastName(c.team).length : 0) + (c.area ? splitCastName('from ' + c.area).length : 0) : 1;
-          const crowded = lines >= 5;
+          const crowded = lines >= 4;
           return (
             // 伝えたいのは役割(JUDGE・DJ・MC)が先。札の上部に役割を大きく、真ん中にアーティスト写真、
             // 役職の漢字(裁・音・沸)は朱の落款として写真に添える世界観の飾り(TARO 11/19)
