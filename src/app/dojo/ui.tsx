@@ -299,14 +299,19 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
                   <p className="f-name text-[11cqw] font-bold text-[#1b120b]/55">近日発表</p>
                 )}
                 {/* チーム名は太字で大きめ、地域は「from ○○」。どちらも名前の次に読める大きさ(TARO 12/2「ちっちゃくて見づらい」) */}
+                {/* チーム名・地域も「 / 」で改行し、いちばん長い行に合わせて大きさを決める(TARO 12/2) */}
                 {shown && c.team && (
-                  <p className="f-name mt-[2.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]" style={{ fontSize: `${Math.min(14, castNameSize(c.team) * 0.7)}cqw` }}>
-                    {c.team}
+                  <p className="f-name mt-[2.5cqw] font-bold leading-[1.1] text-[#2a1a0c]" style={{ fontSize: `${Math.min(14, castNameSize(c.team) * 0.7)}cqw` }}>
+                    {splitCastName(c.team).map((line, j) => (
+                      <span key={j} className="block whitespace-nowrap">{line}</span>
+                    ))}
                   </p>
                 )}
                 {shown && c.area && (
-                  <p className="f-name mt-[1.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]/85" style={{ fontSize: `${Math.min(11, castNameSize("from " + c.area) * 0.7)}cqw` }}>
-                    from {c.area}
+                  <p className="f-name mt-[1.5cqw] font-bold leading-[1.1] text-[#2a1a0c]/85" style={{ fontSize: `${Math.min(11, castNameSize('from ' + c.area) * 0.7)}cqw` }}>
+                    {splitCastName('from ' + c.area).map((line, j) => (
+                      <span key={j} className="block whitespace-nowrap">{line}</span>
+                    ))}
                   </p>
                 )}
                 {shown && (c.note || c.instagram) && (
