@@ -206,14 +206,31 @@ export function Bf7PreviewBanner() {
 
 /** 世界観に合わせた金属プレートのボタン(画像生成した素材・2026-12-02 TARO「ボタンも世界観を合わせたい」)。
  *  文字は画像に入れず、上に重ねる(文言を変えても作り直さなくてよいように) */
-/** ボタンの素材の候補(2026-12-02 TARO「3、4パターン見たい」)。スタッフは /bf7?btn=b のように切り替えて見られる */
-export const BF7_BTN_KEYS = ['a', 'b', 'c', 'd'] as const;
-export const BF7_BTN_DEFAULT = 'a';
+/** ボタンの素材の候補(2026-12-02 TARO「3、4パターン見たい」→「Cの質感がいい・ボタンごとに色を変えたい」)。
+ *  スタッフは /bf7?btn=a のように切り替えて見られる。e = C(縞鋼板)を エントリー青・チケット橙・一覧銀 に塗り分けた案 */
+export const BF7_BTN_KEYS = ['a', 'b', 'c', 'd', 'e'] as const;
+export const BF7_BTN_DEFAULT = 'e';
 export function bf7PlateVars(key: string): Record<string, string> {
   const k = (BF7_BTN_KEYS as readonly string[]).includes(key) ? key : BF7_BTN_DEFAULT;
-  return { '--plate-blue': `url('/bf7/btn/${k}-blue.webp')`, '--plate-dark': `url('/bf7/btn/${k}-dark.webp')` };
+  const u = (n: string) => `url('/bf7/btn/${n}.webp')`;
+  if (k === 'e') {
+    return {
+      '--plate-blue': u('e-blue'),
+      '--plate-ticket': u('e-orange'),
+      '--plate-list': u('e-silver'),
+      '--plate-list-text': '#111',
+      '--plate-list-shadow': '0 1px 0 rgba(255,255,255,0.6)',
+      '--plate-dark': u('c-dark'),
+    };
+  }
+  return { '--plate-blue': u(`${k}-blue`), '--plate-ticket': u(`${k}-dark`), '--plate-list': u(`${k}-dark`), '--plate-dark': u(`${k}-dark`) };
 }
 export const plateBlueCls =
   "[background-image:var(--plate-blue,url('/bf7/btn/a-blue.webp'))] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.85)]";
 export const plateDarkCls =
   "[background-image:var(--plate-dark,url('/bf7/btn/a-dark.webp'))] bg-[length:100%_100%] bg-no-repeat bg-center text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]";
+const plateBase = 'bg-[length:100%_100%] bg-no-repeat bg-center';
+/** 観覧チケットのボタン */
+export const plateTicketCls = `[background-image:var(--plate-ticket)] ${plateBase} text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]`;
+/** 出場者一覧のボタン(銀の案では文字を黒に) */
+export const plateListCls = `[background-image:var(--plate-list)] ${plateBase} [color:var(--plate-list-text,#fff)] [text-shadow:var(--plate-list-shadow,0_2px_6px_rgba(0,0,0,0.9))]`;

@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
-import { plateBlueCls, plateDarkCls, bf7PlateVars } from './ui';
+import { plateBlueCls, plateDarkCls, plateTicketCls, plateListCls, bf7PlateVars } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
 
@@ -112,13 +112,13 @@ export default function Bf7StartedView({
           )}
           <div className="grid grid-cols-2 gap-2.5">
             {ticketOpen ? (
-              <Link href="/bf7/ticket" className={`flex h-14 items-center justify-center text-sm font-black active:scale-[0.98] ${plateDarkCls}`}>
+              <Link href="/bf7/ticket" className={`flex h-14 items-center justify-center text-sm font-black active:scale-[0.98] ${plateTicketCls}`}>
                 観覧チケット
               </Link>
             ) : (
               <p className="flex h-14 items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900 text-xs font-bold text-neutral-400">観覧 受付終了</p>
             )}
-            <Link href="/bf7/entries" className={`flex h-14 items-center justify-center text-sm font-black active:scale-[0.98] ${plateDarkCls}`}>
+            <Link href="/bf7/entries" className={`flex h-14 items-center justify-center text-sm font-black active:scale-[0.98] ${plateListCls}`}>
               出場者一覧
             </Link>
           </div>

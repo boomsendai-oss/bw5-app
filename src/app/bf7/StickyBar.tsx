@@ -3,7 +3,7 @@
 // トップのボタンが見えている間は出さず、少し下へ読み進めたら出す。
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { plateBlueCls, plateDarkCls } from './ui';
+import { plateBlueCls, plateDarkCls, plateTicketCls, plateListCls } from './ui';
 
 export default function Bf7StickyBar({ entryOpen, ticketOpen }: { entryOpen: boolean; ticketOpen: boolean }) {
   const [show, setShow] = useState(false);
@@ -29,13 +29,13 @@ export default function Bf7StickyBar({ entryOpen, ticketOpen }: { entryOpen: boo
           <span className="flex h-11 items-center justify-center rounded-xl bg-neutral-800 text-xs font-bold text-neutral-400">受付終了</span>
         )}
         {ticketOpen ? (
-          <Link href="/bf7/ticket" className={`flex h-12 items-center justify-center text-[11px] font-black ${plateDarkCls}`}>
+          <Link href="/bf7/ticket" className={`flex h-12 items-center justify-center text-[11px] font-black ${plateTicketCls}`}>
             観覧チケット
           </Link>
         ) : (
           <span className="flex h-11 items-center justify-center rounded-xl bg-neutral-900 text-xs font-bold text-neutral-500">観覧 終了</span>
         )}
-        <Link href="/bf7/entries" className={`flex h-12 items-center justify-center text-[11px] font-black ${plateDarkCls}`}>
+        <Link href="/bf7/entries" className={`flex h-12 items-center justify-center text-[11px] font-black ${plateListCls}`}>
           出場者一覧
         </Link>
       </div>
