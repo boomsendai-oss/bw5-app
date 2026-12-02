@@ -8,13 +8,14 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import Bf7CastList from './CastList';
+import Bf7StickyBar from './StickyBar';
 import { btnDarkCls, btnPrimaryCls } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
 
 function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section id={id} className="rounded-2xl border border-neutral-800 bg-neutral-900 px-4 pb-4 pt-3.5">
+    <section id={id} className="scroll-mt-4 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 pb-4 pt-3.5">
       <h2 className="flex items-center gap-2 border-b border-neutral-800 pb-2.5 text-base font-black text-white">
         <span className="h-4 w-1.5 skew-x-[-12deg] bg-gradient-to-b from-sky-400 to-blue-600" />
         {title}
@@ -74,31 +75,50 @@ export default function Bf7StartedView({
         <p className="text-[11px] font-bold tracking-[0.25em] text-neutral-300">BOOM DANCE SCHOOL PRESENTS</p>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/bf7/title.png" alt="BOOMER'S FIGHT!!! vol.7" className="mt-3 w-full drop-shadow-[0_6px_18px_rgba(0,0,0,0.7)]" />
-        <div className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 ${heroBg ? 'mt-44' : 'mt-5'}`}>
+        {/* 日付は背景の床の光のあたりまで下げて、背景を見せる(TARO 2026-12-02) */}
+        <div className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 ${heroBg ? 'mt-64' : 'mt-5'}`}>
           <p className="text-4xl font-black leading-none text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
             2027.1.30<span className="ml-2 text-lg text-sky-300">SAT</span>
           </p>
-          <p className="text-sm font-bold text-neutral-200">SSM 9階ホール</p>
+          <p className="text-sm font-bold text-neutral-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">SSM 9階ホール</p>
         </div>
-        <p className="mt-3 text-sm font-bold leading-relaxed text-neutral-300">
-          仙台のフリースタイル1on1ダンスバトル。
-          <br />
-          スペシャルゲストジャッジに <span className="text-white">HIRO</span>(MIDDLE FILTER / 大阪)。
-        </p>
-        <div className="mt-6 space-y-3">
-          {entryOpen && (
+        <p className="mt-2 text-sm font-bold text-neutral-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">仙台のフリースタイル1on1ダンスバトル</p>
+
+        {/* スペシャルゲストのHIROさんを、ひと目でわかる小さな帯で(長い紹介は下の審査員欄) */}
+        <a
+          href="#cast"
+          className="mt-4 flex items-center gap-3 rounded-2xl border border-sky-400/40 bg-black/55 p-2.5 pr-4 backdrop-blur"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- 本人提供の静的画像 */}
+          <img src="/bf7/judge-hiro-sq.webp" alt="HIRO" className="h-14 w-14 shrink-0 rounded-xl object-cover object-top" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-black tracking-[0.2em] text-sky-300">SPECIAL GUEST JUDGE</p>
+            <p className="text-xl font-black italic leading-tight text-white">HIRO</p>
+            <p className="text-[11px] font-bold text-neutral-300">MIDDLE FILTER / 大阪</p>
+          </div>
+          <span className="text-sky-300" aria-hidden>→</span>
+        </a>
+
+        <div className="mt-5 space-y-2.5">
+          {entryOpen ? (
             <Link href="/bf7/entry" className={`flex h-[72px] w-full items-center justify-center rounded-2xl text-xl font-black active:scale-[0.99] ${btnPrimaryCls}`}>
               バトルエントリー
             </Link>
+          ) : (
+            <p className="rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-center text-sm font-bold text-neutral-300">エントリーの受付は終了しました</p>
           )}
-          {ticketOpen && (
-            <Link href="/bf7/ticket" className={`flex h-14 w-full items-center justify-center rounded-2xl text-base font-black active:scale-[0.99] ${btnDarkCls}`}>
-              観覧チケット
+          <div className="grid grid-cols-2 gap-2.5">
+            {ticketOpen ? (
+              <Link href="/bf7/ticket" className={`flex h-14 items-center justify-center rounded-2xl text-base font-black active:scale-[0.99] ${btnDarkCls}`}>
+                観覧チケット
+              </Link>
+            ) : (
+              <p className="flex h-14 items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900 text-xs font-bold text-neutral-400">観覧 受付終了</p>
+            )}
+            <Link href="/bf7/entries" className={`flex h-14 items-center justify-center rounded-2xl text-base font-black active:scale-[0.99] ${btnDarkCls}`}>
+              出場者一覧
             </Link>
-          )}
-          {!entryOpen && !ticketOpen && (
-            <p className="rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-center text-sm font-bold text-neutral-300">受付は終了しました</p>
-          )}
+          </div>
         </div>
         </div>
       </div>
@@ -165,7 +185,7 @@ export default function Bf7StartedView({
         </Card>
 
         {showCast && (
-          <Card title="審査員・DJ・MC">
+          <Card title="審査員・DJ・MC" id="cast">
             <Bf7CastList />
           </Card>
         )}
@@ -229,6 +249,8 @@ export default function Bf7StartedView({
           </a>
         </Card>
       </div>
+      <div className="h-20" aria-hidden />
+      <Bf7StickyBar entryOpen={entryOpen} ticketOpen={ticketOpen} />
     </>
   );
 }
