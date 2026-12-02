@@ -48,6 +48,8 @@ export async function saveBattleEventSettings(fd: FormData): Promise<void> {
       name: str(fd, `cast_name_${i}`, 60),
       photo: str(fd, `cast_photo_${i}`, 500),
       note: str(fd, `cast_note_${i}`, 100),
+      team: str(fd, `cast_team_${i}`, 40),
+      area: str(fd, `cast_area_${i}`, 40),
       instagram: str(fd, `cast_ig_${i}`, 60).replace(/^@/, ''),
       announced: fd.get(`cast_on_${i}`) === '1',
     });

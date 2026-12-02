@@ -27,6 +27,10 @@ export interface BattleCast {
   /** アーティスト写真のURL(空なら写真の枠だけ出す) */
   photo: string;
   note: string;
+  /** チーム名・クルー名(木札で名前の下に太字で出す・TARO 12/2) */
+  team: string;
+  /** レペゼンの地域(例: SENDAI・KOREA) */
+  area: string;
   instagram: string;
   announced: boolean;
 }
@@ -43,6 +47,8 @@ export function parseBattleCast(raw: unknown): BattleCast[] {
         name: String(c.name ?? ''),
         photo: String(c.photo ?? ''),
         note: String(c.note ?? ''),
+        team: String(c.team ?? ''),
+        area: String(c.area ?? ''),
         instagram: String(c.instagram ?? '').replace(/^@/, ''),
         announced: Boolean(c.announced),
       }));

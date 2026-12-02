@@ -42,7 +42,7 @@ export default async function StaffBattlePage({
   const spectators = paid.reduce((s, x) => s + x.spectators, 0);
   const divName = (k: string) => ev.divisions.find((d) => d.key === k)?.name ?? k;
   const divRows = [...ev.divisions, { key: '', name: '', note: '', capacity: 16, maxAge: null }];
-  const castRows = [...ev.cast, { role: '', mark: '', name: '', photo: '', note: '', instagram: '', announced: false }];
+  const castRows = [...ev.cast, { role: '', mark: '', name: '', photo: '', note: '', team: '', area: '', instagram: '', announced: false }];
 
   return (
     <div>
@@ -207,7 +207,9 @@ export default async function StaffBattlePage({
                     <input name={`cast_mark_${i}`} defaultValue={c.mark} placeholder="字" title="木札に大きく入れる漢字1文字" maxLength={2} className={inputCls} />
                     <input name={`cast_name_${i}`} defaultValue={c.name} placeholder="名前" className={inputCls} />
                     <input name={`cast_photo_${i}`} defaultValue={c.photo} placeholder="写真のURL" className={inputCls} />
-                    <input name={`cast_note_${i}`} defaultValue={c.note} placeholder="ジャンル・所属など" className={inputCls} />
+                    <input name={`cast_note_${i}`} defaultValue={c.note} placeholder="ひとこと(小さく出る)" className={inputCls} />
+                    <input name={`cast_team_${i}`} defaultValue={c.team} placeholder="チーム名" className={inputCls} />
+                    <input name={`cast_area_${i}`} defaultValue={c.area} placeholder="地域(SENDAIなど)" className={inputCls} />
                     <input name={`cast_ig_${i}`} defaultValue={c.instagram} placeholder="Instagram(@なし)" className={inputCls} />
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" name={`cast_on_${i}`} value="1" defaultChecked={c.announced} />公開する</label>
                   </div>

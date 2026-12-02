@@ -250,7 +250,7 @@ export function castNameSize(name: string): number {
  * 出演者(ジャッジ・DJ・MC)を道場の木札(名札)の形で並べる。
  * announced=false の人は名前を出さず「近日発表」(出演が決まる前に名前を公開しないため)。
  */
-export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role: string; mark: string; name: string; photo: string; note: string; instagram: string; announced: boolean }[] }) {
+export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role: string; mark: string; name: string; photo: string; note: string; team?: string; area?: string; instagram: string; announced: boolean }[] }) {
   if (cast.length === 0) return null;
   return (
     <section>
@@ -298,8 +298,19 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
                 ) : (
                   <p className="f-name text-[11cqw] font-bold text-[#1b120b]/55">近日発表</p>
                 )}
+                {/* チーム名は太字で大きめ、地域は「from ○○」。どちらも名前の次に読める大きさ(TARO 12/2「ちっちゃくて見づらい」) */}
+                {shown && c.team && (
+                  <p className="f-name mt-[2.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]" style={{ fontSize: `${Math.min(11, castNameSize(c.team) * 0.62)}cqw` }}>
+                    {c.team}
+                  </p>
+                )}
+                {shown && c.area && (
+                  <p className="f-name mt-[1.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]/85" style={{ fontSize: `${Math.min(9.5, castNameSize('from ' + c.area) * 0.62)}cqw` }}>
+                    from {c.area}
+                  </p>
+                )}
                 {shown && (c.note || c.instagram) && (
-                  <div className="mt-[2cqw] text-[7cqw] font-bold leading-tight text-[#2a1a0c]">
+                  <div className="mt-[1.5cqw] text-[8cqw] font-bold leading-tight text-[#2a1a0c]">
                     {c.note && <p>{c.note}</p>}
                     {c.instagram && (
                       <a href={`https://www.instagram.com/${c.instagram}/`} target="_blank" rel="noopener noreferrer" className="underline">
