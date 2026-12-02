@@ -15,7 +15,7 @@ import { REMIND_RECHECK_KINDS, sendRecitalMail, type MailKind } from '@/lib/reci
 import { MEMO_MOVED, afterMoneyChanged, systemWait } from '@/lib/recitalMoneyDb';
 import {
   maybeNoticeSkip, passedDue, remindDedupeKey, remindSkipReason, remindToday, reviewHitsHousehold, unconfirmedDue,
-  type HouseholdRemindFacts, type RemindKind, type SkipReason,
+  type HouseholdRemindFacts, type RemindKind, type SkipReason, payRequestSkip,
 } from '@/lib/recitalRemind';
 
 export type HouseholdRemindRow = HouseholdRemindFacts & {
@@ -205,7 +205,7 @@ export async function queueRemindMails(
       if (opts.excludeHouseholds?.includes(h.householdId) || noAddress.has(h.householdId)) continue;
       const why = remindSkipReason(h, { kind: p.kind, now, s: f.s });
       if (why === 'review') { out.skippedByReview++; continue; }
-      if (why !== null) continue;
+      if (why !== null || payRequestSkip(p.kind, h, f.s) !== null) continue;
       await put(p.kind, h.householdId, remindDedupeKey(p.kind, h.householdId, { round: p.round, dateJst: today }));
     }
   }
@@ -236,6 +236,7 @@ export async function remindSkipNow(householdId: number, kind: MailKind, now: Da
   }
   const why = remindSkipReason(h, { kind: kind as RemindKind, now, s: f.s });
   if (why === null && kind === 'maybe_notice') return maybeNoticeSkip(h, f.s);
+  if (why === null) return payRequestSkip(kind as RemindKind, h, f.s);
   return why;
 }
 

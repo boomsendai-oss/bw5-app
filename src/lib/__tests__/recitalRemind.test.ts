@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { jstToMs, parseRecitalSettings } from '../recital';
 import {
-  PAY_GUIDE_DAYS_BEFORE_DUE, isStaleMorning, remindLineMs, noonAskDates, remindDedupeKey, remindEveDates, remindPlan, remindSkipReason,
+  PAY_GUIDE_DAYS_BEFORE_DUE, isStaleMorning, payRequestSkip, remindLineMs, noonAskDates, remindDedupeKey, remindEveDates, remindPlan, remindSkipReason,
   remindToday, reviewHitsHousehold, unconfirmedDue, type HouseholdRemindFacts, type RemindKind,
 } from '../recitalRemind';
 
@@ -202,5 +202,19 @@ describe('remindDedupeKey', () => {
   it('回の無い pay_remind・印の日の無い bank_unconfirmed は投げる', () => {
     expect(() => remindDedupeKey('pay_remind', 12, { dateJst: '2027-02-09' })).toThrow();
     expect(() => remindDedupeKey('bank_unconfirmed', 12, { dateJst: '2027-01-20' })).toThrow();
+  });
+});
+
+describe('payRequestSkip（延長の世帯に 2/1 の「お支払いのお願い」を出さない・12/2 TARO）', () => {
+  it('延長の世帯（締めより後）の pay_request は not_due', () => {
+    expect(payRequestSkip('pay_request', { extendUntil: '2027-02-03 23:59' }, s)).toBe('not_due');
+  });
+  it('延長なし・締めと同じかそれより前の延長は null', () => {
+    expect(payRequestSkip('pay_request', { extendUntil: null }, s)).toBeNull();
+    expect(payRequestSkip('pay_request', { extendUntil: s.change_close_at }, s)).toBeNull();
+  });
+  it('延長の世帯でも、ほかの種類（催促・ご案内）は止めない', () => {
+    expect(payRequestSkip('pay_remind', { extendUntil: '2027-02-03 23:59' }, s)).toBeNull();
+    expect(payRequestSkip('pay_guide', { extendUntil: '2027-02-03 23:59' }, s)).toBeNull();
   });
 });

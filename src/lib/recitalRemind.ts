@@ -139,6 +139,15 @@ export function passedDue(extendUntil: string | null, s: Pick<RecitalSettings, '
 }
 
 /**
+ * 2/1 の「お支払いのお願い」（受付は終わりました、の文）を、その世帯に出さない理由。延長の世帯 → not_due
+ * （延長中は受付が終わっていないので文が合わない。12/2 TARO：延長の世帯にはスタッフが個別に連絡）。
+ * 積む時と送る直前（remindSkipNow）の両方が使う。お金の催促（pay_remind）は延長でも止めない。
+ */
+export function payRequestSkip(kind: RemindKind, h: { extendUntil: string | null }, s: Pick<RecitalSettings, 'change_close_at'>): 'not_due' | null {
+  return kind === 'pay_request' && isExtendedHousehold(h.extendUntil, s) ? 'not_due' : null;
+}
+
+/**
  * 迷っている作品の知らせを、その世帯に出さない理由（merged・none は remindSkipReason が先に見る）。
  * 迷っている出演がもう無い・延長の世帯 → not_due。積む時と送る直前（remindSkipNow）の両方が使う。
  */

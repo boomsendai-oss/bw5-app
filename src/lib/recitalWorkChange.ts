@@ -28,18 +28,32 @@ export function sameFeeTerms(a: { fee_type: string; extra_fee: number | null }, 
   return a.fee_type === b.fee_type && extra(a) === extra(b);
 }
 
-const SWAP_LINE = 'ほかの作品へ入れ替えたいときは、公式LINEでお知らせください。';
-const REFUND_LINE = '1作品分のご返金もえらべます。';
+const GREETING = 'いつもありがとうございます。';
+const SWAP_LINE = 'ほかの作品への変更をご希望の場合は、このLINEでお知らせください。';
+const REFUND_LINE = '1作品分のご返金もお選びいただけます。';
 
 /**
  * 家庭への一言（公式LINEに貼る文）。works は見せる名前（合同は止めた作品と残る作品の2つ、取りやめは1つ）。
  * paid は、その操作で返す分ができた世帯（払ったあとに合計が下がった）か。払った世帯には返金の1行を足す。
+ * 文は 12/2 TARO：取りやめは「出演を見送る形」とお詫び、合同はお詫びを入れない（迷惑ではないため）。取りやめと合同は別の文。
  */
 export function schoolDropNotice(x: { kind: 'drop' | 'merge'; works: string[]; paid: boolean }): string {
   const names = x.works.join('と');
-  const lines = x.kind === 'merge'
-    ? [`${names}は、合同の作品になりました。`, '両方にお申し込みの方は、出る作品が1つになります。', SWAP_LINE]
-    : [`${names}は、スクールの都合で、作品がなくなりました。`, SWAP_LINE];
-  if (x.paid) lines.push(REFUND_LINE);
-  return lines.join('\n');
+  if (x.kind === 'merge') {
+    return [
+      GREETING,
+      `${names}は、1つの作品として発表することになりました。`,
+      '両方にお申し込みの方は、出演する作品が1つになります。',
+      ...(x.paid ? [REFUND_LINE] : []),
+      SWAP_LINE,
+    ].join('\n');
+  }
+  return [
+    GREETING,
+    `${names}での出演は、スクールの都合により、見送る形となりました。`,
+    'ご迷惑をおかけし、申し訳ありません。',
+    '',
+    SWAP_LINE,
+    ...(x.paid ? [REFUND_LINE] : []),
+  ].join('\n');
 }
