@@ -4,7 +4,7 @@
 // 並べ方はvol.6と同じ(TARO 2026-11-27「HIROさんとFriday・YUKAで見せ方に差がある」)
 //   審査員=3人を同じ大きさで横に並べる(大手のバトルと同じ型・TARO 2026-11-27)。紹介文は下で畳む
 //   DJ・MC=小さいカードを横に並べる
-export const BF7_CAST_ANNOUNCED = false;
+export const BF7_CAST_ANNOUNCED = true; // 2026-12-02 TARO「審査員の欄は外に出した方がいい」
 
 export type Bf7CastMember = {
   role: 'JUDGE' | 'BATTLE DJ' | 'FLOOR DJ' | 'MC';
