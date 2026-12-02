@@ -300,12 +300,12 @@ export function DojoCast({ cast, numbering }: { numbering?: string; cast: { role
                 )}
                 {/* チーム名は太字で大きめ、地域は「from ○○」。どちらも名前の次に読める大きさ(TARO 12/2「ちっちゃくて見づらい」) */}
                 {shown && c.team && (
-                  <p className="f-name mt-[2.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]" style={{ fontSize: `${Math.min(11, castNameSize(c.team) * 0.62)}cqw` }}>
+                  <p className="f-name mt-[2.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]" style={{ fontSize: `${Math.min(14, castNameSize(c.team) * 0.7)}cqw` }}>
                     {c.team}
                   </p>
                 )}
                 {shown && c.area && (
-                  <p className="f-name mt-[1.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]/85" style={{ fontSize: `${Math.min(9.5, castNameSize('from ' + c.area) * 0.62)}cqw` }}>
+                  <p className="f-name mt-[1.5cqw] whitespace-nowrap font-bold leading-[1.1] text-[#2a1a0c]/85" style={{ fontSize: `${Math.min(11, castNameSize("from " + c.area) * 0.7)}cqw` }}>
                     from {c.area}
                   </p>
                 )}
