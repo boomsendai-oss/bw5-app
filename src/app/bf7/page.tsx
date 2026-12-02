@@ -35,7 +35,7 @@ export const viewport = { themeColor: '#0b1b36' };
 // トップの背景の候補(2026-12-02 TAROがIとH1で迷い中)。決まったら BF7_HERO_BG に入れる。
 // スタッフのログイン中だけ ?bg=i / ?bg=h1 で見比べられる
 const BF7_HERO_BGS: Record<string, string> = { i: '/bf7/hero-i.webp', h1: '/bf7/hero-h1.webp' };
-const BF7_HERO_BG: string | null = null;
+const BF7_HERO_BG: string | null = '/bf7/hero-i.webp'; // 2026-12-02 TARO「Iでいきましょう」
 
 export default async function Bf7Page({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   // vol.6のFAQのうち、いつでも成り立つ質問だけを出す(料金・部門が前提のものは除く)
