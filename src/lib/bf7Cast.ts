@@ -77,7 +77,7 @@ export const BF7_CREW: Bf7CastMember[] = [
     name: 'TARO',
     team: 'TARO&TAKE / BSB',
     meta: '仙台',
-    photo: '/bf7/mc-taro.png',
-    cutout: true,
+    // 写真は2026-12-02 TAROが差し替え(ハルキさんに送ったのと同じアー写)
+    photo: '/bf7/mc-taro-sq.webp',
   },
 ];
