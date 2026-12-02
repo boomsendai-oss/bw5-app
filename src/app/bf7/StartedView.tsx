@@ -45,6 +45,7 @@ export default function Bf7StartedView({
   countOf,
   faqs,
   showCast,
+  heroBg,
 }: {
   settings: Bf7Settings;
   entryOpen: boolean;
@@ -54,20 +55,30 @@ export default function Bf7StartedView({
   faqs: { q: string; a: string }[];
   /** 審査員・DJ・MCの欄を出すか(未公開の間はスタッフのログイン中だけ) */
   showCast: boolean;
+  /** トップの背景画像(縦長)。null なら今までの黒地 */
+  heroBg: string | null;
 }) {
   const p = settings.pricing;
   return (
     <>
-      {/* ヒーロー */}
-      <div className="px-4 pb-2 pt-10">
-        <p className="text-[11px] font-bold tracking-[0.25em] text-neutral-400">BOOM DANCE SCHOOL PRESENTS</p>
+      {/* ヒーロー(背景画像があれば、ロゴの後ろに敷いて下を黒へなじませる) */}
+      <div className="relative overflow-hidden px-4 pb-2 pt-10">
+        {heroBg && (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- 静的な背景画像 */}
+            <img src={heroBg} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top" />
+            <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-black/20 to-neutral-950" />
+          </>
+        )}
+        <div className="relative">
+        <p className="text-[11px] font-bold tracking-[0.25em] text-neutral-300">BOOM DANCE SCHOOL PRESENTS</p>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/bf7/title.png" alt="BOOMER'S FIGHT!!! vol.7" className="mt-3 w-full" />
-        <div className="mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <p className="text-4xl font-black leading-none text-white">
+        <img src="/bf7/title.png" alt="BOOMER'S FIGHT!!! vol.7" className="mt-3 w-full drop-shadow-[0_6px_18px_rgba(0,0,0,0.7)]" />
+        <div className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 ${heroBg ? 'mt-44' : 'mt-5'}`}>
+          <p className="text-4xl font-black leading-none text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
             2027.1.30<span className="ml-2 text-lg text-sky-300">SAT</span>
           </p>
-          <p className="text-sm font-bold text-neutral-300">SSM 9階ホール</p>
+          <p className="text-sm font-bold text-neutral-200">SSM 9階ホール</p>
         </div>
         <p className="mt-3 text-sm font-bold leading-relaxed text-neutral-300">
           仙台のフリースタイル1on1ダンスバトル。
@@ -88,6 +99,7 @@ export default function Bf7StartedView({
           {!entryOpen && !ticketOpen && (
             <p className="rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-center text-sm font-bold text-neutral-300">受付は終了しました</p>
           )}
+        </div>
         </div>
       </div>
 

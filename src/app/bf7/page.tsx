@@ -32,7 +32,12 @@ export const metadata: Metadata = {
 // 端末の上下に出る色。vol.6は黒、vol.7はこの青にする(BW5のオレンジが出ないように)
 export const viewport = { themeColor: '#0b1b36' };
 
-export default async function Bf7Page() {
+// トップの背景の候補(2026-12-02 TAROがIとH1で迷い中)。決まったら BF7_HERO_BG に入れる。
+// スタッフのログイン中だけ ?bg=i / ?bg=h1 で見比べられる
+const BF7_HERO_BGS: Record<string, string> = { i: '/bf7/hero-i.webp', h1: '/bf7/hero-h1.webp' };
+const BF7_HERO_BG: string | null = null;
+
+export default async function Bf7Page({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   // vol.6のFAQのうち、いつでも成り立つ質問だけを出す(料金・部門が前提のものは除く)
   const faqs = pickBf7Faqs(await getBf6Faqs().catch(() => []));
 
@@ -52,7 +57,10 @@ export default async function Bf7Page() {
   // 受付開始後(とスタッフの下見)は、DOJOと同じ型の見やすい並びで出す(TARO 2026-11-27)
   if (started) {
     // 審査員・DJ・MCの欄は、公開してよいとTAROが決めるまでスタッフのログイン中だけに出す
-    const showCast = BF7_CAST_ANNOUNCED || preview || (await isAuthorizedServer());
+    const staff = preview || (await isAuthorizedServer());
+    const showCast = BF7_CAST_ANNOUNCED || staff;
+    const bgKey = String((await searchParams).bg ?? '');
+    const heroBg = (staff && BF7_HERO_BGS[bgKey]) || BF7_HERO_BG;
     return (
       <Bf7Shell>
         {preview && <Bf7PreviewBanner />}
@@ -64,6 +72,7 @@ export default async function Bf7Page() {
           countOf={countOf}
           faqs={faqs}
           showCast={showCast}
+          heroBg={heroBg}
         />
       </Bf7Shell>
     );
