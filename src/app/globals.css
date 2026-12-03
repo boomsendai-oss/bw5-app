@@ -531,3 +531,10 @@ body:has(.staff-theme) {
   color: #7a7a86;
   opacity: 1;
 }
+
+/* BW6 の「出演を申し込む」ボタンを横切る光（12/3 TARO「ツヤ感のある、押したくなるボタンに」） */
+@keyframes bw6-shine {
+  0%, 62% { transform: translateX(0) skewX(-20deg); opacity: 0; }
+  66% { opacity: 1; }
+  100% { transform: translateX(560%) skewX(-20deg); opacity: 0; }
+}

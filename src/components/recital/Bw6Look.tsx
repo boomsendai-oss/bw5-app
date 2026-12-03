@@ -222,15 +222,23 @@ export const BW6_BTN_SECONDARY =
  * 「出演を申し込む」だけに使う強い色（あたたかいコーラル。12/3 TARO「ボタンが馴染みすぎて目立たない」）。
  * 見出しやカードのティールとは分けて、ひと目でボタンとわかるようにする。ほかのボタンには使わない。
  */
+// 12/3 TARO「まだフラットすぎる。ツヤ感のある、押したくなるボタンに」→ 上が明るく下が濃い塗り・上半分のツヤ・下に厚み（押すと沈む）・ときどき光が横切る。
 export const BW6_BTN_APPLY =
-  'flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#e8552d] px-4 py-3 text-center text-lg font-black text-white shadow-[0_6px_18px_rgba(232,85,45,0.38)] ring-1 ring-black/5 active:translate-y-px';
+  'relative isolate flex min-h-[60px] w-full items-center justify-center overflow-hidden rounded-2xl px-4 py-3 text-center text-lg font-black text-white ' +
+  'bg-[linear-gradient(180deg,#ff8f5e_0%,#f26a3a_48%,#d8461d_100%)] [text-shadow:0_1px_2px_rgba(120,30,0,0.35)] ' +
+  'shadow-[0_5px_0_#a5340e,0_12px_24px_rgba(216,70,29,0.42),inset_0_1px_0_rgba(255,255,255,0.6),inset_0_-2px_0_rgba(0,0,0,0.12)] ' +
+  'transition-[transform,box-shadow] duration-100 active:translate-y-[4px] active:shadow-[0_1px_0_#a5340e,0_4px_10px_rgba(216,70,29,0.35),inset_0_1px_0_rgba(255,255,255,0.6)] ' +
+  'before:pointer-events-none before:absolute before:inset-x-1.5 before:top-1 before:-z-0 before:h-[46%] before:rounded-t-xl before:rounded-b-[40%] before:bg-gradient-to-b before:from-white/50 before:to-white/0 ' +
+  'after:pointer-events-none after:absolute after:inset-y-0 after:-left-1/3 after:w-1/4 after:skew-x-[-20deg] after:bg-white/35 after:blur-[2px] after:animate-[bw6-shine_3.6s_ease-in-out_infinite] motion-reduce:after:hidden';
 
 /** 「出演を申し込む →」（入口の日付カードの中・下に固定の帯で同じ形） */
 export function Bw6ApplyLink({ href, className = '', main = false }: { href: string; className?: string; main?: boolean }) {
   return (
     <Link href={href} className={`${BW6_BTN_APPLY} ${className}`} data-bw6-apply-main={main ? '' : undefined}>
-      出演を申し込む
-      <span aria-hidden className="text-xl leading-none">→</span>
+      <span className="relative z-10 flex items-center gap-2">
+        出演を申し込む
+        <span aria-hidden className="text-xl leading-none">→</span>
+      </span>
     </Link>
   );
 }
