@@ -216,9 +216,9 @@ export default function Bf7StartedView({
           </Card>
         )}
 
-        <Card title="1/31(日) HIROさんのワークショップ" en="WORKSHOP" id="workshop">
+        <Card title="1/31(日) HIRO(MIDDLE FILTER from 大阪) スペシャルワークショップ" en="SPECIAL WORKSHOP" id="workshop">
           <p className="text-sm font-bold leading-relaxed text-neutral-200">
-            バトルの翌日、HIROさんのワークショップを開きます。
+            バトルの翌日、HIROさんのスペシャルワークショップ開催！
           </p>
           <div className="mt-2">
             <Row k="日時">

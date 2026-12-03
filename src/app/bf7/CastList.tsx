@@ -22,6 +22,25 @@ function Photo({ m, className }: { m: Bf7CastMember; className: string }) {
   );
 }
 
+function BookingTile({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col overflow-hidden rounded-md" style={{ background: '#0d1330', border: '2px dashed #2a3a80' }}>
+      <div className="flex aspect-square w-full flex-col items-center justify-center gap-1">
+        <span className={`text-[13px] leading-none ${bungee.className}`} style={{ color: NJS.Y }}>
+          NOW
+        </span>
+        <span className={`text-[13px] leading-none ${bungee.className}`} style={{ color: NJS.Y }}>
+          BOOKING
+        </span>
+      </div>
+      <div className="p-2.5">
+        <p className={`text-[10px] leading-none tracking-[0.08em] ${bungee.className}`} style={{ color: NJS.L }}>{label}</p>
+        <p className="mt-1 text-[12px] font-black text-neutral-300">ブッキング中</p>
+      </div>
+    </div>
+  );
+}
+
 function Tile({ m, label, onOpen }: { m: Bf7CastMember; label: string; onOpen: () => void }) {
   return (
     <button
@@ -90,6 +109,25 @@ function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClo
         <div className="px-5 pb-8 pt-2">
           <p className="text-sm font-bold text-neutral-300">{[m.team, m.meta].filter(Boolean).join(' ・ ')}</p>
           {m.bio && <p className="mt-4 text-sm leading-relaxed text-neutral-200">{m.bio}</p>}
+          {m.recordGroups && m.recordGroups.length > 0 && (
+            <div className="mt-4">
+              <p className="text-xs font-black tracking-widest" style={{ color: NJS.L }}>主な戦績・経歴</p>
+              <div className="mt-2 space-y-2.5">
+                {m.recordGroups.map((g) => (
+                  <div key={g.head}>
+                    <p className={`text-[11px] leading-none ${bungee.className}`} style={{ color: NJS.Y }}>
+                      {g.head}
+                    </p>
+                    <ul className="mt-1 space-y-0.5 text-[13px] leading-relaxed text-neutral-200">
+                      {g.items.map((r) => (
+                        <li key={r}>・{r}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {m.records && m.records.length > 0 && (
             <div className="mt-4">
               <p className="text-xs font-black tracking-widest" style={{ color: NJS.L }}>主な戦績</p>
@@ -130,9 +168,13 @@ export default function Bf7CastList() {
         ))}
       </div>
       <div className="mt-2.5 grid grid-cols-3 gap-2.5">
-        {BF7_CREW.map((m) => (
-          <Tile key={`${m.role}-${m.name}`} m={m} label={m.role} onOpen={() => setOpen({ m, label: m.role })} />
-        ))}
+        {BF7_CREW.map((m) =>
+          m.booking ? (
+            <BookingTile key={`${m.role}-${m.name}`} label={m.role} />
+          ) : (
+            <Tile key={`${m.role}-${m.name}`} m={m} label={m.role} onOpen={() => setOpen({ m, label: m.role })} />
+          ),
+        )}
       </div>
       <p className="mt-3 text-center text-[11px] font-bold text-neutral-400">写真をタップするとプロフィールが開きます</p>
       {open && <Profile m={open.m} label={open.label} onClose={() => setOpen(null)} />}

@@ -22,6 +22,10 @@ export type Bf7CastMember = {
   bio?: string;
   /** 「主な戦績を見る」で開く行 */
   records?: string[];
+  /** 見出しごとに分けた経歴(HIROさん: CONTEST / BATTLE など)。records より先に出す */
+  recordGroups?: { head: string; items: string[] }[];
+  /** まだ決まっていない枠(「ブッキング中」と出し、押してもプロフィールは開かない) */
+  booking?: boolean;
   /** プロフィールからワークショップへ飛ぶ入口(HIROさん・TARO 2026-12-03) */
   workshop?: { href: string; when: string };
 };
@@ -35,6 +39,13 @@ export const BF7_JUDGES: Bf7CastMember[] = [
     meta: '大阪',
     photo: '/bf7/judge-hiro-sq.webp',
     workshop: { href: '/bf7/workshop', when: '1/31(日)' },
+    // 戦績は第一弾の告知文(10/26 HIROさん本人が確認・訂正済み)と同じ表記。大文字小文字・スペースは本人指定のまま
+    recordGroups: [
+      { head: 'CONTEST', items: ['JAPAN DANCE DELIGHT vol.16 final 3rd place', 'JAPAN DANCE DELIGHT FINALIST vol.11 / 16 / 17 / 19 / 20 / 30'] },
+      { head: 'BATTLE', items: ['LIVING LARGE hiphop solo 優勝', 'ULTIMATE 1000 house solo 優勝', 'THE GAME 2005 hiphop solo 2nd place'] },
+      { head: 'CHOREOGRAPHY', items: ['F.O.H / MASAYA from L L brother s / THE RAMPAGE / PSYCHIC FEVER from EXILE TRIBE'] },
+      { head: 'OVERSEAS', items: ['シンガポール・台湾・中国・韓国'] },
+    ],
     // ⚠️表記は本人の指定で「HIRO」・「牽引し広めつづける」(2026-10-21)
     bio:
       '90年代より大阪を拠点に活動。MIDDLE SCHOOL(new jack swing / 90s HIPHOP)を牽引し広めつづける、唯一無二の伝道師的存在。国内・海外のイベント、SHOW、WORKSHOP、振付、コンテスト審査まで幅広く活動している。',
@@ -73,14 +84,9 @@ export const BF7_CREW: Bf7CastMember[] = [
     meta: '仙台',
     photo: '/bf7/dj-taromac-sq.webp',
   },
-  // フロアDJは未定(2026-12-02 TARO「あゆみちゃんにはまだオファーしてないから外して」)。決まったらここに足す
-  // MCはTARO(2026-11-27 TARO決定)。表記はvol.6のページと同じ
-  {
-    role: 'MC',
-    name: 'TARO',
-    team: 'TARO&TAKE / BSB',
-    meta: '仙台',
-    // 写真は2026-12-02 TAROが差し替え(ハルキさんに送ったのと同じアー写)
-    photo: '/bf7/mc-taro-sq.webp',
-  },
+  // フロアDJとMCは「ブッキング中」と出す(2026-12-03 TARO「MCを自分がやるかはまだ伏せておきたい」)。
+  // MCはTAROで決まっている(2026-11-27)が、公表するまでは名前と写真を出さない。
+  // 公表するときは下の2行を、TAROの行(role 'MC'・name 'TARO'・team 'TARO&TAKE / BSB'・meta '仙台'・photo '/bf7/mc-taro-sq.webp')に戻す
+  { role: 'FLOOR DJ', name: 'BOOKING...', booking: true },
+  { role: 'MC', name: 'BOOKING...', booking: true },
 ];
