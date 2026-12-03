@@ -3,7 +3,9 @@
 //              「申込の画面が黒だと見づらい。かっこよさは告知の方で、ここは読みやすさ・わかりやすさ重視」→ 明るい地にした。
 // 12/3 TARO：「文字が多くて見づらい。画像素材を適切に配置して、説明はもっと簡潔に」→ 絵（public/bw6/illust）＋大きな見出し＋1〜2行。くわしくは たたむ。
 import Image from 'next/image';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { yenJa } from '@/lib/recitalPublic';
 
 export const BW6_TEAL = '#00A090';
 
@@ -37,9 +39,10 @@ export function Bw6Card({ children, className = '' }: { children: ReactNode; cla
   return <div className={`rounded-2xl bg-white p-5 shadow-[0_2px_12px_rgba(16,16,64,0.08)] ${className}`}>{children}</div>;
 }
 
-/** 文字の後ろに引くマーカー（黄色） */
+/** 文字の後ろに引くマーカー（薄いピンク。12/3 TARO「すごく大事な所は後ろにピンクのマーカー」。マーカーの色はこの1つだけ）。
+ *  引くのはお金・期限・取り消せないことだけ。1カードに1か所まで（引きすぎると効かない） */
 export function Bw6Marker({ children }: { children: ReactNode }) {
-  return <span className="bg-[linear-gradient(transparent_55%,#fde68a_55%)] px-0.5 font-bold">{children}</span>;
+  return <span className="bg-[linear-gradient(transparent_55%,#fbcfe8_55%)] px-0.5 font-bold">{children}</span>;
 }
 
 /** 「予定」の小さな札 */
@@ -145,25 +148,37 @@ export function Bw6RoadSteps({
   );
 }
 
-/** お申し込みの流れ（料金・お支払いの決まり）を、絵つきの3つの段で見せる（ご案内・申込のはじめ・マイページで同じ物） */
-export function Bw6MoneySteps({ changeCloseLabel, payDueLabel }: { changeCloseLabel: string; payDueLabel: string }) {
+/**
+ * お申し込みの流れ（料金・お支払いの決まり）を、絵つきの3つの段で見せる（ご案内・申込のはじめ・マイページで同じ物）。
+ * highlight（ご案内のページ）：「この時点でのお支払いはありません」と「お支払い後のご返金はいたしかねます」にマーカー。
+ * マーカーは1カードに1か所までなので、ご返金の一言はカードの外の箱に出す（12/3 TARO）。
+ */
+export function Bw6MoneySteps({ changeCloseLabel, payDueLabel, highlight = false }: { changeCloseLabel: string; payDueLabel: string; highlight?: boolean }) {
+  const refund = (
+    <>
+      {highlight ? <Bw6Marker>お支払い後のご返金はいたしかねます。</Bw6Marker> : 'お支払い後のご返金はいたしかねます。'}
+      スクールの都合により作品が中止となった場合は、その分をご返金いたします。
+    </>
+  );
   return (
-    <Bw6Card>
-      <ol className="space-y-5">
-        <Bw6ArtStep no={1} name="apply" when="受付期間中" title="お申し込み">
-          この時点でのお支払いはありません。送信いただくと「仮受付」となります。
-        </Bw6ArtStep>
-        <Bw6ArtStep no={2} name="calendar" when={`${changeCloseLabel}まで`} title="出演作品の追加・取り消し">
-          マイページから変更いただけます。
-        </Bw6ArtStep>
-        <Bw6ArtStep no={3} name="pay" when={`${payDueLabel}まで`} title="お支払い（クレジットカード・銀行振込）">
-          お支払いの確認をもって「お申し込み完了」となります。あとから足した作品は、追加分のみお支払いください。
-        </Bw6ArtStep>
-      </ol>
-      <p className="mt-5 rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-navy-700/80">
-        お支払い後のご返金はいたしかねます。スクールの都合により作品が中止となった場合は、その分をご返金いたします。
-      </p>
-    </Bw6Card>
+    <>
+      <Bw6Card>
+        <ol className="space-y-5">
+          <Bw6ArtStep no={1} name="apply" when="受付期間中" title="お申し込み">
+            {highlight ? <Bw6Marker>この時点でのお支払いはありません。</Bw6Marker> : 'この時点でのお支払いはありません。'}
+            送信いただくと「仮受付」となります。
+          </Bw6ArtStep>
+          <Bw6ArtStep no={2} name="calendar" when={`${changeCloseLabel}まで`} title="出演作品の追加・取り消し">
+            マイページから変更いただけます。
+          </Bw6ArtStep>
+          <Bw6ArtStep no={3} name="pay" when={`${payDueLabel}まで`} title="お支払い（クレジットカード・銀行振込）">
+            お支払いの確認をもって「お申し込み完了」となります。あとから足した作品は、追加分のみお支払いください。
+          </Bw6ArtStep>
+        </ol>
+        {!highlight && <p className="mt-5 rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-navy-700/80">{refund}</p>}
+      </Bw6Card>
+      {highlight && <p className="mt-3 rounded-2xl bg-white px-4 py-3 text-sm leading-relaxed text-navy-700/85 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">{refund}</p>}
+    </>
   );
 }
 
@@ -201,6 +216,68 @@ export const BW6_BTN_PRIMARY =
   'flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-brand-600 px-4 py-3 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
 export const BW6_BTN_SECONDARY =
   'flex min-h-12 w-full items-center justify-center rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+
+/**
+ * 「出演を申し込む」だけに使う強い色（あたたかいコーラル。12/3 TARO「ボタンが馴染みすぎて目立たない」）。
+ * 見出しやカードのティールとは分けて、ひと目でボタンとわかるようにする。ほかのボタンには使わない。
+ */
+export const BW6_BTN_APPLY =
+  'flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#e8552d] px-4 py-3 text-center text-lg font-black text-white shadow-[0_6px_18px_rgba(232,85,45,0.38)] ring-1 ring-black/5 active:translate-y-px';
+
+/** 「出演を申し込む →」（入口の日付カードの中・下に固定の帯で同じ形） */
+export function Bw6ApplyLink({ href, className = '' }: { href: string; className?: string }) {
+  return (
+    <Link href={href} className={`${BW6_BTN_APPLY} ${className}`}>
+      出演を申し込む
+      <span aria-hidden className="text-xl leading-none">→</span>
+    </Link>
+  );
+}
+
+/**
+ * 画面の下にいつも出る「出演を申し込む」の帯（12/3 TARO「どこかにずっとフローティングさせた方がいい」）。
+ * 受付中（試しの時もふくむ）だけ出す。iPhone の下の余白（safe-area）の分を足し、帯がページのいちばん下を隠さないよう同じ高さの余白を置く。
+ */
+export function Bw6ApplyBar({ href }: { href: string }) {
+  return (
+    <>
+      <div aria-hidden className="h-[calc(5.5rem+env(safe-area-inset-bottom))] print:hidden" />
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand-200 bg-white/90 backdrop-blur print:hidden">
+        <div className="mx-auto w-full max-w-xl px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
+          <Bw6ApplyLink href={href} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * 作品ごとの金額の段（12/3 TARO「2作品目からはすごく安い、というのが目で見てわかるように」）。
+ * 棒の長さは金額に合わせる。scaleMax を2つの図でそろえると、ご家族の分の安さも見てわかる。
+ * steps[0] は1作品目の金額、steps[k] は k+1 作品目で増える額（feeStepsFromRules）。
+ */
+export function Bw6FeeSteps({ steps, scaleMax, tone = 'first' }: { steps: number[]; scaleMax: number; tone?: 'first' | 'family' }) {
+  const max = Math.max(1, scaleMax);
+  const bar = tone === 'first' ? 'bg-brand-600' : 'bg-navy-700/70';
+  return (
+    <ol className="space-y-2">
+      {steps.map((yen, i) => {
+        const pct = Math.max(3, Math.round((yen / max) * 100));
+        return (
+          <li key={i} className="flex items-center gap-2">
+            <span className="w-[4.5rem] shrink-0 text-sm font-bold">{i + 1}作品目</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <span className={`h-7 shrink-0 rounded-md ${bar}`} style={{ width: `${pct * 0.62}%` }} aria-hidden />
+              <span className={`shrink-0 font-black tabular-nums ${i === 0 ? 'text-lg' : 'text-base text-brand-700'}`}>
+                {i === 0 ? yenJa(yen) : `+${yenJa(yen)}`}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /** 知らせの箱（URLがちがう・受付前など） */
 export function Bw6Notice({ title, children }: { title?: string; children: ReactNode }) {

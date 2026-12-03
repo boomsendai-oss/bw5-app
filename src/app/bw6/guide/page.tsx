@@ -4,9 +4,10 @@
 // 見た目は 11/22 TARO の指摘（文字の羅列で読む気にならない／読みやすさ重視）で、カードと大きな見出しに作り直した。
 // 12/3 TARO「文字が多い」→ 合う絵があるカードは絵に替え、見出し＋1〜2行にして残りは「くわしく」で開く（文は消さない）。
 // 12/3 TARO（2回目）→ 見える所は申し込む前に要る3つだけ。残りは「そのほかの決まり」1つにたたむ。
+// 12/3 TARO（スマホで見て）→ お金・期限・取り消せないことにピンクのマーカー（1カードに1か所まで）・下に「出演を申し込む」の帯。
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Bw6Card, Bw6Heading, Bw6Illust, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
+import { Bw6ApplyBar, Bw6Card, Bw6Heading, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { FeeTable } from '@/components/recital/FeeTable';
 import { listFeeRules } from '@/lib/recitalDb';
 import { laterAddLine } from '@/lib/recitalEntryForm';
@@ -17,7 +18,7 @@ import PrintButton from './PrintButton';
 export const dynamic = 'force-dynamic';
 
 /** 見出しと短い文のカード（左に絵。合う絵が無い物は記号）。more はくわしく（たたむ） */
-function Item({ art, mark, title, children, more }: { art?: Bw6IllustName; mark?: string; title: string; children: ReactNode; more?: ReactNode }) {
+function Item({ art, mark, title, children, more }: { art?: Bw6IllustName; mark?: string; title: ReactNode; children: ReactNode; more?: ReactNode }) {
   return (
     <Bw6Card className="break-inside-avoid">
       <div className={`flex gap-3 ${art ? 'items-center' : ''}`}>
@@ -50,7 +51,7 @@ function Rule({ title, children }: { title: string; children: ReactNode }) {
 
 export default async function Bw6GuidePage({ searchParams }: { searchParams: Promise<{ ev?: string; pv?: string }> }) {
   const ctx = await getRecitalPublicContext(await searchParams);
-  const { event, settings: s, qs } = ctx;
+  const { event, settings: s, phase, qs } = ctx;
   if (!event) {
     return <p className="py-10 text-center text-navy-700">準備中です</p>;
   }
@@ -80,7 +81,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
         {/* 1 お金の決まり */}
         <section>
           <Bw6Heading>お申し込みの流れ</Bw6Heading>
-          <Bw6MoneySteps changeCloseLabel={slashDate(s.change_close_at)} payDueLabel={slashDate(s.pay_due)} />
+          <Bw6MoneySteps changeCloseLabel={slashDate(s.change_close_at)} payDueLabel={slashDate(s.pay_due)} highlight />
         </section>
 
         {/* 12/3 TARO「全部このボリュームでここで示しておくべき？」→ 申し込む前に要る3つだけを見出し＋1行で見せる。
@@ -89,13 +90,14 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
           <Bw6Heading>お申し込みの前にご確認ください</Bw6Heading>
 
           {/* 9 家族（フォームのはじめと同じ文） */}
-          <Item art="family" title="ごきょうだい・ご家族は、1回のお申し込みでまとめてご登録ください">
+          <Item art="family" title={<>ごきょうだい・ご家族は、<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください</>}>
             <p>別々にお申し込みいただくと、ご家族の料金が適用されません。</p>
           </Item>
 
           {/* 8 払い方（5-6 の一言と同じ） */}
-          <Item art="pay" title={`お支払いは${jpDate(s.pay_due)}までです`}>
-            <p>クレジットカードまたは銀行振込でお支払いください。銀行振込の手数料は、お客様のご負担となります。</p>
+          {/* マーカーは1カードに1か所：期限（見出し）。振込の手数料は太字で */}
+          <Item art="pay" title={<>お支払いは<Bw6Marker>{jpDate(s.pay_due)}まで</Bw6Marker>です</>}>
+            <p>クレジットカードまたは銀行振込でお支払いください。<span className="font-bold text-navy-700">銀行振込の手数料は、お客様のご負担となります。</span></p>
           </Item>
 
           {/* 4・5・6 名前と写真・SNS・載せられないとき（くわしくは下の「そのほかの決まり」） */}
@@ -159,6 +161,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
           発表会のページへ戻る
         </Link>
       </div>
+      {phase === 'open' && <Bw6ApplyBar href={`/bw6/entry${qs}`} />}
     </Bw6Page>
   );
 }

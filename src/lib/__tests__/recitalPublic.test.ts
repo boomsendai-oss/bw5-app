@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseRecitalSettings } from '../recital';
 import type { FeeRule } from '../recitalFee';
-import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, daysUntilClose, coopTicketYen, feeQuick, feeRuleLines, coopIncludedLine, COOP_USE_LINE, COOP_DEDUCT_LABEL } from '../recitalPublic';
+import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, daysUntilClose, coopTicketYen, feeQuick, feeRuleLines, coopIncludedLine, COOP_USE_LINE, COOP_DEDUCT_LABEL, feeStepsFromRules, feeStepLead, feeFamilyStepLead } from '../recitalPublic';
 import { quoteTry } from '../recitalFee';
 
 const r = (payer_role: 'first' | 'family', item_code: FeeRule['item_code'], nth_from: number, nth_to: number | null, unit_amount: number, qty: number, label: string, sort_order: number): FeeRule =>
@@ -136,5 +136,32 @@ describe('料金のページの「金額を調べる」と決まりの3行（12/
       '1人目は、1作品 20,000円です。2作品目からは1作品ごとに +3,000円です。',
       'ご家族の2人目からは、1作品 8,000円です。2作品目からは1作品ごとに +3,000円です。',
     ]);
+  });
+});
+
+describe('作品ごとの金額の段（12/3 TARO「2作品目からは安い」を図で）', () => {
+  it('1人目・ご家族の2人目の、作品ごとに増える額は料金の規則から出す', () => {
+    expect(feeStepsFromRules(RULES, 5)).toEqual({
+      first: [26500, 6000, 3000, 3000, 3000],
+      family: [8000, 3000, 3000, 3000, 3000],
+    });
+  });
+  it('足すと料金の早見の金額になる', () => {
+    const st = feeStepsFromRules(RULES, 5);
+    const t = feeTableFromRules(RULES, 5);
+    expect(st.first.reduce((a, b) => a + b, 0)).toBe(t.first[4]);
+    expect(st.family[0]).toBe(t.familyFirst);
+    expect(st.family[1]).toBe(t.familyAdd);
+  });
+  it('図の上の一言（同じ額は1つに）', () => {
+    const st = feeStepsFromRules(RULES, 5);
+    expect(feeStepLead(st)).toBe('2作品目からは、1作品 +6,000円・+3,000円で出演できます。');
+    expect(feeFamilyStepLead(st)).toBe('ご家族の2人目からは、1作品 8,000円、2作品目からは1作品 +3,000円で出演できます。');
+  });
+  it('1作品までしか出られない時は、2作品目の一言を出さない', () => {
+    const st = feeStepsFromRules(RULES, 1);
+    expect(st).toEqual({ first: [26500], family: [8000] });
+    expect(feeStepLead(st)).toBe('');
+    expect(feeFamilyStepLead(st)).toBe('ご家族の2人目からは、1作品 8,000円で出演できます。');
   });
 });

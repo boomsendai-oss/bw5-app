@@ -3,18 +3,19 @@
 // 見た目は読みやすさ優先（明るい地・写真・大きな文字・流れの図）。11/22 TARO の2つの指摘（文字の羅列／黒は見づらい）で作り直し。
 // 12/3 TARO 3回目：いちばん上を出演者募集の紙と同じ BOOMくんの見た目に・料金は「ふくまれています→差し引くと→実質」（CoopNet）。
 // 12/3 TARO「文字が多くて見づらい」→ 「本番までの流れ」と「お申し込みの流れ」を絵つきの4つの段に1つにまとめ、料金は絵で中身を見せる。
+// 12/3 TARO（スマホで見て）：「出演を申し込む」は目立つ色で画面の下にいつも出す（Bw6ApplyBar）・料金と MOCCHIN の欄は中身が見えるカードに。
 import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CoopNet } from '@/components/recital/CoopNet';
-import { Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
+import { Bw6ApplyBar, Bw6ApplyLink, Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
-import { coopTicketYen, daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate, yenJa } from '@/lib/recitalPublic';
+import { MOCCHIN_DEADLINE, formatJpDate } from '@/lib/mocchinEntry';
+import { coopTicketYen, daysUntilClose, feeStepsFromRules, feeTableFromRules, jpOpenLabel, slashDate, yenJa } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
 
-const primaryBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md';
 const ghostBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700';
 const noticeCls = 'rounded-2xl border border-sand-300 bg-sand-100 px-4 py-4 text-center font-bold text-navy-700';
 
@@ -45,16 +46,17 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
   const table = rules.length > 0 ? feeTableFromRules(rules, s.max_works_per_person) : null;
   const coop = coopTicketYen(rules);
   const oneWork = table?.first[0] ?? null;
+  const steps = rules.length > 0 ? feeStepsFromRules(rules, s.max_works_per_person) : null;
+  const secondAdd = steps && steps.first.length > 1 ? steps.first[1] : null;
+  const familyOne = steps && steps.family.length > 0 ? steps.family[0] : null;
+  // MOCCHIN の締切（/mocchin のページと同じ値）。過ぎたら日付は出さない
+  const mocchinOpen = new Date(ctx.nowMs + 9 * 3600 * 1000).toISOString().slice(0, 10) <= MOCCHIN_DEADLINE;
   const show = bigDate(event.show_date);
   const daysLeft = phase === 'open' ? daysUntilClose(s.entry_close_at, new Date(ctx.nowMs)) : null;
 
   let entryArea: ReactNode;
   if (phase === 'open') {
-    entryArea = (
-      <Link href={`/bw6/entry${qs}`} className={primaryBtnCls}>
-        出演を申し込む
-      </Link>
-    );
+    entryArea = <Bw6ApplyLink href={`/bw6/entry${qs}`} />;
   } else if (phase === 'before') {
     entryArea = <p className={noticeCls}>{jpOpenLabel(s.entry_open_at)}より受付を開始します</p>;
   } else if (phase === 'suspended') {
@@ -92,7 +94,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
             <p className="mt-2 text-[13px] font-bold text-white/90 leading-snug">BOOMダンススクール<br />発表会</p>
           </div>
           <div className="-mr-2 min-w-0 flex-1">
-            <Image src="/bw6/boomkun_jump.webp" alt="BOOMくん" width={700} height={687} priority className="h-auto w-full drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]" />
+            <Image src="/bw6/boomkun_jump.webp" alt="BOOMくん" width={696} height={685} priority className="h-auto w-full drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]" />
           </div>
         </div>
       </section>
@@ -161,24 +163,53 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
               </ul>
               <p className="mt-2 text-xs text-navy-700/70">この3つを合わせた金額です。</p>
               <CoopNet total={oneWork} coop={coop} className="mt-4 border-t border-sand-200 pt-4" />
-              <Link href={`/bw6/fee${qs}`} className={`${ghostBtnCls} mt-4`}>
-                2作品以上・ご家族の料金はこちら
-              </Link>
             </Bw6Card>
+            {/* 12/3 TARO「『2作品以上・ご家族の料金はこちら』のボタン、押そうと全く思わない」→ 中身（数字）が見えるカードに */}
+            <Link href={`/bw6/fee${qs}`} className="mt-3 block">
+              <Bw6Card className="!p-4">
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  {secondAdd != null && (
+                    <div className="rounded-xl bg-brand-50 px-2 py-3">
+                      <p className="text-xs font-bold">2作品目は</p>
+                      <p className="text-2xl font-black tabular-nums text-brand-700">+{yenJa(secondAdd)}</p>
+                    </div>
+                  )}
+                  {familyOne != null && (
+                    <div className={`rounded-xl bg-brand-50 px-2 py-3 ${secondAdd == null ? 'col-span-2' : ''}`}>
+                      <p className="text-xs font-bold">ごきょうだいは 1作品</p>
+                      <p className="text-2xl font-black tabular-nums text-brand-700">{yenJa(familyOne)}</p>
+                    </div>
+                  )}
+                </div>
+                <span className={`${ghostBtnCls} mt-3`}>
+                  金額を調べる <span aria-hidden>→</span>
+                </span>
+              </Bw6Card>
+            </Link>
           </section>
         )}
 
         {/* スペシャルナンバー */}
         <section>
           <Bw6Heading>スペシャルナンバー</Bw6Heading>
+          {/* 12/3 TARO「MOCCHIN さんのナンバーのボタンも押したいと思わない」→ 写真を大きく・短い事実・はっきりしたボタン */}
           <Link href="/mocchin" className="block">
-            <Bw6Card className="relative overflow-hidden !bg-navy-700 text-white">
-              <Image src="/bw6/mocchin-cut.webp" alt="" width={132} height={400} className="absolute -bottom-6 right-0 h-48 w-auto opacity-90" />
-              <div className="relative max-w-[62%]">
-                <p className="text-xs font-bold text-brand-300">by MOCCHIN</p>
-                <p className="mt-1 text-xl font-black leading-snug">D&apos;OAMのMOCCHINさんが振付する作品です。</p>
-                <p className="mt-2 text-sm text-white/85">クラスの作品とは別に、お申し込みが必要です。</p>
-                <p className="mt-3 text-sm font-bold underline">詳細はこちら</p>
+            <Bw6Card className="relative overflow-hidden !bg-navy-700 !p-0 text-white">
+              <div className="relative min-h-[17rem] px-5 pt-5">
+                <Image src="/bw6/mocchin-cut.webp" alt="MOCCHINさん" width={396} height={1200} className="absolute -bottom-10 right-1 h-[19rem] w-auto" />
+                <div className="relative max-w-[60%]">
+                  <p className="text-xs font-bold text-brand-300">by MOCCHIN</p>
+                  <p className="mt-1 text-xl font-black leading-snug">D&apos;OAMのMOCCHINさんが振付する作品です。</p>
+                  <ul className="mt-3 space-y-1.5 text-sm font-bold text-white/90">
+                    <li>クラスの作品とは別に、お申し込みが必要です。</li>
+                    {mocchinOpen && <li>締切：{formatJpDate(MOCCHIN_DEADLINE)}</li>}
+                  </ul>
+                </div>
+              </div>
+              <div className="relative bg-navy-700 px-5 pb-5 pt-3">
+                <span className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-center text-base font-black text-navy-700">
+                  MOCCHINさんの作品を見る <span aria-hidden>→</span>
+                </span>
               </div>
             </Bw6Card>
           </Link>
@@ -190,13 +221,14 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           <Image src="/bw6/waack.webp" alt="" width={400} height={400} className="aspect-square w-full rounded-xl object-cover" />
         </section>
 
-        <section className="space-y-3">
+        {/* いちばん下の「出演を申し込む」は、下に固定の帯と重なるので出さない（12/3 TARO） */}
+        <section>
           <Link href={`/bw6/guide${qs}`} className={ghostBtnCls}>
             出演のご案内（詳細）
           </Link>
-          {entryArea}
         </section>
       </div>
+      {phase === 'open' && <Bw6ApplyBar href={`/bw6/entry${qs}`} />}
     </Bw6Page>
   );
 }

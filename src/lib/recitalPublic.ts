@@ -88,6 +88,42 @@ export function feeTableFromRules(rules: FeeRule[], maxWorks: number): FeeTableD
 }
 
 /**
+ * 作品ごとの金額（12/3 TARO「2作品目以降がすごく安い、というのが目で見てわからない」→ 段の図で見せる）。
+ * first[0] は1人目の1作品の金額、first[k] は k+1 作品目で増える額。family も同じ形で、ご家族の2人目の分。
+ * 数は料金の規則から expectedCharges で出した合計の差（直書きしない）。
+ */
+export type FeeSteps = { first: number[]; family: number[] };
+export function feeStepsFromRules(rules: FeeRule[], maxWorks: number): FeeSteps {
+  const n = Math.max(0, maxWorks);
+  const diffs = (total: (k: number) => number) =>
+    Array.from({ length: n }, (_, i) => total(i + 1) - total(i));
+  const one = householdTotal(rules, [1]);
+  return {
+    first: diffs((k) => (k === 0 ? 0 : householdTotal(rules, [k]))),
+    family: diffs((k) => (k === 0 ? one : householdTotal(rules, [1, k]))),
+  };
+}
+
+/** 増える額を、出てくる順に重ねずに '+6,000円・+3,000円' の形に */
+function addsLabel(adds: number[]): string {
+  return [...new Set(adds)].map((d) => `+${yenJa(d)}`).join('・');
+}
+
+/** 段の図の上の一言（1人目）。2作品目が無い時は '' */
+export function feeStepLead(steps: FeeSteps): string {
+  const adds = steps.first.slice(1);
+  return adds.length > 0 ? `2作品目からは、1作品 ${addsLabel(adds)}で出演できます。` : '';
+}
+
+/** 段の図の上の一言（ご家族の2人目から）。作品が無い時は '' */
+export function feeFamilyStepLead(steps: FeeSteps): string {
+  const f = steps.family;
+  if (f.length === 0) return '';
+  const adds = f.slice(1);
+  return `ご家族の2人目からは、1作品 ${yenJa(f[0])}${adds.length > 0 ? `、2作品目からは1作品 ${addsLabel(adds)}` : ''}で出演できます。`;
+}
+
+/**
  * 協力チケットの言い方（12/3 TARO 3回目：「お譲り」はわかりづらい。販売するか、ご家族の入場に使うか）。
  * 合計の下に「ふくまれています」→「差し引くと」→ 大きく実質 → 使い道の1行。家庭に見える所はこの言い方にそろえる。
  */

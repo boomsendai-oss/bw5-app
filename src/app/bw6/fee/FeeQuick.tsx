@@ -1,7 +1,7 @@
 'use client';
 
 // BW6 発表会の料金のページの「金額を調べる」（12/3 TARO「料金の早見表も読む気にならない」）。
-// 出演する人数（1〜4人）と、人ごとの作品の数を押して選ぶと、ご家族の合計と、協力チケット3枚分を差し引いた実質の金額が大きく出る（CoopNet）。
+// ご家族の人数（1〜4人）と、人ごとのカードで作品の数を押して選ぶと、ご家族の合計と、協力チケット3枚分を差し引いた実質の金額が大きく出る（CoopNet）。
 // 計算は feeQuick（中身は申込フォームと同じ料金の規則 → quoteTry → expectedCharges）。新しい式は書かない。DB には書かない。
 // 規則は公開の情報（料金表に出している金額の元）なので、ページから受け取って画面の中で計算する（押すたびにサーバへ聞かない）。
 import { useMemo, useState } from 'react';
@@ -31,9 +31,10 @@ export function FeeQuick({ rules, maxWorks }: { rules: FeeRule[]; maxWorks: numb
 
   return (
     <div className="space-y-5">
+      {/* 12/3 TARO「『出演する人数』が作品数とごっちゃになりそう」→ ①ご家族の人数 ②人ごとのカードで作品の数 */}
       <div>
-        <p className="mb-2 text-base font-black">出演する人数</p>
-        <div className="flex gap-2" role="radiogroup" aria-label="出演する人数">
+        <p className="mb-2 text-base font-black">ご家族で何人出演しますか？</p>
+        <div className="flex gap-2" role="radiogroup" aria-label="ご家族で何人出演しますか">
           {Array.from({ length: MAX_PEOPLE }, (_, i) => i + 1).map((n) => (
             <button key={n} type="button" role="radio" aria-checked={people === n} className={chipCls(people === n)} onClick={() => setPeople(n)}>
               {n}人
@@ -44,9 +45,9 @@ export function FeeQuick({ rules, maxWorks }: { rules: FeeRule[]; maxWorks: numb
 
       <div className="space-y-3">
         {Array.from({ length: people }, (_, i) => (
-          <div key={i}>
-            <p className="mb-2 text-base font-black">{people > 1 ? `${i + 1}人目の作品の数` : '作品の数'}</p>
-            <div className="flex gap-2" role="radiogroup" aria-label={`${i + 1}人目の作品の数`}>
+          <div key={i} className="rounded-2xl border border-sand-200 bg-sand-50 p-3">
+            <p className="mb-2 text-base font-black">{i + 1}人目は何作品に出ますか？</p>
+            <div className="flex gap-2" role="radiogroup" aria-label={`${i + 1}人目は何作品に出ますか`}>
               {Array.from({ length: worksMax }, (_, k) => k + 1).map((n) => (
                 <button
                   key={n}
