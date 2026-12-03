@@ -20,7 +20,7 @@ describe('設定の読み', () => {
     expect(s.fee_check_first).toEqual([26500, 32500, 35500, 38500, 41500]);
     expect(s.fee_check_family).toBe(8000);
     expect(s.max_works_per_person).toBe(5);
-    expect(s.tshirt_sizes).toEqual(['130', '140', '150', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL']);
+    expect(s.tshirt_sizes).toEqual(['130', '140', '150', 'S', 'M', 'L', 'XL', '2XL']);
     expect(s.bank_ask_at).toEqual(['19:00', '20:30']);
     expect(s.ref_skip).toEqual([]);
     expect(s.mail_bcc_staff).toBe(false);

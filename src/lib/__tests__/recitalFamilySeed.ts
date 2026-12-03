@@ -86,3 +86,18 @@ export function entryFor(
     consentAccepted: true,
   };
 }
+
+/**
+ * 前からある「迷っている」（maybe）の出演を作る（12/3 TARO で家庭・スタッフの入力から maybe を作れなくなったため）。
+ * 出る（in）で申し込んだ世帯の、workIds の出演を直接 maybe（decided_at なし）にして、請求を作り直す。
+ */
+export async function toLegacyMaybe(core: Core, householdId: number, workIds: number[]): Promise<void> {
+  if (workIds.length === 0) return;
+  await core.execute(
+    `UPDATE recital_casts SET status = 'maybe', decided_at = NULL
+      WHERE work_id IN (${workIds.map(() => '?').join(',')}) AND person_id IN (SELECT id FROM recital_people WHERE household_id = ?)`,
+    [...workIds, householdId],
+  );
+  const { recomputeChargesTx } = await import('../recitalEntryDb');
+  await core.withWriteTx((tx) => recomputeChargesTx(tx, householdId, 'test'));
+}

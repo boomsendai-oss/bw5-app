@@ -66,7 +66,7 @@ export function Bw6MoneySteps({ changeCloseLabel, payDueLabel }: { changeCloseLa
           この時点でのお支払いはありません。送信いただくと「仮受付」となります。
         </Bw6Step>
         <Bw6Step no={2} when={`${changeCloseLabel}まで`} title="出演作品の追加・取り消し">
-          マイページから変更いただけます。検討中の作品は、出演が決まってからお支払いください。
+          マイページから変更いただけます。
         </Bw6Step>
         <Bw6Step no={3} when={`${payDueLabel}まで`} title="お支払い（クレジットカード・銀行振込）">
           お支払いの確認をもって「お申し込み完了」となります。お支払い後に作品を追加された場合は、追加分のみお支払いください。

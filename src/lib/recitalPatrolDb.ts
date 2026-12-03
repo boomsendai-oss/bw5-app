@@ -7,7 +7,7 @@
 // 取り込みが古い朝に止めた回は、束の入口（bank-rows の commit）が runPatrol(…, { from: 'commit' }) でその日のうちに出す（K211）。
 // 見回りの記録は recital_imports の kind='patrol' の行（列は足さない）。1日に1行だけ（一意の決まりは置かないので、書き込みの中で「無ければ入れる」）。
 // ログ・知らせに、名前・金額・宛先を入れない（知らせは発表会と日付だけ）。
-// 段階2 Task 24：迷っている作品の知らせのあとに、イントラ宛の締切が近いお願い（頼みごとの期限の3日前と当日。queueInstructorMails(…, 'instructor_due')）を積む。
+// （12/3 TARO：迷っている作品の知らせとイントラ宛のメールはやめた。今は積まない）段階2 Task 24：迷っている作品の知らせのあとに、イントラ宛の締切が近いお願い（頼みごとの期限の3日前と当日。queueInstructorMails(…, 'instructor_due')）を積む。
 // 家庭への催促ではないので、催促を止める・①の失敗・取り込みが古い朝では止めない（夜8時より後だけ積まない）。投げたら行を running のまま残す（追い打ちがやり直す）。
 import { STAFF_ORIGIN } from '@/lib/appOrigin';
 import { getOne, withWriteTx, execute } from '@/lib/db';
@@ -198,16 +198,6 @@ async function runRemind(eventKey: string, now: Date, excludeHouseholds?: readon
   }
 }
 
-/** 迷っている作品の知らせを積む。投げたら null（runUnconfirmed と同じ扱い） */
-async function runMaybe(eventKey: string, now: Date): Promise<MaybeStepResult | null> {
-  try {
-    return await patrolSteps.maybe(eventKey, now);
-  } catch (e) {
-    console.error(`[recital-patrol] 迷っている作品の知らせを積めませんでした event=${eventKey}`, errText(e));
-    return null;
-  }
-}
-
 /** 取り込みが古いか（lastOkImportedAtUtc は合った束 chat|file だけ。Task 16 の申し送り1）。読めなければ古い扱い（止める側に倒す） */
 async function staleNow(eventKey: string, now: Date, s: RecitalSettings): Promise<ReturnType<typeof isStaleMorning>> {
   let last: string | null = null;
@@ -318,8 +308,7 @@ export async function runPatrol(
   if (!recheckOk) out.stoppedBy = 'recheck_failed';
 
   if (lateRecheck) {
-    // 迷っている作品の知らせ（①の失敗で止めない。朝に積めていれば鍵で重ならない）
-    if (!s.remind_paused && !afterNightLine(now)) await runMaybe(eventKey, now);
+    // 迷っている作品の知らせは 12/3 TARO の決定でやめた（積まない）
     // ア 待っていたメール
     out.flushed = await flushSafely(eventKey, now, flushLimit);
     if (recheckOk) {
@@ -376,25 +365,8 @@ export async function runPatrol(
     }
   }
 
-  // 迷っている作品の知らせ（①の失敗・取り込みが古い朝でも止めない。設計書 2839行）
-  if (!s.remind_paused && !afterNightLine(now)) {
-    const mb = await runMaybe(eventKey, now);
-    if (mb === null) stepFailed = true;
-    else {
-      counts.inserted += mb.queued;
-      counts.existing += mb.existing;
-    }
-  }
-
-  // イントラ宛の締切が近いお願い（家庭への催促ではないので、催促を止める・①の失敗・取り込みが古い朝でも止めない）
-  if (!afterNightLine(now)) {
-    try {
-      await patrolSteps.instructorDue(eventKey, now);
-    } catch (e) {
-      stepFailed = true;
-      console.error(`[recital-patrol] イントラ宛の締切のメールを積めませんでした event=${eventKey}`, errText(e));
-    }
-  }
+  // 迷っている作品の知らせ（maybe_notice）と、イントラ宛の締切が近いお願い（instructor_due）は、12/3 TARO の決定でやめた（積まない）。
+  // 2/1 の見送り（passed）はそのまま（maybe が無ければ何もしない）。
 
   // ア 待っていたメール（今積んだ物も、古い順に）
   out.flushed = await flushSafely(eventKey, now, flushLimit);

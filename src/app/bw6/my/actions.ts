@@ -154,7 +154,7 @@ function cleanAddPerson(v: unknown): FamilyAddPerson | null {
     if (!w || typeof w !== 'object') return null;
     const { workId, status } = w as Record<string, unknown>;
     if (!Number.isSafeInteger(workId) || (workId as number) < 1) return null;
-    if (status !== 'in' && status !== 'maybe') return null;
+    if (status !== 'in') return null; // 12/3 TARO：「検討中」はなくした（来たら入力のまちがい）
     works.push({ workId: workId as number, status });
   }
   return {

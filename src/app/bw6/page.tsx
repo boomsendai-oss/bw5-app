@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { Bw6Card, Bw6Heading, Bw6Page, Bw6Marker, Bw6MoneySteps, Bw6Tag, Bw6Tentative } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
 import { daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
+import { laterAddLine } from '@/lib/recitalEntryForm';
 import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
@@ -136,7 +137,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           <Bw6Card>
             <ol>
               <TimelineItem when={`〜${slashDate(s.entry_close_at)}`} title="お申し込み">
-                出演するか迷っている作品は「検討中」でお申し込みいただけます（{slashDate(s.change_close_at)}までにご決定ください）。
+                {laterAddLine(s.change_close_at)}
               </TimelineItem>
               <TimelineItem when="1月から" title="振り入れスタート">
                 各クラスのレッスンで振付を練習します。

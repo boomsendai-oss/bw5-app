@@ -18,7 +18,6 @@ import {
 } from '@/lib/recitalInstructor';
 import { ASK_KEY_REHEARSAL, readRehearsalDays, rehearsalCovers } from '@/lib/recitalInstructorAnswers';
 import type { InstructorMailData, InstructorMailKind } from '@/lib/recitalEmail';
-import { queueInstructorMail } from '@/lib/recitalMail';
 
 export type { InstructorPage, InstructorRow } from '@/lib/recitalInstructor';
 
@@ -460,37 +459,19 @@ async function workCounts(eventKey: string, works: { workId: number; workCode: s
 }
 
 /**
- * イントラ宛の自動メールを「待ち」で積む（送るのは flushWaitingMails）。生きている鍵で、届け先のメールが入っている人だけ。
+ * イントラ宛の自動メールを「待ち」で積む → 12/3 TARO で止めた（いつも 0。下の説明は前の決まり）。
  * - instructor_weekly（月曜の人数。呼ぶのは recital-weekly の入口）：担当の作品がある人に1通。鍵 instructor_weekly:<鍵の id>:<今日>。
  * - instructor_due（期限の3日前と当日の朝。呼ぶのは毎朝の見回り）：段階2の頼みごとで、今日が期限の3日前か当日の、すんでいない物がある人に1通。
  *   鍵 instructor_due:<鍵の id>:<その頼みごとの ask_key>:<今日>。
  * 試しの発表会でも積む（送る時に test_mail_to へすりかわる）。同じ鍵の2回目は数えない（duplicate）。
  */
 export async function queueInstructorMails(eventKey: string, now: Date, kind: InstructorMailKind): Promise<{ queued: number }> {
-  const links = (await getAll(
-    `SELECT id, event_key, instructor_id, display_name, access_token FROM recital_instructor_links
-     WHERE event_key = ? AND revoked_at IS NULL AND email IS NOT NULL AND TRIM(email) <> '' ORDER BY id`,
-    [eventKey],
-  )).map(linkOf);
-  if (links.length === 0) return { queued: 0 };
-  const today = todayJst(now);
-  const showDate = (await getRecitalEvent(eventKey))?.show_date ?? '';
-  let queued = 0;
-  for (const link of links) {
-    const works = await linkWorks(eventKey, link.instructorId, link.displayName);
-    let dedupeKey: string;
-    if (kind === 'instructor_weekly') {
-      if (works.length === 0) continue;
-      dedupeKey = `instructor_weekly:${link.id}:${today}`;
-    } else {
-      const plan = instructorDuePlan(await mailAsksOf(link, works.map((w) => w.workId), showDate), today);
-      if (plan.triggerKey === null) continue;
-      dedupeKey = `instructor_due:${link.id}:${plan.triggerKey}:${today}`;
-    }
-    const r = await queueInstructorMail({ eventKey, linkId: link.id, kind, dedupeKey }, now);
-    if (r.status === 'waiting') queued++;
-  }
-  return { queued };
+  // 12/3 TARO：イントラへの自動メール（instructor_weekly・instructor_due）はやめた。いつも何も積まない（種類の名前は残す）。
+  // イントラのページ（鍵つきURL）と、スタッフへの月曜のまとめの「イントラ全体LINEに貼る文」は残す。
+  void eventKey;
+  void now;
+  void kind;
+  return { queued: 0 };
 }
 
 /**

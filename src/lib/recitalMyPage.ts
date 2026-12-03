@@ -16,7 +16,6 @@ export type MyTopInput = {
 type PayState = 'hidden' | 'before' | 'preparing' | 'refund_hold' | 'show';
 
 const TENTATIVE_LINE = '現在「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。';
-const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
 const OVERDUE_HEAD = 'お支払い期限を過ぎています。お申し込みはまだ完了していません。';
 const OVERDUE_PAY = '下の「お支払いへ進む」から、引き続きお支払いいただけます。';
 const BANK_DAYS_LINE =
@@ -42,10 +41,11 @@ export function myTopLines(x: MyTopInput): string[] {
 
   switch (x.view) {
     case 'tentative':
+      // 12/3 TARO で「検討中」の選び方をなくした。前からある maybe の行だけの世帯にも、迷っている作品の説明は出さない
       if (!x.hasIn && x.hasMaybe) {
-        return ['現在「仮受付」です。', `検討中の作品は、${jpDate(x.changeClose)}までに出演の有無をお決めください。`, '出演する作品が決まりましたら、こちらからお支払いいただけます。'];
+        return ['現在「仮受付」です。', '出演する作品が決まりましたら、こちらからお支払いいただけます。'];
       }
-      return [...dueOrOverdue, TENTATIVE_LINE, ...(x.hasMaybe ? [MAYBE_LINE] : [])];
+      return [...dueOrOverdue, TENTATIVE_LINE];
     case 'complete_extra':
       return [`追加分のお支払いは ${yenJa(x.m.remaining)}です。${jpDate(x.payDue)}までにお支払いください。現在のお申し込みはそのまま有効です。`];
     case 'complete': {
@@ -70,7 +70,6 @@ export function closedNotice(x: { afterChangeClose: boolean; remaining: number; 
 export function nextTodos(x: { payState: PayState; remaining: number; payDue: string; hasMaybe: boolean; canEditWorks: boolean; changeClose: string }): string[] {
   const out: string[] = [];
   if (x.payState === 'show' && x.remaining > 0) out.push(`お支払い（${jpDate(x.payDue)}まで）`);
-  if (x.hasMaybe && x.canEditWorks) out.push(`検討中の作品の出演を決める（${jpDate(x.changeClose)}まで）`);
   return out.slice(0, 3);
 }
 

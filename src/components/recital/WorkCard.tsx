@@ -2,16 +2,15 @@
 
 // BW6 申込フォーム 画面3 の作品のカード（04 4-2 画面3の決まり）。
 // 名前・クラス・曜日と時間と会場・担当イントラ・対象（太字）・注意書き（あれば1行）・別料金なら横に金額。
-// えらぶのは「出る」「まだ迷っている」「出ない」（初めは「出ない」）。準備中（draft）はえらべない。
-// disabled＝1人の上限に達した時。「出る」「まだ迷っている」だけを押せなくする（「出ない」には戻せる）。
+// えらぶのは「出演する」「出演しない」の2つだけ（初めは「出演しない」。12/3 TARO で「検討中」をなくした）。準備中（draft）はえらべない。
+// disabled＝1人の上限に達した時。「出演する」だけを押せなくする（「出演しない」には戻せる）。
 import type { PublicWork } from '@/lib/recitalFamilyDb';
 import { yenJa } from '@/lib/recitalPublic';
 
-type Choice = 'in' | 'maybe' | 'out';
+type Choice = 'in' | 'out';
 
 const CHOICES: { v: Choice; label: string }[] = [
   { v: 'in', label: '出演する' },
-  { v: 'maybe', label: '検討中' },
   { v: 'out', label: '出演しない' },
 ];
 
@@ -51,7 +50,7 @@ export function WorkCard({
       {isDraft ? (
         <p className="mt-3 rounded-lg bg-sand-100 px-3 py-2 text-center text-sm font-bold text-navy-700">準備中（決まり次第、マイページから追加いただけます）</p>
       ) : (
-        <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label={`${work.title}への出演`}>
+        <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label={`${work.title}への出演`}>
           {CHOICES.map((c) => {
             const on = value === c.v;
             const off = disabled && c.v !== 'out' && !on;
@@ -64,7 +63,7 @@ export function WorkCard({
                 disabled={off}
                 onClick={() => onChange(c.v)}
                 className={`min-h-12 rounded-xl border-2 px-1 py-2 text-sm font-bold ${
-                  on ? (c.v === 'maybe' ? 'border-amber-400 bg-amber-100 text-navy-700' : c.v === 'in' ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-400 bg-slate-100 text-navy-700') : 'border-slate-300 bg-white text-navy-700'
+                  on ? (c.v === 'in' ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-400 bg-slate-100 text-navy-700') : 'border-slate-300 bg-white text-navy-700'
                 } ${off ? 'opacity-40' : ''}`}
               >
                 {c.label}

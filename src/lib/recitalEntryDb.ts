@@ -29,6 +29,7 @@ import { matchFeePreset, matchMember, normalizeBirthday } from '@/lib/recitalMat
 import { pickRef } from '@/lib/recitalRef';
 import { passedDue } from '@/lib/recitalRemind';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
+import { normalizeTshirtSize } from '@/lib/recitalTshirt';
 import { sendRecitalMail } from '@/lib/recitalMail';
 import { afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
 import { mergeWithdrawReason, sameFeeTerms, schoolDropNotice, schoolDropReason, schoolMergeReason } from '@/lib/recitalWorkChange';
@@ -143,6 +144,8 @@ function validate(
 
 /** 締切のあとのスタッフの申込で「まだ迷っている」を選んだ時の文（仮） */
 export const STAFF_AFTER_CLOSE_MAYBE = '締切のあとは『出る』だけ選べます';
+/** 「検討中」（maybe）が来た時の文（12/3 TARO で選び方をなくした。古い画面・作り直した送り物から来た時だけ出る） */
+export const NO_MAYBE_MESSAGE = '「出演する」の作品だけお選びください';
 
 /** スタッフの申込のメールが空（null か空白だけ。全角の空白も） */
 const isBlankEmail = (v: unknown) => v == null || (typeof v === 'string' && v.replace(/[\s\u3000]/g, '') === '');
@@ -168,12 +171,14 @@ function validatePerson(
   if (p.isContact && (!bdOk || !(ageOn(p.birthday, today) >= settings.min_self_apply_age))) {
     e[k('isContact')] = `${settings.min_self_apply_age}歳未満の方は「連絡する人と同じ」を選べません`;
   }
-  if (p.tshirtSize !== null && !settings.tshirt_sizes.includes(p.tshirtSize)) e[k('tshirtSize')] = 'サイズを選択し直してください';
+  if (p.tshirtSize !== null && !settings.tshirt_sizes.includes(normalizeTshirtSize(p.tshirtSize))) e[k('tshirtSize')] = 'サイズを選択し直してください';
   const ws = Array.isArray(p.works) ? p.works : [];
   if (ws.length < 1) e[k('works')] = '作品を1つ以上選択してください';
-  else if (ws.length > settings.max_works_per_person) e[k('works')] = `作品は1人${settings.max_works_per_person}つまでです（迷っている作品も数えます）`;
+  else if (ws.length > settings.max_works_per_person) e[k('works')] = `作品は1人${settings.max_works_per_person}つまでです`;
   else if (new Set(ws.map((w) => w.workId)).size !== ws.length) e[k('works')] = '同じ作品が重複して選択されています';
-  else if (ws.some((w) => (w.status !== 'in' && w.status !== 'maybe') || !isSelectable(works.get(w.workId), by))) e[k('works')] = '選択できない作品が含まれています';
+  // 12/3 TARO：選び方は「出演する／出演しない」だけ。家庭・スタッフの入力から「検討中」（maybe）は受けない（来たら入力のまちがい）
+  else if (ws.some((w) => w.status === 'maybe')) e[k('works')] = NO_MAYBE_MESSAGE;
+  else if (ws.some((w) => w.status !== 'in' || !isSelectable(works.get(w.workId), by))) e[k('works')] = '選択できない作品が含まれています';
 }
 
 /**
@@ -323,7 +328,7 @@ export async function insertPersonTx(
           VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?, ?, 'active', ?)`,
     args: [
       x.eventKey, seq, x.householdId, p.category, last, first, p.lastKana.trim(), p.firstKana.trim(), p.birthday,
-      `${last} ${first}`, insta, p.tshirtSize, x.feeClass ?? null, at,
+      `${last} ${first}`, insta, normalizeTshirtSize(p.tshirtSize), x.feeClass ?? null, at,
     ],
   });
   const personId = Number(r.lastInsertRowid);
@@ -655,8 +660,8 @@ function cleanField(key: string, v: unknown, settings: RecitalSettings, today: s
       return v as string;
     case 'tshirt_size':
       if (v === null) return null;
-      if (typeof v !== 'string' || !settings.tshirt_sizes.includes(v)) bad();
-      return v as string;
+      if (typeof v !== 'string' || !settings.tshirt_sizes.includes(normalizeTshirtSize(v))) bad();
+      return normalizeTshirtSize(v as string);
     case 'insta_handle':
       if (v === null) return null;
       if (typeof v !== 'string') bad();
@@ -804,13 +809,13 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
           const cur = casts.get(k) ?? null;
           const before = cur?.status ?? null;
           if (before === next || (before === null && next === 'out')) continue;
+          // 12/3 TARO：家庭・スタッフとも、新しく「検討中」（maybe）にはしない（今 maybe の行を読む・出る／やめるにするのはそのまま）
+          if (next === 'maybe') throw new EditFail('invalid', { works: NO_MAYBE_MESSAGE });
           const isAdd = before === null || before === 'out' || before === 'passed';
           if (ctx.by === 'family' && isAdd) {
             if (!(w.entry_mode === 'form' && w.status === 'open')) throw new EditFail('invalid');
             if (countOf(personId, ['in', 'maybe'], workId) + 1 > settings.max_works_per_person) throw new EditFail('max_works');
           }
-          if (paid > 0 && before === 'in' && next === 'maybe') throw new EditFail('paid_no_maybe');
-          if (staffNoMaybe && next === 'maybe') throw new EditFail('after_close_maybe');
           if (ctx.by === 'family' && paid > 0 && before === 'in' && next === 'out' && countOf(personId, ['in'], workId) === 0) throw new EditFail('last_work');
           const action = isAdd ? 'cast_add' : next === 'out' ? 'cast_out' : 'cast_decide';
 

@@ -11,7 +11,7 @@ export type EditorPerson = {
 export type EditorContact = {
   contact_last_name: string; contact_first_name: string; contact_last_kana: string; contact_first_kana: string; phone: string; staff_note: string;
 };
-/** 出演の今の状態（'' は出演の行なし。'' と passed〔見送り〕は今の値を出すだけで、送るのは出る／迷っている／やめた） */
+/** 出演の今の状態（'' は出演の行なし。''・maybe〔前からある迷っている〕・passed〔見送り〕は今の値を出すだけで、送るのは出る／やめた。12/3 TARO） */
 export type CastValue = '' | 'in' | 'maybe' | 'out' | 'passed';
 
 export type EditorState = { people: EditorPerson[]; casts: Record<string, CastValue>; contact: EditorContact };
@@ -38,7 +38,7 @@ export function buildEdits(base: EditorState, cur: EditorState): HouseholdEdit[]
     if (Object.keys(fields).length > 0) edits.push({ type: 'person', personId: p.id, fields } as HouseholdEdit);
   }
   for (const [k, v] of Object.entries(cur.casts)) {
-    if (v === (base.casts[k] ?? '') || v === '' || v === 'passed') continue;
+    if (v === (base.casts[k] ?? '') || v === '' || v === 'passed' || v === 'maybe') continue;
     const [personId, workId] = k.split(':').map(Number);
     edits.push({ type: 'cast_set', personId, workId, status: v });
   }

@@ -14,7 +14,7 @@ import { recomputeChargesTx } from '@/lib/recitalEntryDb';
 import { REMIND_RECHECK_KINDS, sendRecitalMail, type MailKind } from '@/lib/recitalMail';
 import { MEMO_MOVED, afterMoneyChanged, systemWait } from '@/lib/recitalMoneyDb';
 import {
-  maybeNoticeSkip, passedDue, remindDedupeKey, remindSkipReason, remindToday, reviewHitsHousehold, unconfirmedDue,
+  passedDue, remindDedupeKey, remindSkipReason, remindToday, reviewHitsHousehold, unconfirmedDue,
   type HouseholdRemindFacts, type RemindKind, type SkipReason, payRequestSkip,
 } from '@/lib/recitalRemind';
 
@@ -228,6 +228,8 @@ export async function remindSkipNow(householdId: number, kind: MailKind, now: Da
   const h = f.households[0];
   if (!h) return null;
   if (f.s.remind_paused) return 'paused';
+  // 12/3 TARO：迷っている作品の知らせは送らない（前に積んであった物も、送る直前に取りやめる）
+  if (kind === 'maybe_notice') return 'not_due';
   if (kind === 'bank_unconfirmed') {
     if (h.status !== 'active') return 'merged';
     if (h.view === 'none') return 'none';
@@ -235,35 +237,21 @@ export async function remindSkipNow(householdId: number, kind: MailKind, now: Da
     return null;
   }
   const why = remindSkipReason(h, { kind: kind as RemindKind, now, s: f.s });
-  if (why === null && kind === 'maybe_notice') return maybeNoticeSkip(h, f.s);
   if (why === null) return payRequestSkip(kind as RemindKind, h, f.s);
   return why;
 }
 
 /**
- * 迷っている作品の知らせを待ちに積む（Task 19。積むだけ。出すのは flushWaitingMails）。
+ * 迷っている作品の知らせを待ちに積む（Task 19）。→ 12/3 TARO で止めた：いつも何も積まない（下の説明は前の決まり）。
  * 今日が知らせの日（remindToday の maybe_notice＝1/24・1/28・1/31）だけ。迷っている出演がある active の世帯に1通（鍵 maybe_notice:<日付>:<世帯>）。
  * 延長の世帯には送らない（事前点検の裁定）。お金の知らせではないので「払う」の開閉は見ない。①の失敗・取り込みが古い朝でも止めない（設計書 2839行。呼ぶ側の見回りが止めない）。
  * 設定の「催促を止める」が入っていれば積まない（積んでも送る直前に paused で取りやめになるため）。
  */
 export async function queueMaybeNotices(eventKey: string, now: Date): Promise<{ queued: number; duplicate: number }> {
-  const out = { queued: 0, duplicate: 0 };
-  const f = await loadFactsCore(eventKey, now);
-  const today = todayJst(now);
-  if (f.s.remind_paused || !remindToday(f.s, today).some((p) => p.kind === 'maybe_notice')) return out;
-  const noAddress = await noAddressHouseholds(eventKey);
-  for (const h of f.households) {
-    if (noAddress.has(h.householdId)) continue;
-    if (remindSkipReason(h, { kind: 'maybe_notice', now, s: f.s }) !== null || maybeNoticeSkip(h, f.s) !== null) continue;
-    try {
-      const r = await sendRecitalMail({ kind: 'maybe_notice', householdId: h.householdId, dedupeKey: remindDedupeKey('maybe_notice', h.householdId, { dateJst: today }), forceWait: true }, now);
-      if (r.status === 'duplicate') out.duplicate++;
-      else out.queued++;
-    } catch (e) {
-      console.error(`[recital-remind] 待ちに積めませんでした event=${eventKey} household=${h.householdId} kind=maybe_notice`, errText(e));
-    }
-  }
-  return out;
+  // 12/3 TARO：「検討中」の選び方をなくしたので、迷っている作品の知らせは積まない（種類の名前 maybe_notice は残す）
+  void eventKey;
+  void now;
+  return { queued: 0, duplicate: 0 };
 }
 
 /** 見送りが落ちた世帯があった（householdIds＝落ちた世帯。見回りはその朝の②からその世帯を外す） */

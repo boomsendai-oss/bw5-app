@@ -126,30 +126,14 @@ describe('/api/cron/recital-weekly', () => {
     err.mockRestore();
   });
 
-  it('recital-weekly：試しの発表会でも instructor_weekly は積む・週のまとめは送らない', async () => {
+  it('recital-weekly：月曜でもイントラ宛の instructor_weekly は積まない（12/3 TARO でやめた）・週のまとめは試しでない発表会だけ', async () => {
     vi.setSystemTime(new Date('2026-12-20T23:20:00Z')); // JST 12/21（月）8:20
     events([{ event_key: 'bw6', is_test: 0 }, { event_key: 'bw6-test', is_test: 1 }]);
-    vi.mocked(queueInstructorMails).mockResolvedValue({ queued: 2 });
     const res = await POST(req(auth));
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0].eventKey).toBe('bw6');
-    expect(vi.mocked(queueInstructorMails).mock.calls.map((c) => [c[0], c[2]])).toEqual([['bw6', 'instructor_weekly'], ['bw6-test', 'instructor_weekly']]);
-    expect(await res.json()).toEqual({ ok: true, sent: 1 });
-  });
-
-  it('火曜は instructor_weekly も積まない・積むのが投げても週のまとめは送る', async () => {
-    vi.setSystemTime(new Date('2026-12-21T23:20:00Z')); // JST 12/22（火）
-    events([{ event_key: 'bw6', is_test: 0 }]);
-    await POST(req(auth));
     expect(queueInstructorMails).not.toHaveBeenCalled();
-    vi.setSystemTime(new Date('2026-12-20T23:20:00Z'));
-    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.mocked(queueInstructorMails).mockRejectedValueOnce(new Error('db: teacher@example.com'));
-    const res = await POST(req(auth));
-    expect(res.status).toBe(200);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(err.mock.calls.flat().join(' ')).not.toMatch(/@/);
-    err.mockRestore();
+    expect(await res.json()).toEqual({ ok: true, sent: 1 });
   });
 
   it('月曜は作る物の一覧の自動の確かめを先に回す（試しでない発表会だけ）・投げてもまとめは送る・火曜は回さない', async () => {

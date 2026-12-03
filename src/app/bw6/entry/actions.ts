@@ -86,7 +86,7 @@ export async function quoteEntryAction(
     lastName: str(p?.lastName), firstName: str(p?.firstName), lastKana: str(p?.lastKana), firstKana: str(p?.firstKana),
     birthday: str(p?.birthday) || null,
     works: (Array.isArray(p?.works) ? p.works : [])
-      .filter((c) => Number.isInteger(c?.workId) && (c?.status === 'in' || c?.status === 'maybe'))
+      .filter((c) => Number.isInteger(c?.workId) && c?.status === 'in') // 12/3 TARO：「検討中」はなくした
       .map((c) => ({ workId: c.workId, status: c.status })),
   }));
   const q = await quoteEntry(eventKey, clean);

@@ -5,16 +5,16 @@ import { myTopLines, closedNotice, nextTodos, payAreaText, parseYenInput, longJp
 const m = (total: number, paid: number) => ({ total, paid, remaining: Math.max(0, total - paid), overpaid: Math.max(0, paid - total) });
 const base: Omit<MyTopInput, 'view' | 'm'> = { hasIn: true, hasMaybe: false, payDue: '2027-02-10', todayYmd: '2026-12-20', changeClose: '2027-01-31 23:59', afterChangeClose: false, payMethod: null };
 const DUE = 'お支払い期限は2月10日（水）です。期限までの都合のよい時にお支払いください。';
-const MAYBE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
 
 describe('いちばん上の文（04 4-2 マイページ）', () => {
   it('仮受付', () => {
     expect(myTopLines({ ...base, view: 'tentative', m: m(26500, 0) })).toEqual([DUE, '現在「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。']);
-    expect(myTopLines({ ...base, view: 'tentative', m: m(26500, 0), hasMaybe: true })[2]).toBe(MAYBE);
+    // 12/3 TARO：前からある「検討中」の行があっても、迷っている作品の説明は出さない
+    expect(myTopLines({ ...base, view: 'tentative', m: m(26500, 0), hasMaybe: true })).toEqual([DUE, '現在「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。']);
   });
-  it('仮受付（迷っている作品だけ・0円）', () => {
+  it('仮受付（前からある「検討中」の行だけ・0円）', () => {
     expect(myTopLines({ ...base, view: 'tentative', m: m(0, 0), hasIn: false, hasMaybe: true })).toEqual([
-      '現在「仮受付」です。', '検討中の作品は、1月31日（日）までに出演の有無をお決めください。', '出演する作品が決まりましたら、こちらからお支払いいただけます。',
+      '現在「仮受付」です。', '出演する作品が決まりましたら、こちらからお支払いいただけます。',
     ]);
   });
   it('申込完了（追加分の待ち）＝場面B', () => {
@@ -66,9 +66,9 @@ describe('締切のあとの文（H19）', () => {
 });
 
 describe('つぎにやること（K221：その時マイページでできる物だけ）', () => {
-  it('払えて残りがある／迷っている作品があり、作品を変えられる時だけ', () => {
+  it('払えて残りがある時だけ（12/3 TARO：「検討中の作品の出演を決める」は出さない）', () => {
     expect(nextTodos({ payState: 'show', remaining: 26500, payDue: '2027-02-10', hasMaybe: true, canEditWorks: true, changeClose: '2027-01-31 23:59' }))
-      .toEqual(['お支払い（2月10日（水）まで）', '検討中の作品の出演を決める（1月31日（日）まで）']);
+      .toEqual(['お支払い（2月10日（水）まで）']);
     expect(nextTodos({ payState: 'preparing', remaining: 26500, payDue: '2027-02-10', hasMaybe: true, canEditWorks: false, changeClose: '2027-01-31 23:59' })).toEqual([]);
   });
 });

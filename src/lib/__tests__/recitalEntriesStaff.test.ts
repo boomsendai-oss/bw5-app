@@ -241,12 +241,16 @@ describe('代わりに直すの差分（editorModel）', () => {
     const base2 = editorStateFrom(props1);
     const cur2 = editorStateFrom(base2);
     cur2.people[0].tshirt_size = 'M';
-    cur2.casts['1:11'] = 'maybe';
+    cur2.casts['1:11'] = 'out';
     const edits2 = buildEdits(base2, cur2);
     expect(edits2).toEqual([
       { type: 'person', personId: 1, fields: { tshirt_size: 'M' } },
-      { type: 'cast_set', personId: 1, workId: 11, status: 'maybe' },
+      { type: 'cast_set', personId: 1, workId: 11, status: 'out' },
     ]);
+    // 12/3 TARO：「迷っている」（maybe）にする差分は作らない（サーバも断る）
+    const cur3 = editorStateFrom(base2);
+    cur3.casts['1:11'] = 'maybe';
+    expect(buildEdits(base2, cur3)).toEqual([]);
     expect(JSON.stringify(edits2)).not.toContain('last_name');
   });
 

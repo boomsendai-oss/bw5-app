@@ -118,7 +118,7 @@ function payLine(amount: number, d: RecitalMailData): string {
 // ---------- 種類ごとの本文 ----------
 
 function receiptText(d: RecitalMailData): string[] {
-  const maybeOnly = d.m.total === 0 && d.hasMaybe && !d.people.some((p) => p.inWorks.length > 0);
+  // 12/3 TARO：「検討中」の選び方をなくしたので、迷っている作品の説明（金額に含まれない・決まってから払う）は書かない
   const lines = [
     ...head(d),
     `${d.eventLine}への出演のお申し込みを受け付けました。`,
@@ -128,14 +128,7 @@ function receiptText(d: RecitalMailData): string[] {
     '■ お申し込み内容',
     ...applyLines(d),
   ];
-  if (maybeOnly) {
-    lines.push(
-      `■ 金額　${yen(0)}（検討中の作品は、金額に含まれていません）`,
-      '　ご家族が別々にお申し込みの場合は、こちらで1つにまとめ、金額を修正いたします。',
-      '■ お支払い',
-      `　出演する作品が決まりましたら、マイページの「お支払いへ進む」からお支払いください。お支払い期限は ${d.payDue}です。`,
-    );
-  } else {
+  {
     const first =
       d.payNotice === 'before'
         ? `お支払いは、${d.payOpenLabel}から、マイページでお手続きいただけます。`
@@ -145,12 +138,10 @@ function receiptText(d: RecitalMailData): string[] {
     lines.push(
       `■ 金額　${yen(d.m.total)}`,
       ...d.chargeLines.map((c) => `　${c.label}　${yen(c.amount)}`),
-      '　検討中の作品は、金額に含まれていません。',
       '　ご家族が別々にお申し込みの場合は、こちらで1つにまとめ、金額を修正いたします。',
       '■ お支払い',
       `　${first}`,
       `　お支払い期限は ${d.payDue}です。期限までであれば、いつでもお支払いいただけます。`,
-      '　検討中の作品がある場合は、出演が決まってからお支払いください。',
       `　${NO_RETURN}`,
     );
   }
@@ -351,7 +342,6 @@ function payGuideText(d: RecitalMailData): string[] {
     `■ 金額　${yen(d.m.remaining)}`,
     PAY_HOW,
     `　${d.myUrl}`,
-    ...(d.hasMaybe ? ['　検討中の作品がある場合は、出演が決まってからのお支払いで構いません。'] : []),
     '',
     PAID_SKIP,
     ...foot(),

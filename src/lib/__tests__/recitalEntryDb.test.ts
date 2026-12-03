@@ -47,6 +47,7 @@ await setupRecitalTestDb('entry');
 const core = await import('../db');
 const entry = await import('../recitalEntryDb');
 const recitalDb = await import('../recitalDb');
+const { toLegacyMaybe } = await import('./recitalFamilySeed');
 const { workIds: W } = await seedRecitalTestEvent('t-entry');
 
 // 手元のファイル DB（libsql の file:）は、書き込みが同時に来ると2つ目が開始の時点で busy になり、
@@ -186,16 +187,19 @@ it('合計0円で「出る」がある → 申込完了・メールは complete 
   expect(mailCalls().filter((x) => x.householdId === (r.ok && r.householdId))).toHaveLength(1);
 });
 
-it('迷っているだけ → 仮受付 0円・控えは receipt', async () => {
-  const r = await entry.submitEntry(sub({ people: [kid({ works: [{ workId: W.W01, status: 'maybe' }] })] }), NOW);
-  expect(r.ok && [r.total, r.view]).toEqual([0, 'tentative']);
-  expect(sendRecitalMail).toHaveBeenCalledWith(expect.objectContaining({ kind: 'receipt', householdId: r.ok && r.householdId }));
+it('12/3 TARO：家庭の申込に「検討中」（maybe）が来たら入力のまちがいとして返す（世帯は作らない）', async () => {
+  const before = await core.getAll('SELECT id FROM recital_households');
+  const r = await entry.submitEntry(sub({ people: [kid({ works: [{ workId: W.W01, status: 'in' }, { workId: W.W02, status: 'maybe' }] })] }), NOW);
+  expect(r).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': entry.NO_MAYBE_MESSAGE } });
+  expect(await core.getAll('SELECT id FROM recital_households')).toHaveLength(before.length);
 });
 
-it('出る1つ＋迷っている2つ → 迷っている分は請求に数えない（1作品の 26,500）', async () => {
-  const r = await entry.submitEntry(sub({ people: [kid({ works: [{ workId: W.W01, status: 'in' }, { workId: W.W02, status: 'maybe' }, { workId: W.W03, status: 'maybe' }] })] }), NOW);
-  expect(r.ok && r.total).toBe(26500);
-  const casts = await core.getAll('SELECT c.status, c.decided_at FROM recital_casts c JOIN recital_people p ON p.id=c.person_id WHERE p.household_id=? ORDER BY c.id', [r.ok && r.householdId]);
+it('前からある迷っている出演（出る1つ＋迷っている2つ）は請求に数えない（1作品の 26,500）', async () => {
+  const r0 = await entry.submitEntry(sub({ people: [kid({ works: [{ workId: W.W01, status: 'in' }, { workId: W.W02, status: 'in' }, { workId: W.W03, status: 'in' }] })] }), NOW);
+  if (!r0.ok) throw new Error('作れていない');
+  await toLegacyMaybe(core, r0.householdId, [W.W02, W.W03]);
+  expect((await recitalDb.loadHouseholdDetail(r0.householdId))!.money.total).toBe(26500);
+  const casts = await core.getAll('SELECT c.status, c.decided_at FROM recital_casts c JOIN recital_people p ON p.id=c.person_id WHERE p.household_id=? ORDER BY c.id', [r0.householdId]);
   expect(casts.map((c) => [c.status, c.decided_at != null])).toEqual([['in', true], ['maybe', false], ['maybe', false]]);
 });
 
@@ -319,11 +323,19 @@ it('照合は書き込みのあと：会員と合わない人は unmatched', asy
   expect(p.match_status).toBe('unmatched');
 });
 
+it('12/3 TARO：Tシャツの XXL は 2XL として受けて 2XL で入れる（XXXL はもう選べない）', async () => {
+  const r = await entry.submitEntry(sub({ people: [kid({ tshirtSize: 'XXL', firstKana: 'ツーエックス' })] }), NOW);
+  if (!r.ok) throw new Error('作れていない');
+  expect((await core.getOne('SELECT tshirt_size FROM recital_people WHERE household_id=?', [r.householdId])).tshirt_size).toBe('2XL');
+  const bad = await entry.submitEntry(sub({ people: [kid({ tshirtSize: 'XXXL', firstKana: 'スリーエックス' })] }), NOW);
+  expect(bad).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.tshirtSize': 'サイズを選択し直してください' } });
+});
+
 it('変えた記録は apply・family・人数と出演の数と合計だけ', async () => {
-  const r = await entry.submitEntry(sub({ people: [kid({ works: [{ workId: W.W01, status: 'in' }, { workId: W.W02, status: 'maybe' }] })] }), NOW);
+  const r = await entry.submitEntry(sub({ people: [kid({ works: [{ workId: W.W01, status: 'in' }, { workId: W.W02, status: 'in' }] })] }), NOW);
   const c = await core.getOne("SELECT action, actor, after_json FROM recital_changes WHERE household_id=? AND action='apply'", [r.ok && r.householdId]);
   expect([c.action, c.actor]).toEqual(['apply', 'family']);
-  expect(JSON.parse(String(c.after_json))).toEqual({ people: 1, casts: 2, total: 26500 });
+  expect(JSON.parse(String(c.after_json))).toEqual({ people: 1, casts: 2, total: 32500 });
 });
 
 it('precheckEntry は同じメール・電話・人を返し、何も送らない', async () => {
@@ -352,11 +364,12 @@ it('buildEntryFeePeople は送る時と同じ額（1人2作品 → 32,500）', a
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 試験の DB の行は動的 */
 let P = 0;
-/** submitEntry で1人の世帯を作り householdId を返す。その人の id を P に入れる */
+/** submitEntry で1人の世帯を作り householdId を返す。その人の id を P に入れる。maybe は前からある「迷っている」（toLegacyMaybe。12/3 TARO で新しくは作れない） */
 async function apply(ws: string[], maybe: string[] = []): Promise<number> {
-  const works = [...ws.map((c) => ({ workId: W[c], status: 'in' as const })), ...maybe.map((c) => ({ workId: W[c], status: 'maybe' as const }))];
+  const works = [...ws, ...maybe].map((c) => ({ workId: W[c], status: 'in' as const }));
   const r = await entry.submitEntry(sub({ people: [kid({ works })] }), NOW);
   if (!r.ok) throw new Error(`apply failed: ${r.code}`);
+  await toLegacyMaybe(core, r.householdId, maybe.map((c) => W[c]));
   P = Number((await core.getOne('SELECT id FROM recital_people WHERE household_id=?', [r.householdId])).id);
   return r.householdId;
 }
@@ -364,10 +377,11 @@ async function apply(ws: string[], maybe: string[] = []): Promise<number> {
 async function applyKids(kids: { in: string[]; maybe?: string[] }[]): Promise<{ id: number; pids: number[] }> {
   const people = kids.map((k, i) => kid({
     tempId: `p${i + 1}`, firstName: `コ${i + 1}`, firstKana: `コ${'ァィゥェォ'[i]}`,
-    works: [...k.in.map((c) => ({ workId: W[c], status: 'in' as const })), ...(k.maybe ?? []).map((c) => ({ workId: W[c], status: 'maybe' as const }))],
+    works: [...k.in, ...(k.maybe ?? [])].map((c) => ({ workId: W[c], status: 'in' as const })),
   }));
   const r = await entry.submitEntry(sub({ people }), NOW);
   if (!r.ok) throw new Error(`applyKids failed: ${r.code}`);
+  await toLegacyMaybe(core, r.householdId, kids.flatMap((k) => (k.maybe ?? []).map((c) => W[c])));
   const ps = await core.getAll('SELECT id FROM recital_people WHERE household_id=? ORDER BY seq', [r.householdId]);
   return { id: r.householdId, pids: ps.map((x) => Number(x.id)) };
 }
@@ -503,10 +517,19 @@ describe('場面 A〜E（05 5-5。Task 2 の it.each の13行を操作の並び�
 });
 
 describe('決まり', () => {
-  it('払ったあとは in→maybe を拒む（家庭もスタッフも）', async () => {
-    const id = await apply(['W01', 'W02']); await pay(id, 32500);
-    expect(await set(id, P, 'W02', 'maybe')).toMatchObject({ ok: false, code: 'paid_no_maybe' });
-    expect(await set(id, P, 'W02', 'maybe', 'staff')).toMatchObject({ ok: false, code: 'paid_no_maybe' });
+  it('12/3 TARO：家庭もスタッフも、払う前も後も、新しく maybe にはできない（入力のまちがい）', async () => {
+    const id = await apply(['W01', 'W02']);
+    expect(await set(id, P, 'W02', 'maybe')).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: entry.NO_MAYBE_MESSAGE } });
+    expect(await set(id, P, 'W03', 'maybe', 'staff')).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: entry.NO_MAYBE_MESSAGE } });
+    await pay(id, 32500);
+    expect(await set(id, P, 'W02', 'maybe')).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await set(id, P, 'W02', 'maybe', 'staff')).toMatchObject({ ok: false, code: 'invalid' });
+  });
+  it('前からある maybe の行は、出る・やめるにできる', async () => {
+    const id = await apply(['W01'], ['W02']);
+    expect((await set(id, P, 'W02', 'in')).ok).toBe(true);
+    const id2 = await apply(['W01'], ['W03']);
+    expect((await set(id2, P, 'W03', 'out')).ok).toBe(true);
   });
   it('払ったあと、その人の最後の「出る」はボタンでなく LINE（迷っているが残っていても）', async () => {
     const id = await apply(['W01'], ['W02']); await pay(id, 26500);
@@ -752,54 +775,29 @@ describe('submitEntryByStaff（スタッフが代わりに申し込む）', asyn
     expect(log).toMatchObject({ is_exception: 0 });
   });
 
-  it('締切のあと（closed）は「まだ迷っている」を受けない・受付の間は受ける（直しの2回目）', async () => {
+  it('12/3 TARO：スタッフの代わりの申込も「まだ迷っている」（maybe）を受けない（締切の前も後も）', async () => {
     const maybe = () => ssub({ people: [skid({ works: [{ workId: S.W01, status: 'in' }, { workId: S.W02, status: 'maybe' }] })] });
-    expect(await entry.submitEntryByStaff(maybe(), X, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '締切のあとは『出る』だけ選べます' } });
-    expect(await entry.submitEntryByStaff(maybe(), X, NOW)).toMatchObject({ ok: true, total: 26500 });
+    expect(await entry.submitEntryByStaff(maybe(), X, AFTER)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': entry.NO_MAYBE_MESSAGE } });
+    expect(await entry.submitEntryByStaff(maybe(), X, NOW)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': entry.NO_MAYBE_MESSAGE } });
   });
 
-  it('「迷っている」を断る日は見送りと同じ（change_close_at の次の日から）：entry_close_at が後でも断る／entry_close_at が先でも見送りの日の前なら通る（最後の見直し I-5）', async () => {
-    // entry_close_at（2/10）が change_close_at（1/31）より後：2/2 は受付の間でも、次の朝に見送りになるので断る（申込・代わりに直すの2つの道とも）
-    const late = 't-entry-staff-late';
-    const { workIds: L } = await seedRecitalTestEvent(late, { settings: { entry_close_at: '2027-02-10 23:59' } });
-    const lsub = (works: { workId: number; status: 'in' | 'maybe' }[]) => ssub({ eventKey: late, people: [skid({ works })] });
-    expect(await entry.submitEntryByStaff(lsub([{ workId: L.W01, status: 'in' }, { workId: L.W02, status: 'maybe' }]), X, AFTER))
-      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { 'people.0.works': '締切のあとは『出る』だけ選べます' } });
-    const r = await entry.submitEntryByStaff(lsub([{ workId: L.W01, status: 'in' }]), X, AFTER);
-    if (!r.ok) throw new Error('作れていない');
-    const pid = Number((await core.getOne('SELECT id FROM recital_people WHERE household_id=?', [r.householdId])).id);
-    const staff = { actor: 'TARO', by: 'staff' as const, reason: 'LINE', now: AFTER, dryRun: true };
-    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'cast_set', personId: pid, workId: L.W02, status: 'maybe' }], staff))
-      .toMatchObject({ ok: false, code: 'after_close_maybe' });
-    // entry_close_at（1/20）が change_close_at（1/31）より先：1/25 は見送りの日の前なので「迷っている」も通る
-    const early = 't-entry-staff-early';
-    const { workIds: E } = await seedRecitalTestEvent(early, { settings: { entry_close_at: '2027-01-20 23:59' } });
-    const JAN25 = new Date('2027-01-25T10:00:00+09:00');
-    const esub = ssub({ eventKey: early, people: [skid({ works: [{ workId: E.W01, status: 'in' }, { workId: E.W02, status: 'maybe' }] })] });
-    expect(await entry.submitEntryByStaff(esub, X, JAN25)).toMatchObject({ ok: true });
-  });
-
-  it('締切のあと：代わりに直すで「迷っている」にする・スタッフが足す家族の「迷っている」は after_close_maybe／延長の締めの前は通る（直しの3回目）', async () => {
+  it('12/3 TARO：代わりに直すで「迷っている」にする・スタッフが足す家族の「迷っている」は、締切の前も後も断る。「出る」は締切のあとも入れられる', async () => {
     const r = await entry.submitEntryByStaff(ssub(), X, NOW);
     if (!r.ok) throw new Error('作れていない');
     const pid = Number((await core.getOne('SELECT id FROM recital_people WHERE household_id=?', [r.householdId])).id);
     const staff = { actor: 'TARO', by: 'staff' as const, reason: 'LINE', now: AFTER };
     const toMaybe = [{ type: 'cast_set' as const, personId: pid, workId: S.W02, status: 'maybe' as const }];
-    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe, staff)).toMatchObject({ ok: false, code: 'after_close_maybe', message: '締切のあとは『出る』だけ選べます' });
+    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe, staff)).toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: entry.NO_MAYBE_MESSAGE } });
+    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe, { ...staff, now: NOW, dryRun: true })).toMatchObject({ ok: false, code: 'invalid' });
     const fam = { lastName: 'テスト', firstName: 'マヨ', lastKana: 'テスト', firstKana: 'マヨイ', birthday: '2018-02-02', category: 'student' as const, tshirtSize: null, instaHandle: null, works: [{ workId: S.W03, status: 'maybe' as const }] };
     expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: fam }], staff))
-      .toMatchObject({ ok: false, code: 'after_close_maybe', fieldErrors: { works: '締切のあとは『出る』だけ選べます' } });
+      .toMatchObject({ ok: false, code: 'invalid', fieldErrors: { works: entry.NO_MAYBE_MESSAGE } });
+    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'person_add', person: fam }], { ...staff, now: NOW, dryRun: true }))
+      .toMatchObject({ ok: false, code: 'invalid' });
     // 「出る」は締切のあとも入れられる
     expect((await entry.applyHouseholdEdits(r.householdId, [{ type: 'cast_set', personId: pid, workId: S.W02, status: 'in' }], staff)).ok).toBe(true);
-    // 延長の世帯は延長の締め（2/5）までは「迷っている」も通る・締めのあとは断る
-    await core.execute("UPDATE recital_households SET extend_until='2027-02-05 23:59' WHERE id=?", [r.householdId]);
-    const toMaybe3 = [{ type: 'cast_set' as const, personId: pid, workId: S.W03, status: 'maybe' as const }];
-    expect((await entry.applyHouseholdEdits(r.householdId, toMaybe3, { ...staff, dryRun: true })).ok).toBe(true);
-    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe3, { ...staff, now: new Date('2027-02-06T00:00:00+09:00') })).toMatchObject({ ok: false, code: 'after_close_maybe' });
-    // 家庭の道は変えない（締切のあとは今までどおり closed）
-    expect(await entry.applyHouseholdEdits(r.householdId, toMaybe3, { actor: 'family', by: 'family', now: new Date('2027-02-06T00:00:00+09:00') })).toMatchObject({ ok: false, code: 'closed' });
-    // 受付の間のスタッフは「迷っている」にできる
-    expect((await entry.applyHouseholdEdits(r.householdId, toMaybe3, { ...staff, now: NOW, dryRun: true })).ok).toBe(true);
+    // 家庭の道は、締切のあとは今までどおり closed
+    expect(await entry.applyHouseholdEdits(r.householdId, [{ type: 'cast_set', personId: pid, workId: S.W03, status: 'in' }], { actor: 'family', by: 'family', now: new Date('2027-02-06T00:00:00+09:00') })).toMatchObject({ ok: false, code: 'closed' });
   });
 
   it('受付前でもスタッフは作れて is_exception=1（直しの2回目）', async () => {

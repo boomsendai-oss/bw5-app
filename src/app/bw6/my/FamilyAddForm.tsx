@@ -1,16 +1,17 @@
 'use client';
 
 // BW6 発表会のマイページの「ご家族を足す」（段階2 Task 8。設計書 2549〜2562行・2259行）。
-// 入れる物は申込フォームの画面2〜4と同じ（姓・名／セイ・メイ／生年月日／インスタ／作品の「出る・迷っている」／Tシャツ）。見た目も申込フォームの部品にそろえる。
+// 入れる物は申込フォームの画面2〜4と同じ（姓・名／セイ・メイ／生年月日／インスタ／作品の「出演する・出演しない」／Tシャツ）。見た目も申込フォームの部品にそろえる。
 // 順は「えらぶ → 金額を見る（previewFamilyAddAction・書かない）→ 決定」。通すかどうかの確かめは全部サーバ（ここは見せ方だけ）。
 // 二度押しは、ここでボタンを止めるのと、サーバの applyFamilyAdd（同じ人がもういれば前の結果を返す）の2つで守る。
 // サーバのファイルの型は import type で読む。
 import { useRef, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { PublicWork } from '@/lib/recitalFamilyDb';
-import { toKatakana } from '@/lib/recitalEntryForm';
+import { laterAddLine, toKatakana } from '@/lib/recitalEntryForm';
 import { yenJa } from '@/lib/recitalPublic';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
 import { WorkCard } from '@/components/recital/WorkCard';
 import { previewFamilyAddAction, saveFamilyAddAction, type FamilyAddInput } from './actions';
 
@@ -25,7 +26,7 @@ const FAILED = '処理できませんでした。もう一度お試しくださ�
 const DONE_TEXT = 'ご家族を追加しました。変更内容の控えをメールでお送りします。';
 const REPLAY_TEXT = 'ご家族は、すでに追加されています。';
 
-type Choice = 'in' | 'maybe' | 'out';
+type Choice = 'in' | 'out';
 type Preview = { totalBefore: number; totalAfter: number; remainingAfter: number };
 type Draft = { lastName: string; firstName: string; lastKana: string; firstKana: string; birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, Choice> };
 
@@ -42,8 +43,8 @@ function Field({ label, hint, error, children }: { label: string; hint?: ReactNo
   );
 }
 
-export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWorks: number; tshirtSizes: string[]; todayYmd: string }) {
-  const { token, works, maxWorks, tshirtSizes, todayYmd } = props;
+export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWorks: number; tshirtSizes: string[]; todayYmd: string; changeCloseAt: string }) {
+  const { token, works, maxWorks, tshirtSizes, todayYmd, changeCloseAt } = props;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<Draft>(EMPTY);
@@ -65,11 +66,11 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
     setError(null);
     setDone(null);
   };
-  const chosen = Object.values(d.works).filter((v) => v === 'in' || v === 'maybe').length;
+  const chosen = Object.values(d.works).filter((v) => v === 'in').length;
   const input = (): FamilyAddInput => ({
     lastName: d.lastName.trim(), firstName: d.firstName.trim(), lastKana: toKatakana(d.lastKana).trim(), firstKana: toKatakana(d.firstKana).trim(),
     birthday: d.birthday, instaHandle: d.instaHandle.trim() === '' ? null : d.instaHandle.trim(), tshirtSize: tshirtSizes.length > 0 ? d.tshirtSize : null,
-    works: Object.entries(d.works).filter(([, v]) => v === 'in' || v === 'maybe').map(([id, v]) => ({ workId: Number(id), status: v as 'in' | 'maybe' })),
+    works: Object.entries(d.works).filter(([, v]) => v === 'in').map(([id]) => ({ workId: Number(id), status: 'in' as const })),
   });
   const showFail = (r: { code: string; message: string; fieldErrors?: Record<string, string> }) => {
     if (r.code === 'same_person') { setSamePerson(true); setError(null); return; }
@@ -182,7 +183,7 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
 
       <div className="space-y-2">
         <span className="block text-sm font-bold">出演作品の選択（お1人{maxWorks}作品まで）</span>
-        <p className="text-xs leading-relaxed">迷われている場合は「検討中」をお選びください。あとから変更いただけます。</p>
+        <p className="text-xs leading-relaxed">{laterAddLine(changeCloseAt)}</p>
         {works.map((w) => {
           const v = d.works[w.id] ?? 'out';
           return (
@@ -199,12 +200,17 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
       </div>
 
       {tshirtSizes.length > 0 && (
-        <Field label="Tシャツのサイズ" hint="色は、デザインが決まり次第お知らせします" error={fe('tshirtSize')}>
-          <select className={RECITAL_INPUT_CLS} value={d.tshirtSize ?? ''} onChange={(e) => update((x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
-            <option value="">あとで選ぶ</option>
-            {tshirtSizes.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </Field>
+        <div className="space-y-2">
+          <span className="block text-sm font-bold text-navy-700">Tシャツ</span>
+          <TshirtPurpose className="text-xs" />
+          <TshirtSizeChartButton />
+          <Field label="Tシャツのサイズ" error={fe('tshirtSize')}>
+            <select className={RECITAL_INPUT_CLS} value={d.tshirtSize ?? ''} onChange={(e) => update((x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
+              <option value="">あとで選ぶ</option>
+              {tshirtSizes.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </Field>
+        </div>
       )}
 
       {samePerson && (

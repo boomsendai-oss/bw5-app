@@ -18,7 +18,7 @@ type Settings = { tshirtSizes: string[]; maxWorks: number; minSelfApplyAge: numb
 
 type PersonDraft = {
   tempId: string; sameAsContact: boolean; lastName: string; firstName: string; lastKana: string; firstKana: string;
-  birthday: string; instaHandle: string; tshirtSize: string; works: Record<number, 'in' | 'maybe'>;
+  birthday: string; instaHandle: string; tshirtSize: string; works: Record<number, 'in'>;
 };
 
 const BTN_MAIN = 'rounded-lg bg-brand-600 px-4 py-2 font-bold text-white disabled:opacity-50';
@@ -61,8 +61,11 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-/** afterClose＝締切のあと（「まだ迷っている」は出さない。次の朝の見送りで黙って passed になるため。サーバも断る） */
-export default function StaffEntryForm({ ev, works, settings, afterClose }: { ev: string; works: StaffEntryWork[]; settings: Settings; afterClose: boolean }) {
+/**
+ * 作品は「出る」「出ない」だけ（12/3 TARO で「まだ迷っている」をなくした。サーバも maybe を断る）。
+ * afterClose（締切のあとか）は、前は「まだ迷っている」を隠すのに使っていた。今は見ない（呼ぶ側のために型だけ残す）。
+ */
+export default function StaffEntryForm({ ev, works, settings }: { ev: string; works: StaffEntryWork[]; settings: Settings; afterClose?: boolean }) {
   const [submitKey] = useState(newKey);
   const [contact, setContact] = useState({ lastName: '', firstName: '', lastKana: '', firstKana: '', email: '', phone: '' });
   const [people, setPeople] = useState<PersonDraft[]>([emptyPerson()]);
@@ -194,19 +197,18 @@ export default function StaffEntryForm({ ev, works, settings, afterClose }: { ev
                         {w.staffOnly && <span className="ml-1 rounded bg-sand-100 px-1 text-xs">スタッフだけ</span>}
                       </span>
                       <select
-                        aria-label={`${w.title}の出る・迷っている`}
+                        aria-label={`${w.title}に出るか`}
                         className="rounded-md border border-sand-300 bg-white px-2 py-1 text-base text-navy-900"
                         value={v}
                         onChange={(e) => updatePerson(i, (x) => {
                           const next = { ...x.works };
-                          if (e.target.value === 'in' || e.target.value === 'maybe') next[w.id] = e.target.value;
+                          if (e.target.value === 'in') next[w.id] = 'in';
                           else delete next[w.id];
                           return { ...x, works: next };
                         })}
                       >
                         <option value="">出ない</option>
                         <option value="in">出る</option>
-                        {!afterClose && <option value="maybe">まだ迷っている</option>}
                       </select>
                     </li>
                   );

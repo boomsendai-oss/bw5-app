@@ -220,17 +220,18 @@ describe('updateAskDue（スタッフが期限を直す）', () => {
     expect(row?.due_on).toBeNull();
   });
 
-  it('直した期限で、締切の3日前と当日のメールが積まれる（期限が空の頼みごとは出さない）', async () => {
+  it('直した期限で、締切の3日前が「知らせの日」になる（期限が空の頼みごとは出さない）。12/3 TARO でメールは積まない', async () => {
     const ev = 't-insa-due-mail';
     const { a } = await seedBase(ev);
     await core.execute('UPDATE recital_instructor_links SET email = ? WHERE id = ?', ['teacher-a@example.com', a.linkId]);
     const at = (s: string) => new Date(`${s.replace(' ', 'T')}:00+09:00`);
-    // a07 の 2/28 だけ。1/28 には出ない
-    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    // a07 の 2/28 だけ。1/28 は知らせの日でない
+    expect(await ins.buildInstructorMailData(a.linkId, 'instructor_due', at('2027-01-28 08:00'))).toBeNull();
     await db.updateAskDue(ev, await askId(ev, 'a08'), { dueOn: '2027-01-31', dueNote: '' }, NAME);
-    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 1 });
-    const keys = (await core.getAll('SELECT dedupe_key FROM recital_mail_log WHERE event_key = ?', [ev])).map((r) => String(r.dedupe_key));
-    expect(keys).toEqual([`instructor_due:${a.linkId}:a08:2027-01-28`]);
+    expect(await ins.buildInstructorMailData(a.linkId, 'instructor_due', at('2027-01-28 08:00'))).not.toBeNull();
+    // メールそのものは積まない（イントラへの自動メールはやめた）
+    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await core.getAll('SELECT dedupe_key FROM recital_mail_log WHERE event_key = ?', [ev])).toEqual([]);
   });
 });
 
@@ -281,15 +282,17 @@ describe('リハの日が足されたとき（直しの回1 の1）', () => {
     expect(board.rehearsal.rows[0]).toEqual({ name: '試験先生', cells: [{ date: '2027-02-28', can: 'yes', stay: 'all' }, { date: '2027-03-07', can: 'no' }, null] });
   });
 
-  it('日が足されて「まだ」に戻った a09 は、期限の3日前に締切のメールが積まれる', async () => {
+  it('日が足されて「まだ」に戻った a09 は、期限の3日前が知らせの日に戻る（12/3 TARO でメールは積まない）', async () => {
     const ev = 't-insa-reh-mail';
     const { a } = await seedBase(ev);
     await core.execute('UPDATE recital_instructor_links SET email = ? WHERE id = ?', ['teacher-a@example.com', a.linkId]);
     await db.updateAskDue(ev, await askId(ev, 'a09'), { dueOn: '2027-01-31', dueNote: '' }, NAME);
     await db.saveInstructorAnswer(a.token, { kind: 'rehearsal', days: [{ date: '2027-02-28', can: 'no' }, { date: '2027-03-07', can: 'no' }] });
-    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await ins.buildInstructorMailData(a.linkId, 'instructor_due', at('2027-01-28 08:00'))).toBeNull();
     await setDates(ev, '2027-02-28,2027-03-07,2027-03-14');
-    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:05'), 'instructor_due')).toEqual({ queued: 1 });
+    expect(await ins.buildInstructorMailData(a.linkId, 'instructor_due', at('2027-01-28 08:05'))).not.toBeNull();
+    // 12/3 TARO：メールそのものは積まない
+    expect(await ins.queueInstructorMails(ev, at('2027-01-28 08:05'), 'instructor_due')).toEqual({ queued: 0 });
   });
 });
 

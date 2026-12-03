@@ -14,6 +14,7 @@ import {
   doneScreen,
   draftToSubmission,
   entryStepErrors,
+  laterAddLine,
   toKatakana,
   workCountNotice,
   type DraftPerson,
@@ -21,6 +22,7 @@ import {
 } from '@/lib/recitalEntryForm';
 import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6Marker, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
 import { WorkCard } from '@/components/recital/WorkCard';
 import { precheckEntryAction, quoteEntryAction, submitEntryAction } from './actions';
 
@@ -34,7 +36,7 @@ type Props = {
 };
 type Step = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 type Quote = { lines: ChargeLine[]; total: number; totalIfAllIn: number };
-type Done = { token: string; refCode: string; view: HouseholdView; total: number; hasMaybe: boolean; gate: PayGate };
+type Done = { token: string; refCode: string; view: HouseholdView; total: number; gate: PayGate };
 
 const btnPrimary = BW6_BTN_PRIMARY;
 const btnSecondary = BW6_BTN_SECONDARY;
@@ -46,7 +48,6 @@ const leadCls = 'space-y-1 text-sm leading-relaxed text-navy-700/80';
 /** 段の名前（進み具合の表示に出す） */
 const STEP_LABEL: Record<Step, string> = { 0: 'はじめに', 1: 'ご連絡先', 2: '出演者', 3: '出演作品の選択', 4: 'Tシャツ', 5: '金額のご確認', 6: '確認と同意', 7: '受付完了' };
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
-const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
 const STOP_SAME_EMAIL = 'すでにお申し込みがあります。マイページのURLをメールでお送りしました。';
 const SAME_PHONE_LINE = 'ご家族のお申し込みが、すでにあります。マイページをご確認ください。';
 const SAME_PERSON_LINE = '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。';
@@ -68,7 +69,7 @@ const emptyDraft = (): EntryDraft => ({
   people: [],
 });
 
-const chosen = (p: DraftPerson) => Object.values(p.works).filter((v) => v === 'in' || v === 'maybe').length;
+const chosen = (p: DraftPerson) => Object.values(p.works).filter((v) => v === 'in').length;
 
 function personName(d: EntryDraft, p: DraftPerson): string {
   const last = p.sameAsContact ? d.contact.lastName : p.lastName;
@@ -162,7 +163,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           const openIds = new Set(works.filter((w) => w.status === 'open').map((w) => w.id));
           const people = d.people.map((p) => ({
             ...newPerson(), ...p,
-            works: Object.fromEntries(Object.entries(p.works ?? {}).filter(([k, s]) => openIds.has(Number(k)) && (s === 'in' || s === 'maybe'))),
+            // 前の下書きの「検討中」（12/3 にやめた選び方）は戻さない
+            works: Object.fromEntries(Object.entries(p.works ?? {}).filter(([k, s]) => openIds.has(Number(k)) && s === 'in')),
           })) as DraftPerson[];
           const contact = { ...emptyDraft().contact, ...d.contact };
           let s = typeof v.step === 'number' && v.step >= 0 && v.step <= 6 ? (v.step as Step) : 0;
@@ -201,8 +203,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       firstKana: toKatakana(p.sameAsContact ? draft.contact.firstKana : p.firstKana).trim(),
       birthday: p.birthday || null,
       works: Object.entries(p.works)
-        .filter(([, v]) => v === 'in' || v === 'maybe')
-        .map(([k, v]) => ({ workId: Number(k), status: v }))
+        .filter(([, v]) => v === 'in')
+        .map(([k]) => ({ workId: Number(k), status: 'in' as const }))
         .sort((a, b) => a.workId - b.workId),
     }));
     return JSON.stringify(people);
@@ -250,7 +252,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const err = (k: string, prefix: string) => errors[k] ?? serverErrors[`${prefix}${k}`];
 
   const hasIn = draft.people.some((p) => Object.values(p.works).includes('in'));
-  const hasMaybe = draft.people.some((p) => Object.values(p.works).includes('maybe'));
   const pos = step <= 4 ? step : hasTshirt ? step : step - 1;
 
   // ---------- 画面1 → 2 ----------
@@ -313,7 +314,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     setErrors(e);
     if (Object.keys(e).length === 0) go(hasTshirt ? 4 : 5);
   }
-  function setWork(workId: number, v: 'in' | 'maybe' | 'out') {
+  function setWork(workId: number, v: 'in' | 'out') {
     updatePerson(personIdx, (p) => {
       const w = { ...p.works };
       if (v === 'out') delete w[workId];
@@ -401,7 +402,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       if (r.ok) {
         finished = true;
         try { localStorage.removeItem(storageKey); } catch { /* 消せなくても進む */ }
-        setDone({ token: r.token, refCode: r.refCode, view: r.view, total: r.total, hasMaybe, gate: r.gate });
+        setDone({ token: r.token, refCode: r.refCode, view: r.view, total: r.total, gate: r.gate });
         go(7);
         return;
       }
@@ -479,10 +480,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             <li className="flex gap-2">
               <span aria-hidden className="font-black text-brand-600">✓</span>
               <span>ごきょうだい・ご家族は<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください</span>
-            </li>
-            <li className="flex gap-2">
-              <span aria-hidden className="font-black text-brand-600">✓</span>
-              <span>迷っている作品は「検討中」でお申し込みいただけます（{slashDate(st.changeCloseAt)}までにご決定ください）</span>
             </li>
           </ul>
           <Link href={`/bw6/guide${qs}`} className="inline-block text-sm font-bold text-navy-700 underline">
@@ -663,7 +660,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <p className="text-lg font-black">{personName(draft, p)}さんの出演作品</p>
         <div className={leadCls}>
           <p>通っているクラスの作品をお選びください。ご不明な場合は、担当インストラクターにおたずねください。</p>
-          <p>迷われている場合は「検討中」のまま送信いただけます。あとから変更いただけます。</p>
+          <p>{laterAddLine(st.changeCloseAt)}</p>
           <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
         </div>
         <div className={`${boxCls} space-y-3`}>
@@ -692,7 +689,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <div className="space-y-3">
           {shownWorks.length === 0 && <p className="text-center text-sm">該当する作品がありません</p>}
           {shownWorks.map((w) => {
-            const v = (p.works[w.id] as 'in' | 'maybe' | undefined) ?? 'out';
+            const v = p.works[w.id] === 'in' ? 'in' : 'out';
             return <WorkCard key={w.id} work={w} value={v} onChange={(x) => setWork(w.id, x)} disabled={limit && v === 'out'} />;
           })}
         </div>
@@ -722,8 +719,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   } else if (step === 4) {
     body = (
       <section className="space-y-4">
-        <p className={leadCls}>色は、デザインが決まり次第お知らせします</p>
+        <TshirtPurpose />
         <div className={`${boxCls} space-y-4`}>
+        <TshirtSizeChartButton />
         {draft.people.map((p, i) => (
           <Field key={p.tempId} label={`${personName(draft, p)}さんのサイズ`} optional error={serverErrors[`people.${i}.tshirtSize`]}>
             <select className={RECITAL_INPUT_CLS} value={p.tshirtSize ?? ''} onChange={(e) => updatePerson(i, (x) => ({ ...x, tshirtSize: e.target.value === '' ? null : e.target.value }))}>
@@ -762,12 +760,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>の間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
           <p>{FAMILY_BEST_LINE}</p>
           {coopLine && <p>{coopLine.label}。{COOP_LINE}</p>}
-          {hasMaybe && quote && !quoteFailed && (
-            <>
-              <p className="font-bold">検討中の作品は、金額に含まれていません。すべて出演する場合は {yenJa(quote.totalIfAllIn)} になります</p>
-              <p>{MAYBE_LINE}</p>
-            </>
-          )}
         </div>
         {st.extraCostsText.trim() !== '' && (
           <div className={boxCls}>
@@ -809,9 +801,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             {hasTshirt && <p>Tシャツ：{p.tshirtSize ?? 'あとで選ぶ'}</p>}
             <ul className="list-disc pl-5">
               {Object.entries(p.works)
-                .filter(([, v]) => v === 'in' || v === 'maybe')
-                .map(([k, v]) => (
-                  <li key={k}>{worksById.get(Number(k))?.title ?? '作品'}（{v === 'in' ? '出演する' : '検討中'}）</li>
+                .filter(([, v]) => v === 'in')
+                .map(([k]) => (
+                  <li key={k}>{worksById.get(Number(k))?.title ?? '作品'}（出演する）</li>
                 ))}
             </ul>
           </div>
@@ -891,7 +883,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       </section>
     );
   } else if (step === 7 && done) {
-    const ds = doneScreen({ view: done.view, total: done.total, gate: done.gate, payOpenAt: st.payOpenAt, payDue: st.payDue, hasMaybe: done.hasMaybe });
+    const ds = doneScreen({ view: done.view, total: done.total, gate: done.gate, payOpenAt: st.payOpenAt, payDue: st.payDue });
     body = (
       <section className="space-y-4">
         <p className="text-center text-2xl font-black text-brand-700">お申し込みを受け付けました</p>

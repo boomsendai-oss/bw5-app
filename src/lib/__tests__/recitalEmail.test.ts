@@ -88,13 +88,11 @@ describe('buildRecitalMail', () => {
     expect(open).not.toContain('12月15日（火）から');
   });
 
-  it('迷っている作品だけの控えは「0円（検討中の作品は、金額に含まれていません）」', () => {
-    const t = buildRecitalMail('receipt', {
-      ...D, hasMaybe: true, chargeLines: [], m: { total: 0, paid: 0, remaining: 0, overpaid: 0 },
-      people: [{ name: 'ヤマダ タロウ', inWorks: [], maybeWorks: ['作品C（W03）'] }],
-    }).text;
-    expect(t).toContain('■ 金額　0円（検討中の作品は、金額に含まれていません）');
-    expect(t).toContain('作品C（W03）');
+  it('控えに「検討中」の説明（金額に含まれない・決まってから払う）は書かない（12/3 TARO）', () => {
+    const t = buildRecitalMail('receipt', D).text;
+    expect(t).not.toContain('金額に含まれていません');
+    expect(t).not.toContain('出演が決まってから');
+    expect(t).toContain('■ 金額　');
   });
 
   it('年末年始の1行は restLine があるときだけ', () => {
@@ -167,8 +165,9 @@ describe('buildRecitalMail（催促・まだ確認できていません）', () 
       `　${D.myUrl}`,
     ];
     expect(g.text).toBe(body([...main, '', PAID_SKIP]));
+    // 12/3 TARO：迷っている作品のある世帯にも「決まってからのお支払いで構いません」は足さない
     const m = buildRecitalMail('pay_guide', { ...R, hasMaybe: true });
-    expect(m.text).toBe(body([...main, '　検討中の作品がある場合は、出演が決まってからのお支払いで構いません。', '', PAID_SKIP]));
+    expect(m.text).toBe(body([...main, '', PAID_SKIP]));
   });
 
   it('pay_remind：回1・回3（今日）・追加分だけ・期限が pay_due_override の日', () => {

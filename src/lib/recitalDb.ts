@@ -35,6 +35,7 @@ import { recitalResetStatements } from '@/lib/recitalReset';
 import { nowJstOf } from '@/lib/recitalAsk';
 import { patrolAttention, PATROL_STALE_LABEL } from '@/lib/recitalPatrol';
 import { ageBuckets, seatOutlook } from '@/lib/recitalCounts';
+import { normalizeTshirtSize } from '@/lib/recitalTshirt';
 
 // ---------- 型（各表の列そのまま） ----------
 
@@ -1163,7 +1164,7 @@ export async function listPersonRows(eventKey: string): Promise<PersonListRow[]>
       feeClass: p.fee_class_override == null ? null : str(p.fee_class_override),
       inWorks: w.in,
       maybeWorks: w.maybe,
-      tshirtSize: p.tshirt_size == null || p.tshirt_size === '' ? null : str(p.tshirt_size),
+      tshirtSize: p.tshirt_size == null || p.tshirt_size === '' ? null : normalizeTshirtSize(str(p.tshirt_size)), // 前に保存された XXL は 2XL
       snsOk: Number(p.sns_ok) === 1,
       photoOk: Number(p.photo_ok) === 1,
       matchStatus: p.match_status == null ? null : str(p.match_status),

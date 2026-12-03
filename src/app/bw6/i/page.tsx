@@ -1,8 +1,8 @@
 // ⚠️ 公開ページ（認証なし）。理由：イントラ専用の鍵つき URL で開くため。合い言葉は無い（T8）。鍵が合わなければ何も出さない。
 // 鍵（access_token・16進48けた）の形が合わなければ DB を引かない。止めた鍵・作り直した古い鍵は開かない（recitalInstructorDb.loadInstructorPage）。
-// 出すのは（設計書 4-3・D4 2-12・K64）：自分の作品の名簿（名前・学年・出る／迷っている）と、出す物と期限（頼みごと9個。11/22 TARO の答え）。
+// 出すのは（設計書 4-3・D4 2-12・K64）：自分の作品の名簿（名前・学年。12/3 TARO で「出る」人だけ・「迷っている」は出さない）と、出す物と期限（頼みごと9個。11/22 TARO の答え）。
 // 電話・メール・金額・入金・お支払いの状態・整理番号は出さない（読まない）。名簿の確かめのボタンは置かない。名簿の並べ直しは段階3。
-// 段階2 Task 24：初めて開いた時だけ、知らせを受けるメールアドレスの欄を出す（入れなくても使える。設計書 1737・1762行）。
+// 段階2 Task 24 の「初めて開いた時のメールアドレスの欄」は、12/3 TARO でイントラへの自動メールをやめたので出さない。
 // 11/22 TARO の答え：使う曲（作品ごと）・Tシャツのサイズ・リハに出られる日は、このページで入れる（AnswerForms。鍵の確かめは Server Action の中）。
 // 外へのリンクに元の URL（鍵）を渡さないよう Referrer-Policy は no-referrer。検索にも出さない。
 import type { Metadata } from 'next';
@@ -13,7 +13,6 @@ import { loadInstructorPage } from '@/lib/recitalInstructorDb';
 import { loadInstructorForms } from '@/lib/recitalInstructorAnswersDb';
 import { Bw6Band, Bw6Heading, Bw6Marker, Bw6Notice, Bw6Page } from '@/components/recital/Bw6Look';
 import { AnswerForms } from './AnswerForms';
-import { EmailForm } from './EmailForm';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,42 +97,44 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
       {page.firstOpen && (
         <p className={noticeCls}>このページは、みんなが目の前の生徒さんに集中できるように作りました。入れるのは、期限の近いものだけで大丈夫です。分からない所は空のままでOKです</p>
       )}
-      {page.firstOpen && <EmailForm token={token} />}
 
       <section className="space-y-3">
         <Bw6Heading>自分の作品の名簿</Bw6Heading>
-        {page.passedCount != null && page.passedCount > 0 && <p className={noticeCls}>迷っていた {page.passedCount}人が外れました</p>}
         <p className="text-lg font-black">
-          <Bw6Marker>出る {page.totals.inCount}人／迷っている {page.totals.maybeCount}人</Bw6Marker>
+          <Bw6Marker>出る {page.totals.inCount}人</Bw6Marker>
           <span className="block text-sm font-bold text-navy-700/70">1/31（日）までは、人数が動きます。</span>
         </p>
         <p className="text-sm leading-relaxed text-navy-700/80">
           1/31（日）までは、人数が動きます。名簿に無い人も、振り入れに入れてください。本人への確認は、こちらでします。気になる人がいたら、TARO・KEIKO に直接（口か LINE で）知らせてください。
         </p>
         {page.works.length === 0 && <p className={boxCls}>担当の作品は、まだありません。</p>}
-        {page.works.map((w) => (
+        {page.works.map((w) => {
+          // 12/3 TARO：「迷っている」は出さない（前からある maybe の行の人は名簿に入れない）
+          const inPeople = w.people.filter((p) => p.status === 'in');
+          return (
           <details key={w.workCode} className={boxCls}>
             <summary className="min-h-11 cursor-pointer text-base font-bold">
               {w.title}（{w.workCode}）
-              <span className="ml-2 font-normal">出る {w.inCount}人／迷っている {w.maybeCount}人</span>
+              <span className="ml-2 font-normal">出る {w.inCount}人</span>
             </summary>
-            {w.people.length === 0 ? (
+            {inPeople.length === 0 ? (
               <p className="mt-3 text-sm">まだ申し込みはありません。</p>
             ) : (
               <ul className="mt-3 divide-y divide-sand-200">
-                {w.people.map((p, i) => (
+                {inPeople.map((p, i) => (
                   <li key={i} className="flex items-center justify-between gap-3 py-2">
                     <span>
                       {p.name}
                       {p.grade && <span className="ml-2 text-sm text-navy-700/70">{p.grade}</span>}
                     </span>
-                    <span className={p.status === 'in' ? 'text-sm font-bold' : 'text-sm text-navy-700/70'}>{p.status === 'in' ? '出る' : '迷っている'}</span>
+                    <span className="text-sm font-bold">出る</span>
                   </li>
                 ))}
               </ul>
             )}
           </details>
-        ))}
+          );
+        })}
       </section>
 
       {forms && <AnswerForms token={token} forms={forms} />}

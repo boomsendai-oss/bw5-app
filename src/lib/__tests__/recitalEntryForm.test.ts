@@ -1,6 +1,6 @@
 // src/lib/__tests__/recitalEntryForm.test.ts
 import { describe, it, expect } from 'vitest';
-import { toKatakana, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
+import { toKatakana, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
 
 const person = (over: Partial<DraftPerson> = {}): DraftPerson => ({
   tempId: 'p1', sameAsContact: false, lastName: '山田', firstName: '花子', lastKana: 'ヤマダ', firstKana: 'ハナコ',
@@ -42,42 +42,47 @@ describe('画面2 出る人（18歳より下は「連絡する人と同じ」で
 });
 
 describe('画面3 作品', () => {
-  it('出る・迷っているが0なら止める', () => {
-    expect(entryStepErrors(3, draft([person({ works: {} })]), 0, ctx).works).toBe('作品を1つ以上お選びください（「検討中」のみでもお申し込みいただけます）');
+  it('「出演する」が0なら止める（12/3 TARO：「検討中」の言い方はなくした）', () => {
+    expect(entryStepErrors(3, draft([person({ works: {} })]), 0, ctx).works).toBe('作品を1つ以上お選びください');
   });
-  it('迷っているだけでも進める', () => {
-    expect(entryStepErrors(3, draft([person({ works: { 1: 'maybe' } })]), 0, ctx)).toEqual({});
+  it('前の下書きに残った「検討中」は数えない（それだけなら止める）', () => {
+    const works = { 1: 'maybe' } as unknown as DraftPerson['works'];
+    expect(entryStepErrors(3, draft([person({ works })]), 0, ctx).works).toBe('作品を1つ以上お選びください');
   });
-  it('出る＋迷っているが6つは止める', () => {
-    const works = { 1: 'in', 2: 'in', 3: 'in', 4: 'maybe', 5: 'maybe', 6: 'maybe' } as const;
+  it('「出演する」が6つは止める', () => {
+    const works = { 1: 'in', 2: 'in', 3: 'in', 4: 'in', 5: 'in', 6: 'in' } as const;
     expect(entryStepErrors(3, draft([person({ works })]), 0, ctx).works).toBeTruthy();
   });
   it('「出る」が3つ以上で1行（止めない）', () => {
     expect(workCountNotice(person({ works: { 1: 'in', 2: 'in', 3: 'in' } }))).toBe('3作品以上に出るときは、担当イントラに相談してからにしてください');
-    expect(workCountNotice(person({ works: { 1: 'in', 2: 'in', 3: 'maybe' } }))).toBeNull();
+    expect(workCountNotice(person({ works: { 1: 'in', 2: 'in' } }))).toBeNull();
+  });
+  it('作品を選ぶ画面の1行は、設定の締切から日付を出す', () => {
+    expect(laterAddLine('2027-01-31 23:59')).toBe('迷っている作品は、決まってから 1月31日（日）までに、マイページで足せます。');
   });
 });
 
 describe('送る形への詰め替え', () => {
   it('「連絡する人と同じ」は名前を写し、空のインスタは null、Tシャツ欄が無ければ null', () => {
-    const s = draftToSubmission(draft([person({ sameAsContact: true, birthday: '1990-01-01', tshirtSize: 'M', works: { 3: 'in', 4: 'maybe' } })]),
+    const works = { 3: 'in', 4: 'maybe' } as unknown as DraftPerson['works']; // 前の下書きの「検討中」は送らない
+    const s = draftToSubmission(draft([person({ sameAsContact: true, birthday: '1990-01-01', tshirtSize: 'M', works })]),
       { eventKey: 't-x', submitKey: 'k'.repeat(32), confirmNotFamily: false, confirmSamePerson: false, consentAccepted: true, tshirtOn: false });
     expect(s.people[0]).toMatchObject({ lastName: '山田', firstName: '太郎', lastKana: 'ヤマダ', firstKana: 'タロウ', isContact: true, category: 'student', instaHandle: null, tshirtSize: null });
-    expect(s.people[0].works).toEqual([{ workId: 3, status: 'in' }, { workId: 4, status: 'maybe' }]);
+    expect(s.people[0].works).toEqual([{ workId: 3, status: 'in' }]);
     expect(s.contact.phone).toBe('090-1234-5678');
   });
 });
 
 describe('画面7（04 4-2 の世帯ごとのちがい）', () => {
-  const base = { payOpenAt: '2026-12-15 12:00', payDue: '2027-02-10', hasMaybe: false };
+  const base = { payOpenAt: '2026-12-15 12:00', payDue: '2027-02-10' };
   it('払うが開いている仮受付', () => {
     expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'open' })).toEqual({
       lines: ['お申し込みを受け付けました。現在は「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。', 'お支払い期限は2月10日（水）です。今すぐでも、期限までのご都合のよいときでもお支払いいただけます。'],
       button: 'マイページでお支払いへ進む',
     });
   });
-  it('迷っている作品もあれば1行足す', () => {
-    expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'open', hasMaybe: true }).lines[2]).toBe('検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。');
+  it('「検討中」の文は出さない（12/3 TARO）', () => {
+    expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'open' }).lines.join('')).not.toMatch(/検討中|迷って/);
   });
   it('払うがまだ開いていない／時刻を過ぎて準備中', () => {
     expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'before' })).toEqual({
@@ -85,12 +90,6 @@ describe('画面7（04 4-2 の世帯ごとのちがい）', () => {
       button: 'マイページを見る',
     });
     expect(doneScreen({ ...base, view: 'tentative', total: 26500, gate: 'preparing' }).lines[1]).toBe('お支払いの準備が整い次第、マイページで承ります。');
-  });
-  it('迷っている作品だけ（0円）', () => {
-    expect(doneScreen({ ...base, view: 'tentative', total: 0, gate: 'open', hasMaybe: true })).toEqual({
-      lines: ['現在は「仮受付」です。検討中の作品は、1月31日（日）までにご決定ください。出演が決まりましたら、マイページからお支払いいただけます。'],
-      button: 'マイページを見る',
-    });
   });
   it('合計0円で「出る」がある', () => {
     expect(doneScreen({ ...base, view: 'complete', total: 0, gate: 'open' })).toEqual({ lines: ['お申し込みが完了しました。お支払いはありません。'], button: 'マイページを見る' });

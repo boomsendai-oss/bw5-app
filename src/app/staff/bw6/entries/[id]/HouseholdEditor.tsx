@@ -52,7 +52,7 @@ type Preview = EditPreview;
 export default function HouseholdEditor(props: {
   householdId: number; people: EditorPerson[]; contact: EditorContact; works: { id: number; work_code: string; title: string }[];
   casts: Record<string, CastValue>; tshirtSizes: string[];
-  /** 締切のあと：「迷っている」を新しく選ばせない（今その値の出演だけは、そのまま出す。サーバも after_close_maybe で断る） */
+  /** 前は締切のあとだけ「迷っている」を隠していた。12/3 TARO でいつも新しく選ばせない（今その値の出演だけは、そのまま出す。サーバも断る）ので、今は見ない */
   noMaybe?: boolean;
 }) {
   const { householdId, works, tshirtSizes } = props;
@@ -172,7 +172,7 @@ export default function HouseholdEditor(props: {
                       className="rounded-md border border-sand-300 bg-white px-2 py-1 text-base text-navy-900"
                       aria-label={`${w.work_code} の出演`}
                     >
-                      {CAST_OPTIONS.filter((o) => ((o.v !== '' && o.v !== 'passed' && !(props.noMaybe && o.v === 'maybe')) || o.v === (base.casts[k] ?? ''))).map((o) => (
+                      {CAST_OPTIONS.filter((o) => ((o.v === 'in' || o.v === 'out') || o.v === (base.casts[k] ?? ''))).map((o) => (
                         <option key={o.v} value={o.v}>{o.label}</option>
                       ))}
                     </select>

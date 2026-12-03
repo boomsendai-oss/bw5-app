@@ -16,13 +16,14 @@ export type MoneyBoxProps = {
   breakdown: { who: string; items: { label: string; amount: number }[] }[];
   lastPaid: { method: string; paidOn: string } | null;
   manyPeople: boolean;
-  hasMaybe: boolean;
+  /** 12/3 TARO で「検討中」の一言を出さなくなった（呼ぶ側のために型だけ残す） */
+  hasMaybe?: boolean;
   payText: string | null;
   children?: ReactNode;
 };
 
 export function MoneyBox(props: MoneyBoxProps) {
-  const { refCode, viewLabel, lines, money, breakdown, lastPaid, manyPeople, hasMaybe, payText, children } = props;
+  const { refCode, viewLabel, lines, money, breakdown, lastPaid, manyPeople, payText, children } = props;
   const done = money.remaining <= 0 && money.total > 0;
   return (
     <section className="space-y-4 rounded-2xl bg-white p-5 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.08)]">
@@ -55,7 +56,6 @@ export function MoneyBox(props: MoneyBoxProps) {
             お支払い済み <span className="font-bold tabular-nums">{yenJa(money.paid)}</span>
           </span>
         </div>
-        {hasMaybe && <p className="mt-1 text-xs font-bold">検討中の作品は、金額に含まれていません。</p>}
         {lastPaid && (
           <p className="mt-1 text-xs">
             {jpDate(lastPaid.paidOn)} {METHOD_LABEL[lastPaid.method] ?? lastPaid.method} でお支払い

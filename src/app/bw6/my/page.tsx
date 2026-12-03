@@ -395,6 +395,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             maxWorks={settings.max_works_per_person}
             tshirtSizes={settings.tshirt_sizes}
             todayYmd={todayJst()}
+            changeCloseAt={settings.change_close_at}
           />
           </div>
         </section>

@@ -656,81 +656,32 @@ describe('runPatrol', () => {
       expect((await patrolRows(ek2))[0].check_result).toBe('running');
     });
 
-    it('Task 19：1/24 の朝、①が失敗しても・取り込みが古い朝でも maybe_notice を積む（延長の世帯には積まない）', async () => {
-      // 取り込みが古い朝（イの世帯があるので止める物がある＝ok:stale）
-      const ek = await ev({ fresh: false });
-      const m = await seedHousehold(ek, { total: 0, cast: 'maybe' });
-      const ext = await seedHousehold(ek, { total: 0, cast: 'maybe' });
-      await core.execute("UPDATE recital_households SET extend_until = '2027-02-03 23:59' WHERE id = ?", [ext]);
-      const t = await seedHousehold(ek, { total: 26500, cast: 'in' });
-      await told(t, '2027-01-20 10:00', 26500);
-      const jan24 = at('2027-01-24 08:00');
-      const r = await runPatrol(ek, jan24);
-      expect(r).toMatchObject({ stoppedBy: 'stale', unconfirmed: 0 });
-      expect((await familyLogs(ek)).map((l) => [Number(l.household_id), l.mail_kind, l.dedupe_key])).toEqual([[m, 'maybe_notice', `maybe_notice:2027-01-24:${m}`]]);
-      expect((await patrolRows(ek))[0]).toMatchObject({ check_result: 'ok:stale', inserted: 1 });
-
-      // ①が失敗した朝
-      const ek2 = await ev({ settings: { staff_mail_to: '' } });
-      const m2 = await seedHousehold(ek2, { total: 0, cast: 'maybe' });
-      await core.execute(
-        "INSERT INTO recital_checkouts (event_key, household_id, stripe_session_id, amount, status, created_at) VALUES (?, ?, ?, 26500, 'open', ?)",
-        [ek2, m2, `cs_test_patrol_m${n}`, JAN15.toISOString()],
-      );
-      retrieve.mockRejectedValue(new Error('stripe down'));
-      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        await runPatrol(ek2, jan24);
-        await runPatrol(ek2, at('2027-01-24 08:05'), { from: 'retry' });   // 追い打ちでも重ならない
-      } finally {
-        err.mockRestore();
-      }
-      expect((await patrolRows(ek2))[0].check_result).toBe('ng:recheck');
-      expect((await familyLogs(ek2)).map((l) => [Number(l.household_id), l.mail_kind])).toEqual([[m2, 'maybe_notice']]);
-    });
-
-    it('Task 19：maybe_notice が投げた朝（①は通った）は running のまま・追い打ちで積まれて ok', async () => {
+    it('12/3 TARO：1/24・1/28 の朝でも maybe_notice は積まない（見回りは迷っている作品の知らせの段を呼ばない）', async () => {
       const ek = await ev();
-      const m = await seedHousehold(ek, { total: 0, cast: 'maybe' });
-      const step = vi.spyOn(patrolSteps, 'maybe').mockRejectedValueOnce(new Error('boom'));
-      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await seedHousehold(ek, { total: 0, cast: 'maybe' });
+      const step = vi.spyOn(patrolSteps, 'maybe');
       try {
+        await runPatrol(ek, at('2027-01-24 08:00'));
         await runPatrol(ek, at('2027-01-28 08:00'));
+        expect(step).not.toHaveBeenCalled();
       } finally {
-        err.mockRestore();
         step.mockRestore();
       }
-      expect((await patrolRows(ek))[0].check_result).toBe('running');
       expect(await familyLogs(ek)).toEqual([]);
-      await runPatrol(ek, at('2027-01-28 08:05'), { from: 'retry' });
-      expect((await familyLogs(ek)).map((l) => [Number(l.household_id), l.mail_kind])).toEqual([[m, 'maybe_notice']]);
-      expect((await patrolRows(ek))[0]).toMatchObject({ check_result: 'ok', inserted: 1 });
+      expect((await patrolRows(ek))[0].check_result).toBe('ok');
     });
   });
 
-  it('runPatrol：イントラ宛の締切のメールを積む（①が失敗した朝も）・投げたら行は running のまま', async () => {
+  it('12/3 TARO：runPatrol はイントラ宛の締切のメールを積まない（イントラへの自動メールはやめた）', async () => {
     const { ek } = await setup({ isTest: 0 });
-    retrieve.mockRejectedValue(new Error('stripe down'));
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const due = vi.spyOn(patrolSteps, 'instructorDue').mockResolvedValue(0);
+    retrieve.mockResolvedValue(OPEN);
+    const due = vi.spyOn(patrolSteps, 'instructorDue');
     try {
       await runPatrol(ek, NOW);
-      expect(due).toHaveBeenCalledWith(ek, NOW);
+      expect(due).not.toHaveBeenCalled();
+      expect(flush).toHaveBeenCalledWith(ek, NOW);
     } finally {
       due.mockRestore();
-    }
-    const { ek: ek2 } = await setup({ isTest: 1 });
-    retrieve.mockResolvedValue(OPEN);
-    const boom = vi.spyOn(patrolSteps, 'instructorDue').mockRejectedValueOnce(new Error('db: teacher@example.com'));
-    try {
-      await runPatrol(ek2, NOW);
-      expect(boom).toHaveBeenCalledTimes(1);
-      expect((await patrolRows(ek2))[0].check_result).toBe('running');
-      expect(flush).toHaveBeenCalledWith(ek2, NOW);
-      expect(err.mock.calls.flat().join(' ')).not.toMatch(/@/);
-    } finally {
-      boom.mockRestore();
-      err.mockRestore();
     }
   });
 

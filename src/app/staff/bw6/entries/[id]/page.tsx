@@ -31,6 +31,7 @@ import HouseholdEditor from './HouseholdEditor';
 import type { CastValue, EditorContact, EditorPerson } from './editorModel';
 import FeeClassPanel, { type AdjustRow, type FeePanelPerson } from './FeeClassPanel';
 import MatchPanel from './MatchPanel';
+import { normalizeTshirtSize } from '@/lib/recitalTshirt';
 import MergePanel, { type MergePerson } from './MergePanel';
 import MoneyButtons, {
   BankToldButton, ExceptionRefundButton, ExtendButton, RefundCancelButton, RefundDoneButton, ResolveRefundButtons, UndoWithdrawButton, WaitButton,
@@ -188,7 +189,7 @@ function PeopleSection(props: {
                   {p.insta_handle && <span className="break-all">インスタ {p.insta_handle}</span>}
                   {p.display_name && <span>載せる名前 {p.display_name}</span>}
                   <span>名前 {p.name_ok ? '○' : '×'}・写真 {p.photo_ok ? '○' : '×'}・SNS {p.sns_ok ? '○' : '×'}</span>
-                  <span>Tシャツ {s(p.tshirt_size) || 'なし'}</span>
+                  <span>Tシャツ {normalizeTshirtSize(s(p.tshirt_size)) || 'なし'}</span>
                 </div>
                 {p.staff_note && <p className="mt-1 break-words text-sand-700">メモ：{p.staff_note}</p>}
                 {showMatch && <MatchPanel personId={p.id} personLabel={`${p.last_name} ${s(p.first_name)}`.trim()} />}
@@ -250,7 +251,7 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
 
   const editorPeople: EditorPerson[] = activePeople.map((p) => ({
     id: p.id, last_name: p.last_name, first_name: s(p.first_name), last_kana: s(p.last_kana), first_kana: s(p.first_kana),
-    birthday: s(p.birthday), display_name: s(p.display_name), tshirt_size: s(p.tshirt_size), insta_handle: s(p.insta_handle),
+    birthday: s(p.birthday), display_name: s(p.display_name), tshirt_size: normalizeTshirtSize(s(p.tshirt_size)), insta_handle: s(p.insta_handle),
     name_ok: Number(p.name_ok), photo_ok: Number(p.photo_ok), sns_ok: Number(p.sns_ok), staff_note: s(p.staff_note),
   }));
   // 特別な料金・世帯をまとめる（Task 20）に渡す物。手の調整の行の理由は adjust_add の記録から引く

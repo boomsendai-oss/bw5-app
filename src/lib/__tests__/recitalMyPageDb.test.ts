@@ -239,10 +239,11 @@ describe('全部やめる（withdrawAllByFamily）', () => {
     hseq++;
     const k = 'アイウエオカキクケコ'[hseq % 10];
     const r = await entry.submitEntry(seed.entryFor(EV, (0xfb000 + hseq).toString(16).padStart(32, '0'), [
-      { firstName: '一', firstKana: `ゼンイチ${k}`, birthday: '2012-02-02', works: [{ workId: wId.W01, status: 'in' }, { workId: wId.W02, status: 'maybe' }] },
+      { firstName: '一', firstKana: `ゼンイチ${k}`, birthday: '2012-02-02', works: [{ workId: wId.W01, status: 'in' }, { workId: wId.W02, status: 'in' }] },
       { firstName: '二', firstKana: `ゼンニ${k}`, birthday: '2014-03-03', works: [{ workId: wId.W03, status: 'in' }] },
     ], { email: `wa${hseq}@example.com`, phone: `0908${String(hseq).padStart(7, '0')}` }), NOW);
     if (!r.ok) throw new Error(r.message);
+    await seed.toLegacyMaybe(core, r.householdId, [wId.W02]); // W02 は前からある「迷っている」（12/3 TARO で新しくは作れない）
     return { hid: r.householdId, token: r.token };
   }
   const castsOf = async (h: number) => core.getAll(

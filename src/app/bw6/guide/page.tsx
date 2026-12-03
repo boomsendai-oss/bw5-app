@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { Bw6Card, Bw6Heading, Bw6Marker, Bw6MoneySteps, Bw6Page } from '@/components/recital/Bw6Look';
 import { FeeTable } from '@/components/recital/FeeTable';
 import { listFeeRules } from '@/lib/recitalDb';
+import { laterAddLine } from '@/lib/recitalEntryForm';
 import { feeTableFromRules, jpDate, slashDate } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from '../context';
 import PrintButton from './PrintButton';
@@ -71,11 +72,9 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
           {/* 2 振りを見てから決めたい人（5-12 と同じ文） */}
           <Item mark="🤔" title="振付を見てから出演を決めたい方">
             <p>
-              <Bw6Marker>「検討中」を選んでお申し込みください。</Bw6Marker>
+              <Bw6Marker>出演が決まっている作品で、お申し込みください。</Bw6Marker>
             </p>
-            <p>
-              {slashDate(s.change_close_at)}までに、マイページで「出演する」に変更いただけます。お支払いは出演が決まってからで構いません（お支払い期限：{jpDate(s.pay_due)}）。
-            </p>
+            <p>{laterAddLine(s.change_close_at)}</p>
           </Item>
 
           {/* 9 家族（フォームのはじめと同じ文） */}

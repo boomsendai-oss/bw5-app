@@ -4,6 +4,7 @@
 // 記録の日時は UTC ISO（nowUtcIso）。
 
 import { isIsoDate, nowUtcIso, shiftDays, todayJst } from './dateJst';
+import { BW6_TSHIRT_SIZES_DEFAULT, normalizeTshirtSizes } from './recitalTshirt';
 
 export const RECITAL_EVENT = { live: 'bw6', test: 'bw6-test', smoke: 'bw6-smoke' } as const;
 
@@ -86,7 +87,7 @@ export const RECITAL_SETTING_DEFAULTS: Record<string, string> = {
   goal_people: '150',
   breakeven_people: '77',
   cap_people: '175',
-  tshirt_sizes: '130,140,150,S,M,L,XL,XXL,XXXL',
+  tshirt_sizes: BW6_TSHIRT_SIZES_DEFAULT, // 12/3 TARO：130,140,150,S,M,L,XL,2XL（XXXL はやめ、XXL は 2XL）
   tshirt_give_to: '',
   extra_costs_text: '',
   schedule_text: '',
@@ -241,7 +242,7 @@ export function parseRecitalSettings(rows: { key: string; value: string }[]): Re
     goal_people: int('goal_people'),
     breakeven_people: int('breakeven_people'),
     cap_people: int('cap_people'),
-    tshirt_sizes: splitList(raw.tshirt_sizes),
+    tshirt_sizes: normalizeTshirtSizes(splitList(raw.tshirt_sizes)), // 前に保存された XXL は 2XL と読む
     tshirt_close_at: raw.tshirt_close_at,
     extra_costs_text: raw.extra_costs_text,
     schedule_text: raw.schedule_text,

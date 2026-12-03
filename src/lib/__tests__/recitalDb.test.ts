@@ -29,7 +29,7 @@ describe('getRecitalSettings', () => {
     expect(s.fee_check_first).toEqual([26500, 32500, 35500, 38500, 41500]);
     expect(s.fee_check_family).toBe(8000);
     expect([s.goal_people, s.breakeven_people, s.cap_people]).toEqual([150, 77, 175]);
-    expect(s.tshirt_sizes).toEqual(['130','140','150','S','M','L','XL','XXL','XXXL']);
+    expect(s.tshirt_sizes).toEqual(['130','140','150','S','M','L','XL','2XL']);
     expect(s.bank_ask_at).toEqual(['19:00', '20:30']);
     expect([s.bank_rest_from, s.bank_rest_to]).toEqual(['2026-12-30', '2027-01-03']);
     expect(s.pay_remind_stop_hours).toBe(15);

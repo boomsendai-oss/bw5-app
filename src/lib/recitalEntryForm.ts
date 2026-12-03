@@ -9,7 +9,7 @@ import type { EntrySubmission } from './recitalEntryDb';
 
 export type DraftPerson = {
   tempId: string; sameAsContact: boolean; lastName: string; firstName: string; lastKana: string; firstKana: string;
-  birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, 'in' | 'maybe'>;
+  birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, 'in'>;
 };
 export type EntryDraft = {
   contact: { lastName: string; firstName: string; lastKana: string; firstKana: string; email: string; phone: string };
@@ -34,9 +34,9 @@ function needKana(e: Record<string, string>, key: string, v: string): void {
   else if (!KANA_RE.test(t)) e[key] = 'カタカナで入力してください';
 }
 
-/** 出る・迷っている作品の数 */
+/** 出る作品の数（12/3 TARO：選び方は「出演する／出演しない」の2つだけ） */
 function chosenCount(p: DraftPerson): number {
-  return Object.values(p.works).filter((v) => v === 'in' || v === 'maybe').length;
+  return Object.values(p.works).filter((v) => v === 'in').length;
 }
 
 /** 画面ごとの確かめ。欄の名前 → 文。空なら先へ進める */
@@ -75,7 +75,7 @@ export function entryStepErrors(
     return e;
   }
   const n = chosenCount(p);
-  if (n === 0) e.works = '作品を1つ以上お選びください（「検討中」のみでもお申し込みいただけます）';
+  if (n === 0) e.works = '作品を1つ以上お選びください';
   else if (n > ctx.maxWorks) e.works = `1人${ctx.maxWorks}作品までです。`;
   return e;
 }
@@ -119,8 +119,8 @@ export function draftToSubmission(
         tshirtSize: x.tshirtOn ? p.tshirtSize : null,
         instaHandle: insta === '' ? null : insta,
         works: Object.entries(p.works)
-          .filter(([, v]) => v === 'in' || v === 'maybe')
-          .map(([k, v]) => ({ workId: Number(k), status: v }))
+          .filter(([, v]) => v === 'in')
+          .map(([k]) => ({ workId: Number(k), status: 'in' as const }))
           .sort((a, b) => a.workId - b.workId),
       };
     }),
@@ -131,23 +131,23 @@ export function draftToSubmission(
 }
 
 const TENTATIVE_LINE = 'お申し込みを受け付けました。現在は「仮受付」です。お支払いの確認をもって「お申し込み完了」となります。';
-const MAYBE_LINE = '検討中の作品がある方は、出演が決まってからお支払いください。お支払い後のご返金はいたしかねます。';
+
+/**
+ * 作品を選ぶ画面に出す1行（12/3 TARO。「検討中」の代わり）。日付は設定の締切（change_close_at）から作る。
+ */
+export function laterAddLine(changeCloseAt: string): string {
+  return `迷っている作品は、決まってから ${jpDate(changeCloseAt)}までに、マイページで足せます。`;
+}
 
 /**
  * 画面7 の文とボタン（04 4-2 の世帯ごとのちがい）。
- * 「迷っている作品だけ」の 1月31日（日）は 4-2 の文のまま（締切の延長はしない決まり）。
+ * 12/3 TARO で「検討中」の選び方をなくしたので、迷っている作品の文は出さない。
  */
 export function doneScreen(x: {
-  view: HouseholdView; total: number; gate: PayGate; payOpenAt: string; payDue: string; hasMaybe: boolean;
+  view: HouseholdView; total: number; gate: PayGate; payOpenAt: string; payDue: string;
 }): { lines: string[]; button: 'マイページでお支払いへ進む' | 'マイページを見る' } {
   if (x.view === 'complete' && x.total === 0) {
     return { lines: ['お申し込みが完了しました。お支払いはありません。'], button: 'マイページを見る' };
-  }
-  if (x.total === 0 && x.hasMaybe) {
-    return {
-      lines: ['現在は「仮受付」です。検討中の作品は、1月31日（日）までにご決定ください。出演が決まりましたら、マイページからお支払いいただけます。'],
-      button: 'マイページを見る',
-    };
   }
   const lines = [TENTATIVE_LINE];
   let button: 'マイページでお支払いへ進む' | 'マイページを見る' = 'マイページを見る';
@@ -159,6 +159,5 @@ export function doneScreen(x: {
   } else {
     lines.push('お支払いの準備が整い次第、マイページで承ります。');
   }
-  if (x.hasMaybe) lines.push(MAYBE_LINE);
   return { lines, button };
 }

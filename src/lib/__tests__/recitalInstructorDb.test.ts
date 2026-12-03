@@ -460,126 +460,32 @@ describe('イントラへの自動メール（queueInstructorMails・flushWaitin
     return { w1, w2, a, b };
   }
 
-  it('月曜の人数のメール：届け先のある人だけ・増減・同じ週の2回目は duplicate', async () => {
-    const ev = 't-ins-weekly';
-    const { w1, a } = await seedMailEvent(ev, { isTest: false });
-    const h = await seedHousehold(ev, { people: [
-      { casts: [[w1, 'in']] }, { casts: [[w1, 'in']] }, { casts: [[w1, 'maybe']] }, { casts: [[w1, 'out']] },
-      { casts: [[w1, 'in']] }, { casts: [[w1, 'out']] }, { casts: [[w1, 'in']] },
-    ] });
-    const casts = (await core.getAll('SELECT id, person_id FROM recital_casts WHERE event_key = ? ORDER BY id', [ev])).map((r) => Number(r.id));
-    const ago = (days: number) => new Date(MON.getTime() - days * 86_400_000).toISOString();
-    const setCast = (id: number, applied: string, decided: string | null, withdrawn: string | null = null) =>
-      core.execute('UPDATE recital_casts SET applied_at = ?, decided_at = ?, withdrawn_at = ? WHERE id = ?', [applied, decided, withdrawn, id]);
-    // 増減は decided_at と withdrawn_at の7日（名簿の「出る」と合わせる）
-    await setCast(casts[0], ago(3), ago(3));            // 3日前に申し込んで出る：+1
-    await setCast(casts[1], ago(10), ago(10));          // 前から出る：0
-    await setCast(casts[2], ago(10), null);             // 迷っている：0
-    await setCast(casts[3], ago(20), ago(20), ago(2));  // 出るから取りやめ（2日前）：−1
-    await setCast(casts[4], ago(20), ago(2));           // 迷っている→出る（2日前に決めた）：+1
-    await setCast(casts[5], ago(20), null, ago(2));     // 迷っているまま取りやめ：0（−1 にならない）
-    await setCast(casts[6], ago(1), ago(1));            // 1日前に申し込んで出る：+1
-    void h;
-
-    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 1 });
-    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 0 }); // 2回目は duplicate
-    const rows = await mailRows(ev);
-    expect(rows).toEqual([{ household_id: null, instructor_link_id: a.linkId, mail_kind: 'instructor_weekly', dedupe_key: `instructor_weekly:${a.linkId}:2027-01-25`, status: 'waiting', error: null }]);
-
-    sent.calls.length = 0;
-    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await mail.flushWaitingMails(ev, MON)).toEqual({ sent: 1, failed: 0 });
-    expect(sent.calls).toHaveLength(1);
-    expect(sent.calls[0].to).toBe('teacher-a@example.com');
-    expect(sent.calls[0].subject).toBe('【BOOM】BW6 今週の人数');
-    expect(sent.calls[0].text).toContain('試験先生さん　おつかれさまです。');
-    expect(sent.calls[0].text).toContain('はじまり（W01）　出る 4人（先週から +2）／迷っている 1人');
-    expect(sent.calls[0].text).not.toContain('ほかの作品');
-    expect(sent.calls[0].text).toContain(`/bw6/i?t=${a.token}`);
-    expect((await mailRows(ev))[0].status).toBe('sent');
-    // 記録とログに鍵（URL）を残さない
-    const logs = await core.getAll('SELECT * FROM recital_mail_log WHERE event_key = ?', [ev]);
-    expect(JSON.stringify(logs)).not.toContain(a.token);
-    expect(JSON.stringify(err.mock.calls)).not.toContain(a.token);
-    err.mockRestore();
-  });
-
-  it('月曜の人数のメール：期限が7日以内の頼みごとがある週はその行が入る', async () => {
-    const ev = 't-ins-weekly-ask';
+  // 12/3 TARO：イントラへの自動メール（instructor_weekly・instructor_due）はやめた。積まない・前に積んだ物も送らない
+  it('12/3 TARO：月曜の人数・締切が近いお願いのメールは積まない（届け先・担当の作品・期限が近い頼みごとがあっても）', async () => {
+    const ev = 't-ins-stopped';
     const { w1 } = await seedMailEvent(ev, { isTest: false });
     await seedHousehold(ev, { people: [{ casts: [[w1, 'in']] }] });
     await addAsk(ev, 2, 'instructor', '自分のTシャツのサイズ', '2027-01-31', 2);
-    await addAsk(ev, 13, 'instructor', '自分の写真', '2027-01-30', 3); // 段階3の物は入れない
-    const JAN18 = at('2027-01-18 08:20');
-    await db.queueInstructorMails(ev, JAN18, 'instructor_weekly');
-    sent.calls.length = 0;
-    await mail.flushWaitingMails(ev, JAN18);
-    expect(sent.calls).toHaveLength(1);
-    expect(sent.calls[0].text).not.toContain('Tシャツ'); // 1/31 は 1/18 の週（〜1/24）の外
-    await db.queueInstructorMails(ev, MON, 'instructor_weekly');
-    sent.calls.length = 0;
-    await mail.flushWaitingMails(ev, MON);
-    expect(sent.calls).toHaveLength(1);
-    const text = String(sent.calls[0].text);
-    expect(text).toContain('自分のTシャツのサイズ（1月31日（日）まで）\nくわしくは、いつものページで。');
-    expect(text).not.toContain('自分の写真');
+    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 0 });
+    expect(await db.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await db.queueInstructorMails(ev, at('2027-01-31 08:00'), 'instructor_due')).toEqual({ queued: 0 });
+    expect(await mailRows(ev)).toEqual([]);
   });
 
-  it('期限の3日前（1/28）と当日（1/31）に頼みごと2のメール・すんだの人には出ない・stage 3 の頼みごと（4・13 の 2/21 など）は 2/18 にも出ない', async () => {
-    const ev = 't-ins-due';
-    const { b } = await seedMailEvent(ev, { isTest: false });
-    await setEmail(b.linkId, 'teacher-b@example.com');
-    const ask2 = await addAsk(ev, 2, 'instructor', '自分のTシャツのサイズ', '2027-01-31', 2);
-    await addAsk(ev, 3, 'instructor', 'リハに出られる日', null, 2);
-    await addAsk(ev, 4, 'work', '正式な名前と読み', '2027-02-21', 3);
-    await addAsk(ev, 13, 'instructor', '自分の写真（アー写）と、名前の読み', '2027-02-21', 3);
-    // B は頼みごと2がすんだ
-    await db.setAskAnswer({ askId: ask2, instructorLinkId: b.linkId, workId: null, status: 'checked', answer: { size: 'M' } }, NAME);
-
-    const linkA = (await core.getOne('SELECT id FROM recital_instructor_links WHERE event_key = ? AND instructor_id = 61', [ev]))!.id;
-    expect(await db.queueInstructorMails(ev, at('2027-01-27 08:00'), 'instructor_due')).toEqual({ queued: 0 });
-    expect(await db.queueInstructorMails(ev, at('2027-01-28 08:00'), 'instructor_due')).toEqual({ queued: 1 });
-    expect(await db.queueInstructorMails(ev, at('2027-01-28 08:05'), 'instructor_due')).toEqual({ queued: 0 });
-    expect(await db.queueInstructorMails(ev, at('2027-01-29 08:00'), 'instructor_due')).toEqual({ queued: 0 });
-    expect(await db.queueInstructorMails(ev, at('2027-01-31 08:00'), 'instructor_due')).toEqual({ queued: 1 });
-    expect(await db.queueInstructorMails(ev, at('2027-02-18 08:00'), 'instructor_due')).toEqual({ queued: 0 });
-    expect(await db.queueInstructorMails(ev, at('2027-02-21 08:00'), 'instructor_due')).toEqual({ queued: 0 });
-    expect((await mailRows(ev)).map((r) => r.dedupe_key)).toEqual([`instructor_due:${linkA}:a02:2027-01-28`, `instructor_due:${linkA}:a02:2027-01-31`]);
-
-    // 当日の分を当日に出す（1/28 の分は日がちがうので取りやめ stale_day）
-    sent.calls.length = 0;
-    expect(await mail.flushWaitingMails(ev, at('2027-01-31 08:00'))).toEqual({ sent: 1, failed: 0 });
-    expect(sent.calls[0].subject).toBe('【BOOM】BW6 締切が近いお願い');
-    expect(sent.calls[0].to).toBe('teacher-a@example.com');
-    expect(sent.calls[0].text).toContain('自分のTシャツのサイズ（1月31日（日）まで）\n決まってる分だけでOKです。');
-    expect(sent.calls[0].text).not.toMatch(/リハ|写真|正式な/);
-    expect((await mailRows(ev)).map((r) => [r.status, r.error])).toEqual([['cancelled', 'stale_day'], ['sent', null]]);
-  });
-
-  it('積んだイントラ宛の待ちの行が flushWaitingMails で「世帯が無い」の失敗にならず、links.email へ送られる・試しの発表会は test_mail_to へ', async () => {
-    const ev = 't-ins-flush-test';
-    const { w1, a, b } = await seedMailEvent(ev, { isTest: true });
-    await seedHousehold(ev, { people: [{ casts: [[w1, 'in']] }] });
-    expect(await db.queueInstructorMails(ev, MON, 'instructor_weekly')).toEqual({ queued: 1 });
-    // 届け先の無い鍵の行・止めた鍵の行・相手の列が3つとも空の行（手で入れた待ち）
+  it('12/3 TARO：前に積んであったイントラ宛の待ちの行は、送らずに取りやめ（stopped）。相手の列が全部空の行は今までどおり失敗', async () => {
+    const ev = 't-ins-flush-stopped';
+    const { a } = await seedMailEvent(ev, { isTest: true });
     const ins = (link: number | null, key: string) => core.execute(
       `INSERT INTO recital_mail_log (event_key, household_id, instructor_link_id, mail_kind, dedupe_key, status, created_at) VALUES (?, NULL, ?, 'instructor_weekly', ?, 'waiting', ?)`,
       [ev, link, key, MON.toISOString()],
     );
-    await ins(b.linkId, 'x-noaddr');
-    const c = await db.issueInstructorLink(ev, { instructorId: 63, displayName: '止めた先生', linkKind: 'instructor' }, NAME);
-    await setEmail(c.linkId, 'teacher-c@example.com');
-    await db.revokeInstructorLink(c.linkId, NAME);
-    await ins(c.linkId, 'x-revoked');
+    await ins(a.linkId, 'x-old');
     await ins(null, 'x-nobody');
-
     sent.calls.length = 0;
-    expect(await mail.flushWaitingMails(ev, MON)).toEqual({ sent: 1, failed: 1 });
-    expect(sent.calls.map((x) => x.to)).toEqual(['test@example.com']);
+    expect(await mail.flushWaitingMails(ev, MON)).toEqual({ sent: 0, failed: 1 });
+    expect(sent.calls).toHaveLength(0);
     expect((await mailRows(ev)).map((r) => [r.instructor_link_id, r.status, r.error])).toEqual([
-      [a.linkId, 'sent', null],
-      [b.linkId, 'cancelled', 'no_address'],
-      [c.linkId, 'cancelled', 'revoked'],
+      [a.linkId, 'cancelled', 'stopped'],
       [null, 'failed', '世帯が無い'],
     ]);
   });

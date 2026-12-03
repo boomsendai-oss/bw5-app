@@ -37,6 +37,9 @@ type SendStatus = 'sent' | 'failed' | 'waiting' | 'duplicate' | 'cancelled';
  * 催促系のメール（段階2 Task 17）：送る直前に「送らない世帯」の決まりをもう一度見る種類（recitalRemindDb もこれを読む＝1か所）。
  * 積んだ日（JST）と送る日がちがえば送らない（stale_day）。
  */
+/** イントラへの自動メールを止めている（12/3 TARO） */
+const INSTRUCTOR_MAILS_STOPPED = true;
+
 export const REMIND_RECHECK_KINDS: readonly MailKind[] = ['pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed', 'maybe_notice'];
 /** 催促の回（pay_remind_<回>:<世帯>） */
 const REMIND_ROUND_RE = /^pay_remind_([123]):/;
@@ -408,6 +411,8 @@ async function deliverInstructor(row: { logId: number; kind: MailKind; linkId: n
     return 'failed';
   }
   const kind: InstructorMailKind = row.kind;
+  // 12/3 TARO：イントラへの自動メールはやめた。前に積んであった物も送らずに取りやめる
+  if (INSTRUCTOR_MAILS_STOPPED) return cancelLog(row.logId, 'stopped');
   try {
     if (kind === 'instructor_due') {
       const queued = await getOne('SELECT created_at FROM recital_mail_log WHERE id = ?', [row.logId]);

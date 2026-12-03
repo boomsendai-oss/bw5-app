@@ -411,7 +411,7 @@ it('変更の控え：家族を足したら「足した人」の行が出る（�
   sendEmailNoBcc.mockClear();
   const r = await entry.applyHouseholdEdits(hid, [{
     type: 'person_add',
-    person: { lastName: 'テスト', firstName: 'ツギ', lastKana: 'テスト', firstKana: 'ツギ', birthday: '2016-02-02', category: 'student', tshirtSize: null, instaHandle: null, works: [{ workId: w02, status: 'in' }, { workId: w03, status: 'maybe' }] },
+    person: { lastName: 'テスト', firstName: 'ツギ', lastKana: 'テスト', firstKana: 'ツギ', birthday: '2016-02-02', category: 'student', tshirtSize: null, instaHandle: null, works: [{ workId: w02, status: 'in' }, { workId: w03, status: 'in' }] },
   }], { actor: 'family', by: 'family' });
   expect(r.ok).toBe(true);
   expect(sendEmailNoBcc).toHaveBeenCalledTimes(1);
@@ -708,7 +708,7 @@ describe('deliver の直前の見直し（催促・まだ確認できていま�
 
 // ---------- 段階2 Task 24：イントラ宛の行（household_id 空・instructor_link_id あり） ----------
 describe('イントラ宛の行（Task 24）', () => {
-  it('queueInstructorMail は待ちで積む（2回目は duplicate）・送り直しはイントラの行を送り、相手の列が全部空の行は skipped', async () => {
+  it('queueInstructorMail は待ちで積む（2回目は duplicate）・送り直しはイントラの行も取りやめ（12/3 TARO）、相手の列が全部空の行は skipped', async () => {
     const ev = 't-mail-ins';
     const { workIds } = await seedRecitalTestEvent(ev); // 試しの発表会（test_mail_to へ）
     const nowIso = new Date().toISOString();
@@ -735,9 +735,9 @@ describe('イントラ宛の行（Task 24）', () => {
     );
     sendEmailNoBcc.mockClear();
     const r = await mail.resendFailedMails([Number(row.id), Number(staff.lastInsertRowid)], 'TARO', t);
-    expect(r).toEqual({ sent: 1, failed: 0, skipped: 1, staleDayRefs: [] });
-    expect(lastCall().to).toBe('test@example.com');
-    expect(lastCall().subject).toBe('【BOOM】BW6 今週の人数');
-    expect(String(lastCall().text)).toContain('作品A（W01）　出る 0人（先週から ±0）／迷っている 0人');
+    // 12/3 TARO：イントラへの自動メールはやめたので、送り直しても送らずに取りやめ（stopped）
+    expect(r).toEqual({ sent: 0, failed: 0, skipped: 2, staleDayRefs: [] });
+    expect(sendEmailNoBcc).not.toHaveBeenCalled();
+    expect(await core.getOne('SELECT status, error FROM recital_mail_log WHERE id = ?', [Number(row.id)])).toMatchObject({ status: 'cancelled', error: 'stopped' });
   });
 });
