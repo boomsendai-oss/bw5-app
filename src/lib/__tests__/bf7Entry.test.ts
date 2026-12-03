@@ -5,6 +5,7 @@ import {
   buildBf7OrderItems,
   calcBf7OrderTotal,
   calcBf7TicketUnitPrice,
+  bf7CountdownTarget,
   bf7EntryFeeRows,
   bf7TicketPayMethodNote,
   formatBf7ReceiptNo,
@@ -102,5 +103,26 @@ describe('告知ページの切り替え', () => {
       expect(r.onsite).toBe(calcEntryFee(i + 1, 'onsite', P));
       expect(r.prepaid).toBe(calcEntryFee(i + 1, 'prepaid', P));
     }
+  });
+});
+
+describe('受付開始の時刻(12/4 19:00・2026-12-03 TARO)', () => {
+  const s = { ...DEFAULT_BF7_SETTINGS, entryOpen: true, ticketOpen: true, entryStart: '2026-12-04T19:00', ticketStart: '2026-12-04T19:00' };
+  const cart = { entries: [{}], adultTickets: 0, childTickets: 0, streamTickets: 0 };
+  it('18:59は受付前・19:00から受付', () => {
+    expect(isBf7EntryAccepting(s, '2026-12-04T18:59')).toBe(false);
+    expect(isBf7EntryAccepting(s, '2026-12-04T19:00')).toBe(true);
+    expect(isBf7SalesStarted(s, '2026-12-04T18:59')).toBe(false);
+    expect(bf7SalesGateError(cart, s, '2026-12-04T18:59')).toBe('エントリーの受付は12/4(金) 19:00からです');
+    expect(bf7SalesGateError(cart, s, '2026-12-04T19:00')).toBeNull();
+  });
+  it('締切日は時刻つきでも、その日の終わりまで受け付ける', () => {
+    expect(isBf7EntryAccepting(s, '2027-01-28T23:59')).toBe(true);
+    expect(isBf7EntryAccepting(s, '2027-01-29T00:00')).toBe(false);
+  });
+  it('カウントダウンの目標は、スイッチが入っていて開始前のときだけ', () => {
+    expect(bf7CountdownTarget(s, '2026-12-03T20:00')).toBe('2026-12-04T19:00');
+    expect(bf7CountdownTarget(s, '2026-12-04T19:00')).toBeNull();
+    expect(bf7CountdownTarget(DEFAULT_BF7_SETTINGS, '2026-11-01T00:00')).toBeNull();
   });
 });

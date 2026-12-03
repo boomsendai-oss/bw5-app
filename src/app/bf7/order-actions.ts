@@ -11,7 +11,7 @@
 import { headers } from 'next/headers';
 import { checkRateLimit, isAuthorizedServer } from '@/lib/eventAuth';
 import { validateBf6Order, type Bf6OrderInput, type Bf6Pricing, type Bf6Division } from '@/lib/bf6';
-import { bf7SalesGateError, isBf7EntryAccepting, isBf7TicketAccepting } from '@/lib/bf7Entry';
+import { bf7SalesGateError, isBf7EntryAccepting, isBf7TicketAccepting, jstStamp } from '@/lib/bf7Entry';
 import {
   calcBf7Remaining,
   createBf7Order,
@@ -46,6 +46,8 @@ export interface Bf7PublicContext {
   ticketDeadline: string;
   /** サーバ基準の今日(JST)。端末の時計ズレで表示と請求が食い違わないように使う */
   today: string;
+  /** サーバ基準の今(JST 'YYYY-MM-DDTHH:MM')。受付開始の時刻(例 19:00)の判定に使う */
+  now: string;
   /** 受付前だがスタッフのログイン中なので、確認のために画面を開いている */
   preview: boolean;
 }
@@ -55,8 +57,9 @@ export async function getBf7Context(): Promise<Bf7PublicContext> {
   const settings = await getBf7Settings();
   const usage = await getBf7Usage();
   const today = todayJst();
-  const entryAccepting = isBf7EntryAccepting(settings, today);
-  const ticketAccepting = isBf7TicketAccepting(settings, today);
+  const now = jstStamp();
+  const entryAccepting = isBf7EntryAccepting(settings, now);
+  const ticketAccepting = isBf7TicketAccepting(settings, now);
   const staff = !(entryAccepting && ticketAccepting) && (await isAuthorizedServer());
   return {
     entryOpen: entryAccepting || staff,
@@ -69,6 +72,7 @@ export async function getBf7Context(): Promise<Bf7PublicContext> {
     ticketStart: settings.ticketStart,
     ticketDeadline: settings.ticketDeadline,
     today,
+    now,
     preview: staff,
   };
 }

@@ -62,6 +62,7 @@ export default function Bf7StartedView({
   heroBg,
   btn,
   njs = false,
+  countdown = null,
 }: {
   settings: Bf7Settings;
   entryOpen: boolean;
@@ -77,12 +78,14 @@ export default function Bf7StartedView({
   btn: string;
   /** ニュージャックスイング版のトップ(NjsHero)で出すか(2026-12-03 TARO 案1) */
   njs?: boolean;
+  /** 受付開始前なら開始日時('YYYY-MM-DDTHH:MM')。トップにカウントダウンを出す */
+  countdown?: string | null;
 }) {
   const p = settings.pricing;
   return (
     <div style={bf7PlateVars(btn) as CSSProperties}>
       {njs ? (
-        <Bf7NjsHero entryOpen={entryOpen} ticketOpen={ticketOpen} />
+        <Bf7NjsHero entryOpen={entryOpen} ticketOpen={ticketOpen} countdown={countdown} />
       ) : (
         <>
       {/* ヒーロー(背景画像があれば、ロゴの後ろに敷いて下を黒へなじませる) */}

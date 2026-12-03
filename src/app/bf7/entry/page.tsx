@@ -24,7 +24,7 @@ import {
   isValidBf6Phone,
   type Bf6Division,
 } from '@/lib/bf6';
-import { BF7_DIVISIONS, bf7EntryPayMethodNote, calcBf7OrderTotal, calcBf7TicketUnitPrice, formatJpDate } from '@/lib/bf7Entry';
+import { BF7_DIVISIONS, bf7EntryPayMethodNote, calcBf7OrderTotal, calcBf7TicketUnitPrice, formatJpDate, isBeforeBf7Start } from '@/lib/bf7Entry';
 import { Bf7Hero, Bf7CallTimeNotice, Bf7Card, Bf7SectionTitle, Bf7Field, Bf7NumberSelect, Bf7Shell, inputCls, inputClsWith, Bf7PreviewBanner } from '../ui';
 
 const TOKEN_KEY = 'bf7_order_token';
@@ -204,7 +204,7 @@ export default function Bf7EntryPage() {
         <div className="px-4 py-8">
           <Bf7Card>
             <p className="text-neutral-300">
-              {ctx && ctx.today < ctx.entryStart
+              {ctx && isBeforeBf7Start(ctx.entryStart, ctx.now)
                 ? `エントリーの受付は${formatJpDate(ctx.entryStart)}からです。`
                 : '現在エントリーは受け付けていません。'}
               {ctx && (

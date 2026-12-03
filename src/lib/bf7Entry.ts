@@ -123,16 +123,35 @@ export function bf7EntryPayMethodNote(
  * 受付の開閉。カートの中身ごとに、それぞれのフラグ・開始日・締切だけを見る。
  * (エントリー=entry_* / 観覧=ticket_* / 配信=stream_open。1本のゲートに戻さないこと)
  */
+/** 今(JST)を 'YYYY-MM-DDTHH:MM' で。受付開始を時刻つき(例 2026-12-04T19:00)で決められるようにする */
+export function jstStamp(now: Date = new Date()): string {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+/**
+ * 受付開始の前か。start は 'YYYY-MM-DD'(その日の0時から) か 'YYYY-MM-DDTHH:MM'(その時刻から)。
+ * now も日付だけ・時刻つきのどちらでもよい(日付だけなら0時とみなす)。
+ */
+export function isBeforeBf7Start(start: string, now: string = jstStamp()): boolean {
+  if (!start) return false;
+  return (start.includes('T') ? now : now.slice(0, 10)) < start;
+}
+
+/**
+ * 受付の開閉。カートの中身ごとに、それぞれのフラグ・開始日時・締切だけを見る。
+ * (エントリー=entry_* / 観覧=ticket_* / 配信=stream_open。1本のゲートに戻さないこと)
+ * now は jstStamp()(時刻つき)。締切は日付で比べる(締切日の終わりまで受け付ける)。
+ */
 export function bf7SalesGateError(
   cart: { entries: unknown[]; adultTickets: number; childTickets: number; streamTickets: number },
   s: Pick<Bf7Settings, 'entryOpen' | 'entryStart' | 'entryDeadline' | 'ticketOpen' | 'ticketStart' | 'ticketDeadline' | 'streamOpen'>,
-  today: string = todayJst()
+  now: string = jstStamp()
 ): string | null {
-  if (cart.entries.length > 0 && s.entryStart && today < s.entryStart) {
+  if (cart.entries.length > 0 && isBeforeBf7Start(s.entryStart, now)) {
     return `エントリーの受付は${formatJpDate(s.entryStart)}からです`;
   }
   const hasTickets = cart.adultTickets > 0 || cart.childTickets > 0;
-  if (hasTickets && s.ticketStart && today < s.ticketStart) {
+  if (hasTickets && isBeforeBf7Start(s.ticketStart, now)) {
     return `観覧チケットの販売は${formatJpDate(s.ticketStart)}からです`;
   }
   return bf6SalesGateError(
@@ -144,17 +163,17 @@ export function bf7SalesGateError(
       ticketDeadline: s.ticketDeadline,
       streamOpen: s.streamOpen,
     },
-    today
+    now.slice(0, 10)
   );
 }
 
-/** 受付中か(画面の出し分け用)。開始日・締切・フラグをまとめて見る。 */
-export function isBf7EntryAccepting(s: Pick<Bf7Settings, 'entryOpen' | 'entryStart' | 'entryDeadline'>, today: string = todayJst()): boolean {
-  return s.entryOpen && !(s.entryStart && today < s.entryStart) && !isPastDeadlineOn(s.entryDeadline, today);
+/** 受付中か(画面の出し分け用)。開始日時・締切・フラグをまとめて見る。 */
+export function isBf7EntryAccepting(s: Pick<Bf7Settings, 'entryOpen' | 'entryStart' | 'entryDeadline'>, now: string = jstStamp()): boolean {
+  return s.entryOpen && !isBeforeBf7Start(s.entryStart, now) && !isPastDeadlineOn(s.entryDeadline, now.slice(0, 10));
 }
 
-export function isBf7TicketAccepting(s: Pick<Bf7Settings, 'ticketOpen' | 'ticketStart' | 'ticketDeadline'>, today: string = todayJst()): boolean {
-  return s.ticketOpen && !(s.ticketStart && today < s.ticketStart) && !isPastDeadlineOn(s.ticketDeadline, today);
+export function isBf7TicketAccepting(s: Pick<Bf7Settings, 'ticketOpen' | 'ticketStart' | 'ticketDeadline'>, now: string = jstStamp()): boolean {
+  return s.ticketOpen && !isBeforeBf7Start(s.ticketStart, now) && !isPastDeadlineOn(s.ticketDeadline, now.slice(0, 10));
 }
 
 /**
@@ -163,12 +182,27 @@ export function isBf7TicketAccepting(s: Pick<Bf7Settings, 'ticketOpen' | 'ticket
  */
 export function isBf7SalesStarted(
   s: Pick<Bf7Settings, 'entryOpen' | 'entryStart' | 'ticketOpen' | 'ticketStart'>,
-  today: string = todayJst()
+  now: string = jstStamp()
 ): boolean {
-  return (s.entryOpen && !(s.entryStart && today < s.entryStart)) || (s.ticketOpen && !(s.ticketStart && today < s.ticketStart));
+  return (s.entryOpen && !isBeforeBf7Start(s.entryStart, now)) || (s.ticketOpen && !isBeforeBf7Start(s.ticketStart, now));
 }
 
-/** 告知ページの料金表。金額は請求と同じ calcEntryFee から作る(ページに直書きしない)。 */
+/**
+ * 受付前のカウントダウンの目標(フラグが開いていて、開始日時がまだ先のとき)。無ければ null。
+ * 日付だけの開始はその日の0時(JST)。
+ */
+export function bf7CountdownTarget(
+  s: Pick<Bf7Settings, 'entryOpen' | 'entryStart' | 'ticketOpen' | 'ticketStart'>,
+  now: string = jstStamp()
+): string | null {
+  const starts = [s.entryOpen && s.entryStart, s.ticketOpen && s.ticketStart].filter(
+    (x): x is string => !!x && isBeforeBf7Start(x, now)
+  );
+  if (!starts.length) return null;
+  const first = starts.map((x) => (x.includes('T') ? x : `${x}T00:00`)).sort()[0];
+  return first;
+}
+
 export function bf7EntryFeeRows(pricing: Bf6Pricing = DEFAULT_BF7_SETTINGS.pricing): { label: string; onsite: number; prepaid: number }[] {
   return [1, 2, 3].map((n) => ({
     label: `${n}部門`,
@@ -186,10 +220,11 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
 /** 2026-11-30 → 11/30(月) */
 export function formatJpDate(ymd: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(ymd);
   if (!m) return ymd;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return `${Number(m[2])}/${Number(m[3])}(${WEEKDAYS[d.getUTCDay()]})`;
+  const time = m[4] ? ` ${Number(m[4])}:${m[5]}` : '';
+  return `${Number(m[2])}/${Number(m[3])}(${WEEKDAYS[d.getUTCDay()]})${time}`;
 }
 
 /** vol.7で募集する部門(2026-11-27 TARO決定=小中学生・一般の2つ。ビギナー部門は無し)。表示はこれだけを並べる */

@@ -8,6 +8,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { Bungee } from 'next/font/google';
 import { BF7_TIMES } from '@/lib/bf7';
+import { formatJpDate } from '@/lib/bf7Entry';
+import NjsCountdown from './NjsCountdown';
 
 export const bungee = Bungee({ weight: '400', subsets: ['latin'], display: 'swap' });
 
@@ -119,7 +121,16 @@ export const NjsArrow = () => (
   </span>
 );
 
-export default function Bf7NjsHero({ entryOpen, ticketOpen }: { entryOpen: boolean; ticketOpen: boolean }) {
+export default function Bf7NjsHero({
+  entryOpen,
+  ticketOpen,
+  countdown = null,
+}: {
+  entryOpen: boolean;
+  ticketOpen: boolean;
+  /** 受付開始前なら開始日時('YYYY-MM-DDTHH:MM')。ボタンの代わりにカウントダウンを出す */
+  countdown?: string | null;
+}) {
   return (
     <div className={`relative overflow-hidden ${bungee.className}`}>
       {/* 背景の絵(幅いっぱい・切らない)と、上下を黒へなじませる影 */}
@@ -172,6 +183,30 @@ export default function Bf7NjsHero({ entryOpen, ticketOpen }: { entryOpen: boole
           </span>
         </a>
 
+        {countdown ? (
+          // 受付開始前(2026-12-03 TARO「エントリースタートまでのカウントダウン」)
+          <div className="relative mt-5 pb-3">
+            <Ab style={{ left: 0, top: -6, width: 100, height: 80, ...CHECKER, clipPath: 'polygon(0 0,100% 10%,30% 100%)', transform: 'rotate(-6deg)' }} />
+            <Ab style={{ right: 10, top: -2 }}>
+              <Wave w={80} n={3} a={7} sw={7} color={Y} />
+            </Ab>
+            <div className="relative pt-4 text-center" style={blk(32)}>
+              ENTRY START
+            </div>
+            <p className="relative mt-1.5 text-center font-sans">
+              <span style={jaTag(15, -2)}>{formatJpDate(countdown)} 受付開始！</span>
+            </p>
+            <div className="relative mt-5">
+              <NjsCountdown target={countdown} />
+            </div>
+            <p className="relative mt-4 text-center font-sans text-xs font-bold leading-relaxed text-neutral-300">
+              バトルエントリー・観覧チケットを同時に受付開始。
+              <br />
+              時間になると、このページに申込ボタンが出ます。
+            </p>
+          </div>
+        ) : (
+        <>
         {/* バトルエントリー(大) */}
         {entryOpen ? (
           <Link href="/bf7/entry" className="relative mt-5 block h-[160px] active:scale-[0.98]" aria-label="バトルエントリー">
@@ -223,6 +258,8 @@ export default function Bf7NjsHero({ entryOpen, ticketOpen }: { entryOpen: boole
             }
           />
         </div>
+        </>
+        )}
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getBf6Faqs } from '@/lib/bf6Db';
 import { BF7_TIMES, pickBf7Faqs } from '@/lib/bf7';
-import { BF7_DIVISIONS, bf7EntryFeeRows, formatJpDate, isBf7EntryAccepting, isBf7SalesStarted, isBf7TicketAccepting } from '@/lib/bf7Entry';
+import { BF7_DIVISIONS, bf7EntryFeeRows, bf7CountdownTarget, formatJpDate, isBf7EntryAccepting, isBf7SalesStarted, isBf7TicketAccepting } from '@/lib/bf7Entry';
 import { calcBf7Remaining, getBf7Settings, getBf7Usage, getPublicBf7Entries } from '@/lib/bf7EntryDb';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { BF7_CAST_ANNOUNCED } from '@/lib/bf7Cast';
@@ -47,9 +47,14 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
   const publicStarted = isBf7SalesStarted(settings);
   // 受付前でもスタッフのログイン中は、受付が始まったあとの表示を確認できる
   const preview = !publicStarted && (await isAuthorizedServer());
-  const started = publicStarted || preview;
-  const entryOpen = isBf7EntryAccepting(settings) || preview;
-  const ticketOpen = isBf7TicketAccepting(settings) || preview;
+  // 受付開始の日時(例 12/4 19:00)が決まってスイッチも入っていれば、その時刻まではカウントダウンを出す
+  // (2026-12-03 TARO)。スタッフもカウントダウンを見る。申込画面の下見は ?cd=off
+  const countdownAt = publicStarted ? null : bf7CountdownTarget(settings);
+  const cdOff = preview && String((await searchParams).cd ?? '') === 'off';
+  const countdown = cdOff ? null : countdownAt;
+  const started = publicStarted || preview || !!countdown;
+  const entryOpen = !countdown && (isBf7EntryAccepting(settings) || preview);
+  const ticketOpen = !countdown && (isBf7TicketAccepting(settings) || preview);
   const yen = (n: number) => `¥${n.toLocaleString()}`;
 
   const [usage, entries] = started ? await Promise.all([getBf7Usage(), getPublicBf7Entries()]) : [null, []];
@@ -69,7 +74,7 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
     const njs = design === 'old' ? false : BF7_NJS_DEFAULT || design === 'njs';
     return (
       <Bf7Shell>
-        {preview && <Bf7PreviewBanner />}
+        {preview && !countdown && <Bf7PreviewBanner />}
         <Bf7StartedView
           settings={settings}
           entryOpen={entryOpen}
@@ -81,6 +86,7 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
           heroBg={heroBg}
           btn={btn}
           njs={njs}
+          countdown={countdown}
         />
       </Bf7Shell>
     );

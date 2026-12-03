@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getBf7Context, submitBf7Order, startBf7Checkout, type Bf7PublicContext } from '../order-actions';
 import { isValidBf6Email, isValidBf6Phone } from '@/lib/bf6';
-import { bf7TicketPayMethodNote, calcBf7OrderTotal, calcBf7TicketUnitPrice, formatJpDate } from '@/lib/bf7Entry';
+import { bf7TicketPayMethodNote, calcBf7OrderTotal, calcBf7TicketUnitPrice, formatJpDate, isBeforeBf7Start } from '@/lib/bf7Entry';
 import { Bf7Card, Bf7Field, Bf7Hero, Bf7NumberSelect, Bf7SectionTitle, Bf7Shell, inputCls, inputClsWith, Bf7PreviewBanner } from '../ui';
 
 const TOKEN_KEY = 'bf7_order_token';
@@ -113,7 +113,7 @@ export default function Bf7TicketPage() {
         <div className="px-4 py-6">
           <Bf7Card>
             <p className="text-neutral-300">
-              {ctx && ctx.today < ctx.ticketStart
+              {ctx && isBeforeBf7Start(ctx.ticketStart, ctx.now)
                 ? `観覧チケットの販売は${formatJpDate(ctx.ticketStart)}からです。`
                 : '現在観覧チケットの販売は行っていません。'}
             </p>
