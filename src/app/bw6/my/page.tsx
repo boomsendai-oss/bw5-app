@@ -5,6 +5,7 @@
 // 文の正本は設計書 04 4-2「マイページ」。「払う」（PaySection・Task 21）は payState が show の時だけ MoneyBox の children に入れる。
 // 「お振込みのご案内」（Task 23）の金額・期限・振込先・名義の1行・年末年始の1行・振込の進みは、ここで今の値から作って渡す。
 // 開いている支払い（カードの決済の画面）がある世帯は、描く前に Stripe に聞いて合わせる。聞けなければ「ご入金を確認しています」で「払う」を出さない（R-98）。
+// 12/3 TARO「文字が多い」→ いちばん上に今の状態を絵と大きな文字で、つぎにやること1つのボタンを目立たせる（払える時は MoneyBox の中の「お支払いへ進む」）。
 // MOCCHIN（別建て fee_type='separate'）の作品は見るだけの1行（段階2 Task 22）。作品を足す・やめる・全部やめるには入れない。MOCCHIN から読んだ生年月日の空の人には生年月日の欄。
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -21,7 +22,7 @@ import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, lon
 import { slashDate } from '@/lib/recitalPublic';
 import { workEditOptions, type EditWorkLite } from '@/lib/recitalWorkEdit';
 import { MOCCHIN_MY_LINE, hasMocchinCast } from '@/lib/recitalMocchin';
-import { Bw6Band, Bw6Heading, Bw6MoneySteps, Bw6Notice, Bw6Page } from '@/components/recital/Bw6Look';
+import { BW6_BTN_SECONDARY, Bw6Band, Bw6Heading, Bw6MoneySteps, Bw6Notice, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { MoneyBox } from '@/components/recital/MoneyBox';
 import { FamilyAddForm } from './FamilyAddForm';
 import { InstaEditor } from './InstaEditor';
@@ -170,6 +171,9 @@ function workEditorPeople(d: HouseholdDetail, people: PersonRow[], works: WorkRo
   });
 }
 
+/** 今の状態の絵（仮受付・追加分の支払い待ち＝お支払い、申込完了＝本番）。出演なしは絵を出さない */
+const VIEW_ART: Record<HouseholdDetail['view'], Bw6IllustName | null> = { none: null, tentative: 'pay', complete_extra: 'pay', complete: 'stage' };
+
 const CAST_LABEL: Record<string, string> = { in: '出演', maybe: '検討中', out: '取り消した作品', passed: '見送り' };
 
 export default async function Bw6MyPage({ searchParams }: { searchParams: Promise<{ t?: string; from?: string; paid?: string }> }) {
@@ -222,7 +226,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
   }
   const d = reread ?? first;
   const h = d.household;
-  const { settings, works, workById, people, hasIn, hasMaybe, phase, payState, payDue, lines, todos, closed, canEditWorks } = await loadMyPageState(d, { checking });
+  const { settings, works, workById, people, hasIn, hasMaybe, phase, payState, payDue, lines, closed, canEditWorks } = await loadMyPageState(d, { checking });
   const bankView = bankViewOf(d, settings.bank_text, payDue, settings.bank_rest_from, settings.bank_rest_to);
   // ご家族を足す（段階2 Task 8）は、作品を足す・やめると同じ時だけ出す（canFamilyEdit。締切のあとは出さない。延長の世帯は延長の日まで）
   const addWorks = canEditWorks ? await listPublicWorks(h.event_key) : [];
@@ -289,6 +293,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
         manyPeople={people.length > 1}
         hasMaybe={hasMaybe}
         payText={showChecking ? CARD_CHECKING_TEXT : payAreaText(payState, settings.pay_open_at)}
+        art={VIEW_ART[d.view]}
       >
         {showPaidReturn && (
           <p className="rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700">{CARD_PAID_RETURN_TEXT}</p>
@@ -306,21 +311,14 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
         )}
       </MoneyBox>
 
-      {todos.length > 0 && (
-        <section>
-          <Bw6Heading>お手続きのご案内</Bw6Heading>
-          <ol className={`${boxCls} space-y-3`}>
-            {todos.map((t, i) => (
-              <li key={i} className="flex items-start gap-3 text-base font-bold leading-snug">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-black text-white">{i + 1}</span>
-                <span className="pt-0.5">{t}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
+      {/* つぎにやること：払える時は上の「お支払いへ進む」。払う物が無く作品を変えられる時は、お申し込み内容へ */}
+      {!showPaySection && canEditWorks && (
+        <a href="#works" className={BW6_BTN_SECONDARY}>
+          出演作品の追加・取り消し
+        </a>
       )}
 
-      <section>
+      <section id="works" className="scroll-mt-4">
         <Bw6Heading sub="出演作品の追加・取り消しは、こちらから行えます。">お申し込み内容</Bw6Heading>
         <div className={`${boxCls} space-y-4`}>
         {closed.length > 0 && (

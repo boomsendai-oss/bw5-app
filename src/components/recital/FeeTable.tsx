@@ -1,5 +1,7 @@
 // BW6 発表会の料金の早見（表だけ。04 4-2「料金の早見に書くこと」）。数は feeTableFromRules（料金の規則）から。
 // 「金額を試す」は段階2で作る。
+// 12/3 TARO「文字が多い」→ 表の上に協力チケットの絵と1行。お支払いの説明は短い箇条に。
+import { Bw6IconRow } from '@/components/recital/Bw6Look';
 import { jpDate, yenJa, type FeeTableData } from '@/lib/recitalPublic';
 
 const thCls = 'border border-sand-200 bg-sand-100 px-3 py-2 text-left font-bold';
@@ -9,6 +11,9 @@ export function FeeTable({ table, payDue, extraCostsText }: { table: FeeTableDat
   const n = table.first.length;
   return (
     <section className="space-y-5 text-sm leading-relaxed text-navy-700">
+      <Bw6IconRow name="tickets" title="協力チケットは1家族3枚。ご家族・ご友人にお譲りください。">
+        発表会に入場いただけるチケットです
+      </Bw6IconRow>
       <div>
         <h3 className="mb-2 text-base font-bold">1人目</h3>
         <table className="w-full border-collapse bg-white">
@@ -45,16 +50,19 @@ export function FeeTable({ table, payDue, extraCostsText }: { table: FeeTableDat
           </tbody>
         </table>
         <p className="mt-2">ご家族の中で、最もお得になる組み合わせで計算しています。</p>
-        <p className="mt-1">協力チケットは1家族につき3枚です。ご家族・ご友人にお渡しいただける入場券です。</p>
       </div>
 
       <div className="space-y-1">
         <h3 className="mb-2 text-base font-bold">お支払いについて</h3>
-        <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から {jpDate(payDue)}までの間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
-        <p>お支払いは、クレジットカードまたは銀行振込でお願いいたします。銀行振込の手数料は、お客様のご負担となります。</p>
-        <p>お支払い後のご返金はいたしかねます。</p>
-        {/* 手数料の分け方（D5 2-6）。この1文はこちらで決めた仮の文。12/8 に TARO が見る */}
-        <p>クレジットカードの決済手数料は、スクールが負担いたします。</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>お申し込みの時点でのお支払いはありません</li>
+          <li>お支払い期限：<span className="font-bold">{jpDate(payDue)}</span></li>
+          <li>お支払いの確認をもって、お申し込み完了となります</li>
+          <li>クレジットカードまたは銀行振込（振込手数料はお客様のご負担）</li>
+          {/* 手数料の分け方（D5 2-6）。この1文はこちらで決めた仮の文。12/8 に TARO が見る */}
+          <li>クレジットカードの決済手数料は、スクールが負担いたします</li>
+          <li className="font-bold">お支払い後のご返金はいたしかねます</li>
+        </ul>
       </div>
 
       {extraCostsText.trim() !== '' && (

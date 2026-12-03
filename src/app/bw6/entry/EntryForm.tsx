@@ -20,7 +20,7 @@ import {
   type DraftPerson,
   type EntryDraft,
 } from '@/lib/recitalEntryForm';
-import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6Marker, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
+import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6IconRow, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
 import { WorkCard } from '@/components/recital/WorkCard';
@@ -472,16 +472,18 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       <section className="space-y-4">
         <div className={`${boxCls} space-y-3`}>
           <p className="text-base font-black">お申し込みの前に</p>
-          <ul className="space-y-2.5 text-base leading-relaxed">
-            <li className="flex gap-2">
-              <span aria-hidden className="font-black text-brand-600">✓</span>
-              <span>お申し込みの時点での<Bw6Marker>お支払いはありません</Bw6Marker>（お支払い期限：{slashDate(st.payDue)}）</span>
-            </li>
-            <li className="flex gap-2">
-              <span aria-hidden className="font-black text-brand-600">✓</span>
-              <span>ごきょうだい・ご家族は<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください</span>
-            </li>
-          </ul>
+          {/* 12/3 TARO：3つの点を絵つきの行に */}
+          <div className="space-y-4">
+            <Bw6IconRow name="pay" title={<>お申し込みの時点では<Bw6Marker>お支払いはありません</Bw6Marker></>}>
+              お支払い期限：{slashDate(st.payDue)}
+            </Bw6IconRow>
+            <Bw6IconRow name="family" title={<>ごきょうだい・ご家族は<Bw6Marker>1回でまとめて</Bw6Marker></>}>
+              1回のお申し込みで、まとめてご登録ください
+            </Bw6IconRow>
+            <Bw6IconRow name="apply" title="途中でやめても、続きから再開できます">
+              金額は、送信前に画面でご確認いただけます
+            </Bw6IconRow>
+          </div>
           <Link href={`/bw6/guide${qs}`} className="inline-block text-sm font-bold text-navy-700 underline">
             詳細は「出演のご案内」をご覧ください
           </Link>
@@ -490,10 +492,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           {showFive ? 'お申し込みの流れを閉じる' : 'お申し込みの流れを見る'}
         </button>
         {showFive && <Bw6MoneySteps changeCloseLabel={slashDate(st.changeCloseAt)} payDueLabel={slashDate(st.payDue)} />}
-        <div className="space-y-1 text-sm text-navy-700/70">
-          <p>入力の途中で中断しても、続きから再開できます</p>
-          <p>金額は、送信前に画面でご確認いただけます</p>
-        </div>
         <button type="button" className={btnPrimary} onClick={() => go(1)}>
           お申し込みを始める
         </button>
@@ -511,7 +509,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     body = (
       <section className="space-y-4">
         <div className={leadCls}>
-          <p>お子さまが出演される場合は、保護者の方の情報をご入力ください。ご本人が成人の場合は、ご本人の情報をご入力ください。</p>
+          <p>お子さまの出演は保護者の方、成人の方はご本人の情報をご入力ください。</p>
           <p>高校生の方は、保護者の方と一緒にご入力ください。</p>
         </div>
         <div className={`${boxCls} space-y-4`}>
@@ -631,9 +629,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           optional
           hint={
             <>
-              発表会の投稿でタグ付けさせていただくため、Instagram をお持ちの方はアカウントをご登録ください（任意）。
+              発表会の投稿でタグ付けさせていただくために使います。
               <br />
-              お子さまのアカウントがない場合は、保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。
+              保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。
             </>
           }
         >
@@ -659,9 +657,11 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       <section className="space-y-4">
         <p className="text-lg font-black">{personName(draft, p)}さんの出演作品</p>
         <div className={leadCls}>
-          <p>通っているクラスの作品をお選びください。ご不明な場合は、担当インストラクターにおたずねください。</p>
+          <p>通っているクラスの作品をお選びください（ご不明な場合は担当インストラクターへ）。</p>
           <p>{laterAddLine(st.changeCloseAt)}</p>
-          <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
+          <Bw6More>
+            <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
+          </Bw6More>
         </div>
         <div className={`${boxCls} space-y-3`}>
           <p className="text-base font-bold">作品の絞り込み</p>
@@ -719,7 +719,10 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   } else if (step === 4) {
     body = (
       <section className="space-y-4">
-        <TshirtPurpose />
+        <div className="flex items-center gap-3">
+          <Bw6Illust name="tshirt" size={56} />
+          <TshirtPurpose className="min-w-0" />
+        </div>
         <div className={`${boxCls} space-y-4`}>
         <TshirtSizeChartButton />
         {draft.people.map((p, i) => (
@@ -757,7 +760,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           )}
         </div>
         <div className={`${boxCls} space-y-2 text-sm leading-relaxed`}>
-          <p>お申し込みの時点でのお支払いはありません。お支払いは、お申し込み後から <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>の間にお願いいたします。お支払いの確認をもって、お申し込み完了となります。</p>
+          <p>お申し込みの時点でのお支払いはありません。お支払いは <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>にお願いいたします。</p>
+          <p>お支払いの確認をもって、お申し込み完了となります。</p>
           <p>{FAMILY_BEST_LINE}</p>
           {coopLine && <p>{coopLine.label}。{COOP_LINE}</p>}
         </div>

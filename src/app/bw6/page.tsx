@@ -1,13 +1,13 @@
 // ⚠️ 公開ページ(認証なし)。理由: BW6 発表会の家庭向けの案内(だれでも見られる入口)。
 // 出すのは公開情報(発表会の名前・日時・会場・締切・受付の状態・お金の決まり・料金の目安)だけで、申込の中身は出さない。
 // 見た目は読みやすさ優先（明るい地・写真・大きな文字・流れの図）。11/22 TARO の2つの指摘（文字の羅列／黒は見づらい）で作り直し。
+// 12/3 TARO「文字が多くて見づらい」→ 「本番までの流れ」と「お申し込みの流れ」を絵つきの4つの段に1つにまとめ、料金は絵で中身を見せる。
 import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Bw6Card, Bw6Heading, Bw6Page, Bw6Marker, Bw6MoneySteps, Bw6Tag, Bw6Tentative } from '@/components/recital/Bw6Look';
+import { Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6Marker, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
 import { daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
-import { laterAddLine } from '@/lib/recitalEntryForm';
 import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
@@ -27,20 +27,12 @@ function bigDate(ymd: string): { md: string; w: string } {
   return { md: `${m}.${d}`, w: WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] };
 }
 
-function TimelineItem({ when, title, tentative, children, last = false }: { when: string; title: string; tentative?: boolean; children: ReactNode; last?: boolean }) {
-  return (
-    <li className="relative pb-6 pl-8 last:pb-0">
-      {!last && <span className="absolute left-[7px] top-4 h-full w-0.5 bg-brand-200" />}
-      <span className="absolute left-0 top-1.5 h-4 w-4 rounded-full border-[3px] border-brand-600 bg-white" />
-      <p className="text-sm font-bold text-brand-700">{when}</p>
-      <p className="text-lg font-black leading-snug">
-        {title}
-        {tentative && <Bw6Tentative />}
-      </p>
-      <div className="mt-0.5 text-sm leading-relaxed text-navy-700/80">{children}</div>
-    </li>
-  );
-}
+/** 料金の中身（絵と短い名前） */
+const FEE_PARTS: { name: Bw6IllustName; label: string }[] = [
+  { name: 'stage', label: '出演料' },
+  { name: 'tshirt', label: '記念Tシャツ' },
+  { name: 'tickets', label: '協力チケット3枚' },
+];
 
 export default async function Bw6TopPage({ searchParams }: { searchParams: Promise<{ ev?: string; pv?: string }> }) {
   const ctx = await getRecitalPublicContext(await searchParams);
@@ -131,52 +123,41 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           {entryArea}
         </Bw6Card>
 
-        {/* 本番までの流れ */}
+        {/* 本番までの流れ（12/3 TARO：入口の「本番までの流れ」と「お申し込みの流れ」を1つに） */}
         <section>
           <Bw6Heading>本番までの流れ</Bw6Heading>
-          <Bw6Card>
-            <ol>
-              <TimelineItem when={`〜${slashDate(s.entry_close_at)}`} title="お申し込み">
-                {laterAddLine(s.change_close_at)}
-              </TimelineItem>
-              <TimelineItem when="1月から" title="振り入れスタート">
-                各クラスのレッスンで振付を練習します。
-              </TimelineItem>
-              <TimelineItem when="3月" title="ブロックリハーサル（2回）" tentative>
-                日程が決まり次第、お知らせいたします。
-              </TimelineItem>
-              {event.rehearsal_date && (
-                <TimelineItem when={slashDate(event.rehearsal_date)} title="前日会場リハーサル" tentative>
-                  午後から夕方にかけて実施する予定です。
-                </TimelineItem>
-              )}
-              <TimelineItem when={slashDate(event.show_date)} title="本番" last>
-                <Bw6Marker>当日は終日のご予定を空けておいてください。</Bw6Marker>
-                <br />
-                集合時間は、決まり次第お知らせいたします。
-              </TimelineItem>
-            </ol>
-          </Bw6Card>
+          <Bw6RoadSteps
+            entryCloseLabel={slashDate(s.entry_close_at)}
+            changeCloseLabel={slashDate(s.change_close_at)}
+            payDueLabel={slashDate(s.pay_due)}
+            showLabel={slashDate(event.show_date)}
+            rehearsalLabel={event.rehearsal_date ? slashDate(event.rehearsal_date) : null}
+          />
+          <p className="mt-2 px-1 text-xs leading-relaxed text-navy-700/70">
+            お支払い後のご返金はいたしかねます（スクールの都合で作品が中止となった場合は、その分をご返金いたします）。
+          </p>
         </section>
 
-        {/* 料金の目安 */}
+        {/* 料金の目安（大きな金額と、絵で中身） */}
         {oneWork != null && (
           <section>
             <Bw6Heading>料金について</Bw6Heading>
             <Bw6Card className="text-center">
-              <p className="text-sm font-bold">1作品</p>
-              {coop > 0 ? (
-                <>
-                  <p className="mt-1 text-sm font-bold text-navy-700/70">実質</p>
-                  <p className="text-5xl font-black text-brand-600">{yen(oneWork - coop)}</p>
-                  <p className="mt-3 text-sm leading-relaxed text-navy-700/80">
-                    出演料・Tシャツ・協力チケット3枚込みで {yen(oneWork)}。
-                    <br />
-                    協力チケット3枚をご家族・ご友人にお譲りいただくと、<Bw6Marker>実質 {yen(oneWork - coop)}</Bw6Marker>となります。
-                  </p>
-                </>
-              ) : (
-                <p className="text-5xl font-black text-brand-600">{yen(oneWork)}</p>
+              <p className="text-sm font-bold">1作品{coop > 0 ? '　実質' : ''}</p>
+              <p className="text-5xl font-black text-brand-600">{yen(coop > 0 ? oneWork - coop : oneWork)}</p>
+              <ul className="mt-4 grid grid-cols-3 gap-2">
+                {FEE_PARTS.map((f) => (
+                  <li key={f.name} className="flex flex-col items-center gap-1">
+                    <Bw6Illust name={f.name} size={64} />
+                    <span className="text-xs font-bold leading-tight">{f.label}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-navy-700/70">この3つ込みで {yen(oneWork)}</p>
+              {coop > 0 && (
+                <p className="mt-2 text-sm leading-relaxed">
+                  チケット3枚をご家族・ご友人にお譲りいただくと<Bw6Marker>実質 {yen(oneWork - coop)}</Bw6Marker>
+                </p>
               )}
               <Link href={`/bw6/fee${qs}`} className={`${ghostBtnCls} mt-4`}>
                 2作品以上・ご家族の料金はこちら
@@ -184,12 +165,6 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
             </Bw6Card>
           </section>
         )}
-
-        {/* お申し込みの流れ（料金・お支払いの決まりを3つの段に） */}
-        <section>
-          <Bw6Heading>お申し込みの流れ</Bw6Heading>
-          <Bw6MoneySteps changeCloseLabel={slashDate(s.change_close_at)} payDueLabel={slashDate(s.pay_due)} />
-        </section>
 
         {/* スペシャルナンバー */}
         <section>
