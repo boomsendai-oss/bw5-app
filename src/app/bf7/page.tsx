@@ -36,8 +36,8 @@ export const viewport = { themeColor: '#0b1b36' };
 // スタッフのログイン中だけ ?bg=i / ?bg=h1 で見比べられる
 const BF7_HERO_BGS: Record<string, string> = { i: '/bf7/hero-i.webp', h1: '/bf7/hero-h1.webp' };
 const BF7_HERO_BG: string | null = '/bf7/hero-i.webp'; // 2026-12-02 TARO「Iでいきましょう」
-// トップをニュージャックスイング版(NjsHero)にするか。TAROのOKが出たら true にする
-const BF7_NJS_DEFAULT = false;
+// トップをニュージャックスイング版(NjsHero)にする(2026-12-03 TARO「標準にして進めて」)。前の鉄板ボタン版に戻すときは false
+const BF7_NJS_DEFAULT = true;
 
 export default async function Bf7Page({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   // vol.6のFAQのうち、いつでも成り立つ質問だけを出す(料金・部門が前提のものは除く)
@@ -64,8 +64,9 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
     const bgKey = String((await searchParams).bg ?? '');
     const heroBg = (staff && BF7_HERO_BGS[bgKey]) || BF7_HERO_BG;
     const btn = staff ? String((await searchParams).btn ?? '') : '';
-    // ニュージャックスイング版(2026-12-03 TARO 案1)。TAROのOKまではスタッフが ?design=njs を付けたときだけ出す
-    const njs = BF7_NJS_DEFAULT || (staff && String((await searchParams).design ?? '') === 'njs');
+    // ニュージャックスイング版(2026-12-03 TARO 案1・標準)。スタッフは ?design=old で前の版を見比べられる
+    const design = staff ? String((await searchParams).design ?? '') : '';
+    const njs = design === 'old' ? false : BF7_NJS_DEFAULT || design === 'njs';
     return (
       <Bf7Shell>
         {preview && <Bf7PreviewBanner />}
