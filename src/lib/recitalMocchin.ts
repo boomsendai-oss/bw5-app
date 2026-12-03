@@ -58,4 +58,4 @@ export function hasMocchinCast(casts: { person_id: unknown; source: unknown; sta
 }
 
 /** マイページの「見るだけ」の1行（設計書 905・1522行） */
-export const MOCCHIN_MY_LINE = 'お支払いは MOCCHIN のページです';
+export const MOCCHIN_MY_LINE = 'MOCCHIN の作品のお支払いは、MOCCHIN のページで行います。';

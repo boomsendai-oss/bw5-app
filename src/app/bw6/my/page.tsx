@@ -6,6 +6,7 @@
 // 「お振込みのご案内」（Task 23）の金額・期限・振込先・名義の1行・年末年始の1行・振込の進みは、ここで今の値から作って渡す。
 // 開いている支払い（カードの決済の画面）がある世帯は、描く前に Stripe に聞いて合わせる。聞けなければ「ご入金を確認しています」で「払う」を出さない（R-98）。
 // 12/3 TARO「文字が多い」→ いちばん上に今の状態を絵と大きな文字で、つぎにやること1つのボタンを目立たせる（払える時は MoneyBox の中の「お支払いへ進む」）。
+// 12/3 TARO「ホーム画面に追加の案内を最初にポップアップで」→ HomeScreenGuide。/bw6/my は manifest を付けない（理由は src/app/layout.tsx）。
 // MOCCHIN（別建て fee_type='separate'）の作品は見るだけの1行（段階2 Task 22）。作品を足す・やめる・全部やめるには入れない。MOCCHIN から読んだ生年月日の空の人には生年月日の欄。
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -25,6 +26,7 @@ import { MOCCHIN_MY_LINE, hasMocchinCast } from '@/lib/recitalMocchin';
 import { BW6_BTN_SECONDARY, Bw6Band, Bw6Heading, Bw6MoneySteps, Bw6Notice, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { MoneyBox } from '@/components/recital/MoneyBox';
 import { FamilyAddForm } from './FamilyAddForm';
+import { HomeScreenGuide } from './HomeScreenGuide';
 import { InstaEditor } from './InstaEditor';
 import { MocchinBirthday } from './MocchinBirthday';
 import type { BankGuideData } from './BankGuide';
@@ -416,6 +418,11 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
           <p className="text-base leading-relaxed">クレジットカード・銀行振込のいずれも難しい場合は、公式LINEでご相談ください。</p>
           {lineButton}
         </div>
+      </section>
+
+      {/* ホーム画面に追加（12/3 TARO）。初めて開いた時の案内と同じ物を、いつでも開けるボタン */}
+      <section>
+        <HomeScreenGuide />
       </section>
     </main>
     </Bw6Page>

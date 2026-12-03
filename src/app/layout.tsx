@@ -54,6 +54,7 @@ export default function RootLayout({
                 var isBf7 = p.indexOf('/bf7') === 0;
                 var isBf6 = p.indexOf('/bf6') === 0 || isBf7;
                 var isKiosk = p.indexOf('/kiosk') === 0;
+                var isBw6My = p === '/bw6/my' || p.indexOf('/bw6/my/') === 0;
                 // 物販ページ(黒×黒Tシャツ等)は黒基調。BW5オレンジのバーが上下に出ると台無しになる
                 var isDark = isBf6 || p.indexOf('/merch') === 0;
                 var d = document, head = d.head;
@@ -90,6 +91,14 @@ export default function RootLayout({
                   add('meta', {name: 'apple-mobile-web-app-title', content: isCrew ? 'BF6 当日オペ' : 'BF6 受付'});
                   add('link', {rel: 'apple-touch-icon', href: isCrew ? '/images/icon-bf6-crew.png' : '/images/icon-bf6-checkin.png'});
                   setTitle(isCrew ? 'BF6 当日オペ' : 'BF6 受付');
+                } else if (isBw6My) {
+                  // BW6 マイページ(12/3 TARO「ホーム画面に追加の案内」)。URL に世帯の鍵(?t=…)が入っているので、
+                  // ホーム画面からは鍵つきの今の URL が開かないと意味が無い。main-manifest(start_url "/")が当たると "/" が開いてしまう。
+                  // → manifest を付けず、apple-mobile-web-app-capable も付けない(ふつうのブックマーク＝今の URL をそのまま保存)。
+                  //   鍵つきの start_url の manifest を出す案は採らない。理由: 全画面(standalone)で開くと、カードのお支払い(Stripe の画面へ移って戻る)が
+                  //   アプリの外の画面になって戻り方が変わるおそれがあり、お金の流れを変えないため。Android も「︙→ホーム画面に追加」で今の URL が入る。
+                  add('meta', {name: 'apple-mobile-web-app-title', content: 'BW6 マイページ'});
+                  add('link', {rel: 'apple-touch-icon', href: '/apple-touch-icon.png'});
                 } else if (isKiosk) {
                   // 無人物販kiosk: iPadのホーム画面登録で専用アイコン/名前+全画面(standalone)
                   add('link', {rel: 'manifest', href: '/kiosk-manifest.webmanifest'});

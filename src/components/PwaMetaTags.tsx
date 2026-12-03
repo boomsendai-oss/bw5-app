@@ -23,6 +23,10 @@ function metaForPath(pathname: string): RouteMeta | null {
   if (pathname.startsWith('/staff/backstage')) {
     return { title: 'BW5 舞台裏', icon: '/images/icon-staff-backstage.png' };
   }
+  // BW6 マイページ：世帯の鍵つきの今の URL をブックマークとして保存させる（manifest を付けない。理由は layout.tsx の起動スクリプト）
+  if (pathname === '/bw6/my' || pathname.startsWith('/bw6/my/')) {
+    return { title: 'BW6 マイページ', icon: '/apple-touch-icon.png' };
+  }
   if (pathname.startsWith('/admin')) {
     return { title: 'BW5 管理', icon: '/images/icon-admin.png' };
   }
@@ -86,7 +90,8 @@ export default function PwaMetaTags() {
       setMeta('apple-mobile-web-app-title', override!.title);
       setLink('apple-touch-icon', override!.icon);
       // Also override <title> so Android "Add to Home Screen" picks it up
-      document.title = override!.title;
+      // 同じ文字なら書き換えない（<title> の中の文字を差し替えると、再描画で React が落ちることがある・layout.tsx と同じ理由）
+      if (document.title !== override!.title) document.title = override!.title;
     }
   }, [pathname, isStandalone, override]);
 

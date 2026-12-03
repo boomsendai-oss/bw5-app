@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { parseRecitalSettings } from '../recital';
 import type { FeeRule } from '../recitalFee';
-import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, daysUntilClose } from '../recitalPublic';
+import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, daysUntilClose, coopTicketYen, feeQuick, feeRuleLines } from '../recitalPublic';
+import { quoteTry } from '../recitalFee';
 
 const r = (payer_role: 'first' | 'family', item_code: FeeRule['item_code'], nth_from: number, nth_to: number | null, unit_amount: number, qty: number, label: string, sort_order: number): FeeRule =>
   ({ payer_role, item_code, nth_from, nth_to, unit_amount, qty, label, is_tentative: 0, sort_order });
@@ -97,5 +98,37 @@ describe('daysUntilClose（締切までの日数）', () => {
     // 1/30 15:30 UTC は 1/31 0:30 JST → 当日
     expect(daysUntilClose(close, new Date('2027-01-30T15:30:00Z'))).toBe(0);
     expect(daysUntilClose(close, new Date('2027-02-01T00:00:00Z'))).toBeNull();
+  });
+});
+
+describe('料金のページの「金額を調べる」と決まりの3行（12/3 TARO）', () => {
+  it('協力チケットの金額は1人目の coop_ticket の合計', () => {
+    expect(coopTicketYen(RULES)).toBe(7500);
+    expect(coopTicketYen(RULES.filter((x) => x.item_code !== 'coop_ticket'))).toBe(0);
+  });
+  it('合計は quoteTry と同じ・実質は協力チケットの分を引いた額', () => {
+    expect(feeQuick(RULES, [1])).toEqual({ total: 26500, coop: 7500, net: 19000 });
+    expect(feeQuick(RULES, [2, 1]).total).toBe(quoteTry(RULES, [2, 1]).total);
+    expect(feeQuick(RULES, [2, 1])).toEqual({ total: 37500, coop: 7500, net: 30000 });
+    expect(feeQuick(RULES, [1, 1, 1, 1])).toEqual({ total: 50500, coop: 7500, net: 43000 });
+    expect(feeQuick(RULES, [5, 5, 5, 5]).total).toBe(quoteTry(RULES, [5, 5, 5, 5]).total);
+  });
+  it('作品の数がおかしい時は quoteTry と同じく throw', () => {
+    expect(() => feeQuick(RULES, [6])).toThrow();
+  });
+  it('決まりの3行は料金の規則から出す（同じ足し分が続く所は1つに）', () => {
+    const t = feeTableFromRules(RULES, 5);
+    expect(feeRuleLines(t, coopTicketYen(RULES))).toEqual([
+      '1人目は、1作品 26,500円です。2作品目は +6,000円、3作品目からは1作品ごとに +3,000円です。',
+      'ご家族の2人目からは、1作品 8,000円です。2作品目からは1作品ごとに +3,000円です。',
+      '1人目の金額には、協力チケット3枚（7,500円分）がふくまれます。',
+    ]);
+  });
+  it('協力チケットが無ければ3行目を出さない・足し分が同じなら1つにまとめる', () => {
+    const t = { first: [20000, 23000, 26000], familyFirst: 8000, familyAdd: 3000, examples: [] };
+    expect(feeRuleLines(t, 0)).toEqual([
+      '1人目は、1作品 20,000円です。2作品目からは1作品ごとに +3,000円です。',
+      'ご家族の2人目からは、1作品 8,000円です。2作品目からは1作品ごとに +3,000円です。',
+    ]);
   });
 });

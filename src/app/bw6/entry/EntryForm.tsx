@@ -474,14 +474,14 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <p className="text-base font-black">お申し込みの前に</p>
           {/* 12/3 TARO：3つの点を絵つきの行に */}
           <div className="space-y-4">
-            <Bw6IconRow name="pay" title={<>お申し込みの時点では<Bw6Marker>お支払いはありません</Bw6Marker></>}>
+            <Bw6IconRow name="pay" title={<>お申し込みの時点では、<Bw6Marker>お支払いはありません</Bw6Marker>。</>}>
               お支払い期限：{slashDate(st.payDue)}
             </Bw6IconRow>
-            <Bw6IconRow name="family" title={<>ごきょうだい・ご家族は<Bw6Marker>1回でまとめて</Bw6Marker></>}>
-              1回のお申し込みで、まとめてご登録ください
+            <Bw6IconRow name="family" title={<>ごきょうだい・ご家族は、<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください。</>}>
+              別々にお申し込みいただくと、ご家族の料金が適用されません。
             </Bw6IconRow>
-            <Bw6IconRow name="apply" title="途中でやめても、続きから再開できます">
-              金額は、送信前に画面でご確認いただけます
+            <Bw6IconRow name="apply" title="途中でやめても、続きから再開できます。">
+              金額は、送信前に画面でご確認いただけます。
             </Bw6IconRow>
           </div>
           <Link href={`/bw6/guide${qs}`} className="inline-block text-sm font-bold text-navy-700 underline">

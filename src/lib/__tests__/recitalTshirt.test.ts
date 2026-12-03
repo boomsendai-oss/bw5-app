@@ -24,6 +24,6 @@ describe('BW6 の記念Tシャツ', () => {
     expect(BW6_TSHIRT_CHART.find((r) => r.size === '2XL')).toEqual({ size: '2XL', length: 81, width: 63, shoulder: 57, sleeve: 25 });
   });
   it('何のためのTシャツかの文', () => {
-    expect(BW6_TSHIRT_PURPOSE).toBe('エンディングで出演者みんなで着る、BW6の記念Tシャツです。最後のカーテンコールも、このTシャツで。出演料に1枚ふくまれます。');
+    expect(BW6_TSHIRT_PURPOSE).toBe('出演者全員に、発表会の記念Tシャツを1枚お渡しします（出演料にふくまれます）。本番のエンディングで、全員で着用します。');
   });
 });

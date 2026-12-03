@@ -91,7 +91,7 @@ export function Bw6IconRow({ name, title, children, size = 64 }: { name: Bw6Illu
 export function Bw6More({ children, label = 'くわしく' }: { children: ReactNode; label?: string }) {
   return (
     <details className="group mt-2 text-sm">
-      <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 font-bold text-brand-700 print:hidden [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 font-bold text-brand-700 print:hidden [&::-webkit-details-marker]:hidden">
         <span aria-hidden className="inline-block text-xs transition-transform group-open:rotate-90">▶</span>
         {label}
       </summary>
@@ -125,16 +125,16 @@ export function Bw6RoadSteps({
     <Bw6Card>
       <ol className="space-y-5">
         <Bw6ArtStep no={1} name="apply" when={`〜${entryCloseLabel}`} title="申し込む">
-          <Bw6Marker>今はお支払いはありません</Bw6Marker>
+          <Bw6Marker>お申し込みの時点でのお支払いはありません。</Bw6Marker>
         </Bw6ArtStep>
         <Bw6ArtStep no={2} name="calendar" when={`${changeCloseLabel}まで`} title="出る作品を決める">
-          作品の追加・取り消しはマイページから
+          作品の追加・取り消しは、マイページでできます。
         </Bw6ArtStep>
         <Bw6ArtStep no={3} name="pay" when={`${payDueLabel}まで`} title="お支払い">
-          お支払いの確認で「お申し込み完了」
+          お支払いの確認をもって「お申し込み完了」となります。
         </Bw6ArtStep>
         <Bw6ArtStep no={4} name="stage" when={showLabel} title="本番">
-          <Bw6Marker>当日は終日のご予定を空けておいてください</Bw6Marker>
+          <Bw6Marker>当日は終日のご予定を空けておいてください。</Bw6Marker>
         </Bw6ArtStep>
       </ol>
       <p className="mt-4 rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-navy-700/80">

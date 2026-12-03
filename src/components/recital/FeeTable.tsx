@@ -1,5 +1,5 @@
 // BW6 発表会の料金の早見（表だけ。04 4-2「料金の早見に書くこと」）。数は feeTableFromRules（料金の規則）から。
-// 「金額を試す」は段階2で作る。
+// 12/3 TARO：料金のページでは「くわしい料金表」として たたんで出す（上は「金額を調べる」）。
 // 12/3 TARO「文字が多い」→ 表の上に協力チケットの絵と1行。お支払いの説明は短い箇条に。
 import { Bw6IconRow } from '@/components/recital/Bw6Look';
 import { jpDate, yenJa, type FeeTableData } from '@/lib/recitalPublic';
@@ -11,8 +11,8 @@ export function FeeTable({ table, payDue, extraCostsText }: { table: FeeTableDat
   const n = table.first.length;
   return (
     <section className="space-y-5 text-sm leading-relaxed text-navy-700">
-      <Bw6IconRow name="tickets" title="協力チケットは1家族3枚。ご家族・ご友人にお譲りください。">
-        発表会に入場いただけるチケットです
+      <Bw6IconRow name="tickets" title="協力チケットを、1家族に3枚お渡しします。">
+        発表会に入場いただけるチケットです。ご家族・ご友人にお譲りください。
       </Bw6IconRow>
       <div>
         <h3 className="mb-2 text-base font-bold">1人目</h3>

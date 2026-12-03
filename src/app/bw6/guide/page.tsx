@@ -3,13 +3,14 @@
 // 文は設計書 7-9 の表の11行のまま（7-6：問いかけの見出し・チェックの列挙・あおる言い方は使わない）。
 // 見た目は 11/22 TARO の指摘（文字の羅列で読む気にならない／読みやすさ重視）で、カードと大きな見出しに作り直した。
 // 12/3 TARO「文字が多い」→ 合う絵があるカードは絵に替え、見出し＋1〜2行にして残りは「くわしく」で開く（文は消さない）。
+// 12/3 TARO（2回目）→ 見える所は申し込む前に要る3つだけ。残りは「そのほかの決まり」1つにたたむ。
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Bw6Card, Bw6Heading, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
+import { Bw6Card, Bw6Heading, Bw6Illust, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { FeeTable } from '@/components/recital/FeeTable';
 import { listFeeRules } from '@/lib/recitalDb';
 import { laterAddLine } from '@/lib/recitalEntryForm';
-import { feeTableFromRules, jpDate, slashDate } from '@/lib/recitalPublic';
+import { BW6_PUBLISH_LINE, feeTableFromRules, jpDate, slashDate } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from '../context';
 import PrintButton from './PrintButton';
 
@@ -34,6 +35,16 @@ function Item({ art, mark, title, children, more }: { art?: Bw6IllustName; mark?
         </div>
       </div>
     </Bw6Card>
+  );
+}
+
+/** 「そのほかの決まり」の中の1項目（小さな見出し＋文） */
+function Rule({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="border-t border-sand-200 pt-3 first:border-t-0 first:pt-1">
+      <h3 className="text-base font-black leading-snug text-navy-700">{title}</h3>
+      <div className="mt-1 space-y-1">{children}</div>
+    </div>
   );
 }
 
@@ -72,75 +83,76 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
           <Bw6MoneySteps changeCloseLabel={slashDate(s.change_close_at)} payDueLabel={slashDate(s.pay_due)} />
         </section>
 
+        {/* 12/3 TARO「全部このボリュームでここで示しておくべき？」→ 申し込む前に要る3つだけを見出し＋1行で見せる。
+            残り（出演いただける方・合同・中止・そのほかの費用・振付を見てから決めたい方 など）は「そのほかの決まり」にたたむ（文は消さない） */}
         <section className="space-y-3">
-          <Bw6Heading>ご確認いただきたいこと</Bw6Heading>
-
-          {/* 2 振りを見てから決めたい人（5-12 と同じ文） */}
-          <Item art="calendar" title="振付を見てから出演を決めたい方">
-            <p>
-              <Bw6Marker>出演が決まっている作品で、お申し込みください。</Bw6Marker>
-            </p>
-            <p>{laterAddLine(s.change_close_at)}</p>
-          </Item>
+          <Bw6Heading>お申し込みの前にご確認ください</Bw6Heading>
 
           {/* 9 家族（フォームのはじめと同じ文） */}
-          <Item art="family" title="ごきょうだい・ご家族">
-            <p>
-              ごきょうだい・ご家族は、<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください。
-            </p>
+          <Item art="family" title="ごきょうだい・ご家族は、1回のお申し込みでまとめてご登録ください">
             <p>別々にお申し込みいただくと、ご家族の料金が適用されません。</p>
           </Item>
 
-          {/* 7 出られる人（7-9 の文のまま） */}
-          <Item art="practice" title="出演いただける方">
-            <p>12月11日（金）より後にご入会の方も、お申し込みいただけます。</p>
-          </Item>
-
           {/* 8 払い方（5-6 の一言と同じ） */}
-          <Item art="pay" title="お支払いの方法" more={<p>いずれのお支払い方法も難しい場合は、公式LINEでご相談ください。</p>}>
-            <p>
-              クレジットカードまたは銀行振込で、<Bw6Marker>{jpDate(s.pay_due)}まで</Bw6Marker>にお願いいたします。
-            </p>
-            <p>銀行振込の手数料は、お客様のご負担となります。</p>
+          <Item art="pay" title={`お支払いは${jpDate(s.pay_due)}までです`}>
+            <p>クレジットカードまたは銀行振込でお支払いください。銀行振込の手数料は、お客様のご負担となります。</p>
           </Item>
 
-          {/* 3 合同 */}
-          <Item art="together" title="合同の作品">
-            <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
+          {/* 4・5・6 名前と写真・SNS・載せられないとき（くわしくは下の「そのほかの決まり」） */}
+          <Item art="camera" title="お名前・写真・映像の掲載について">
+            <p>{BW6_PUBLISH_LINE}</p>
           </Item>
 
-          {/* 10 なくなった作品（短い5行の5つめ） */}
-          <Item mark="↩️" title="作品が中止となった場合">
-            <p>スクールの都合により作品が中止となった場合は、その分をご返金いたします。</p>
-          </Item>
-
-          {/* 4・5・6 名前と写真・SNS・載せられないとき */}
-          <Item
-            art="camera"
-            title="お名前・写真・映像の掲載について"
-            more={
-              <>
+          <Bw6Card className="break-inside-avoid">
+            <Bw6More label="そのほかの決まり">
+              <Rule title="振付を見てから出演を決めたい方">
+                <p>出演が決まっている作品で、お申し込みください。</p>
+                <p>{laterAddLine(s.change_close_at)}</p>
+              </Rule>
+              {/* 7 出られる人（7-9 の文のまま） */}
+              <Rule title="出演いただける方">
+                <p>12月11日（金）より後にご入会の方も、お申し込みいただけます。</p>
+              </Rule>
+              {/* 3 合同 */}
+              <Rule title="合同の作品">
+                <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
+              </Rule>
+              {/* 10 なくなった作品（短い5行の5つめ） */}
+              <Rule title="作品が中止となった場合">
+                <p>スクールの都合により作品が中止となった場合は、その分をご返金いたします。</p>
+              </Rule>
+              <Rule title="お支払いが難しい場合">
+                <p>いずれのお支払い方法も難しい場合は、公式LINEでご相談ください。</p>
+              </Rule>
+              <Rule title="お名前・写真・映像の使い方">
                 <p>お名前は、パンフレットとエンドロールに掲載します。写真・映像は、パンフレット、当日会場で上映する映像、記録映像に使用します。</p>
                 <p>発表会の写真・映像は、スクールのSNS（Instagram など）でも使用させていただきます。</p>
-              </>
-            }
-          >
-            <p>お名前・写真・映像を、パンフレットや映像、スクールのSNSに使用します。</p>
-            <p>掲載を控えたいご事情がある場合は、公式LINEでご相談ください。</p>
-          </Item>
-
-          {/* 11 このほかにかかるもの（設定 extra_costs_text。空のあいだは出さない） */}
-          {s.extra_costs_text.trim() !== '' && (
-            <Item mark="🧾" title="そのほかの費用">
-              <p className="whitespace-pre-wrap">{s.extra_costs_text}</p>
-            </Item>
-          )}
+              </Rule>
+              {/* 11 このほかにかかるもの（設定 extra_costs_text。空のあいだは出さない） */}
+              {s.extra_costs_text.trim() !== '' && (
+                <Rule title="そのほかの費用">
+                  <p className="whitespace-pre-wrap">{s.extra_costs_text}</p>
+                </Rule>
+              )}
+            </Bw6More>
+          </Bw6Card>
         </section>
 
-        {/* 料金の早見（このほかにかかるものは上に出したので、ここでは重ねない） */}
+        {/* 料金表（金額は料金のページの「金額を調べる」で。表はたたむ。このほかにかかるものは上に出したので、ここでは重ねない） */}
         <section className="break-inside-avoid">
-          <Bw6Heading>料金表</Bw6Heading>
-          <Bw6Card>{table ? <FeeTable table={table} payDue={s.pay_due} extraCostsText="" /> : <p className="text-sm">準備中です</p>}</Bw6Card>
+          <Bw6Heading>料金</Bw6Heading>
+          <Bw6Card className="space-y-2">
+            <Link href={`/bw6/fee${qs}`} className="block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700 print:hidden">
+              金額を調べる（料金のページ）
+            </Link>
+            {table ? (
+              <Bw6More label="料金表を見る">
+                <FeeTable table={table} payDue={s.pay_due} extraCostsText="" />
+              </Bw6More>
+            ) : (
+              <p className="text-sm">準備中です</p>
+            )}
+          </Bw6Card>
         </section>
 
         <Link href={`/bw6${qs}`} className="block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700 print:hidden">

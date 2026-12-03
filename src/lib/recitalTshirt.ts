@@ -6,7 +6,7 @@
 export const BW6_TSHIRT_SIZES_DEFAULT = '130,140,150,S,M,L,XL,2XL';
 
 /** 申込フォームとマイページの Tシャツの所に出す、何のためのTシャツかの文 */
-export const BW6_TSHIRT_PURPOSE = 'エンディングで出演者みんなで着る、BW6の記念Tシャツです。最後のカーテンコールも、このTシャツで。出演料に1枚ふくまれます。';
+export const BW6_TSHIRT_PURPOSE = '出演者全員に、発表会の記念Tシャツを1枚お渡しします（出演料にふくまれます）。本番のエンディングで、全員で着用します。';
 
 /** サイズ表の下の一言 */
 export const BW6_TSHIRT_CHART_NOTE = 'ユナイテッドアスレ 5001（5.6オンス）。数字はめやすです（多少の誤差があります）。';

@@ -3,6 +3,7 @@
 // ⚠️ 公開Server Actions(認証なし)。理由: BW6 発表会の料金の早見の「金額を試す」を家庭がだれでも使えるため。
 // 料金の規則を読むだけ。DB には書かない。連打よけは IP ごと。鍵は bw6:quote:<IP>（申込の確かめ bw6:precheck:<IP> の枠と分ける）。上限は RECITAL_RATE.precheck と同じ値。
 // eventKey は checkPublicEventKey で確かめる（試しの発表会は鍵 pv が合う時だけ）。
+// 12/3 TARO の直しで、料金のページの「金額を調べる」（FeeQuick）は画面の中で同じ quoteTry を使うようになり、ここは今は呼ばれない（試験のため残す）。
 import { headers } from 'next/headers';
 import { checkRateLimit } from '@/lib/eventAuth';
 import { RECITAL_RATE } from '@/lib/recital';

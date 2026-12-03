@@ -7,7 +7,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6Marker, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
-import { daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
+import { coopTicketYen, daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +42,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
   }
   const rules = await listFeeRules(ctx.eventKey);
   const table = rules.length > 0 ? feeTableFromRules(rules, s.max_works_per_person) : null;
-  const coop = rules.filter((r) => r.payer_role === 'first' && r.item_code === 'coop_ticket').reduce((a, r) => a + r.unit_amount * r.qty, 0);
+  const coop = coopTicketYen(rules);
   const oneWork = table?.first[0] ?? null;
   const show = bigDate(event.show_date);
   const daysLeft = phase === 'open' ? daysUntilClose(s.entry_close_at, new Date(ctx.nowMs)) : null;
@@ -61,7 +61,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
   } else {
     entryArea = (
       <div className={noticeCls}>
-        受付は終了しました。ご相談は
+        受付は終了しました。ご相談は、
         {s.line_url ? (
           <a href={s.line_url} target="_blank" rel="noreferrer noopener" className="underline">
             公式LINE
@@ -69,7 +69,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
         ) : (
           '公式LINE'
         )}
-        へ
+        でお知らせください。
       </div>
     );
   }
@@ -153,10 +153,10 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-xs text-navy-700/70">この3つ込みで {yen(oneWork)}</p>
+              <p className="mt-2 text-xs text-navy-700/70">この3つを合わせて {yen(oneWork)}です。</p>
               {coop > 0 && (
                 <p className="mt-2 text-sm leading-relaxed">
-                  チケット3枚をご家族・ご友人にお譲りいただくと<Bw6Marker>実質 {yen(oneWork - coop)}</Bw6Marker>
+                  チケット3枚をご家族・ご友人にお譲りいただくと、<Bw6Marker>実質 {yen(oneWork - coop)}</Bw6Marker>です。
                 </p>
               )}
               <Link href={`/bw6/fee${qs}`} className={`${ghostBtnCls} mt-4`}>
@@ -174,7 +174,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
               <Image src="/bw6/mocchin-cut.webp" alt="" width={132} height={400} className="absolute -bottom-6 right-0 h-48 w-auto opacity-90" />
               <div className="relative max-w-[62%]">
                 <p className="text-xs font-bold text-brand-300">by MOCCHIN</p>
-                <p className="mt-1 text-xl font-black leading-snug">D&apos;OAMのMOCCHINさんが振付する特別な作品</p>
+                <p className="mt-1 text-xl font-black leading-snug">D&apos;OAMのMOCCHINさんが振付する作品です。</p>
                 <p className="mt-2 text-sm text-white/85">クラスの作品とは別に、お申し込みが必要です。</p>
                 <p className="mt-3 text-sm font-bold underline">詳細はこちら</p>
               </div>

@@ -28,7 +28,7 @@ export default async function Bw6EntryPage({ searchParams }: { searchParams: Pro
     else {
       body = (
         <>
-          受付は終了しました。ご相談は
+          受付は終了しました。ご相談は、
           {s.line_url ? (
             <a href={s.line_url} target="_blank" rel="noreferrer noopener" className="underline">
               公式LINE
@@ -36,7 +36,7 @@ export default async function Bw6EntryPage({ searchParams }: { searchParams: Pro
           ) : (
             '公式LINE'
           )}
-          へ
+          でお知らせください。
         </>
       );
     }

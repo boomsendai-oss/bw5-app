@@ -10,7 +10,7 @@ export function TshirtPurpose({ className = '' }: { className?: string }) {
   return (
     <div className={`space-y-1 text-sm leading-relaxed text-navy-700 ${className}`}>
       <p>{BW6_TSHIRT_PURPOSE}</p>
-      <p className="text-navy-700/70">色は、デザインが決まり次第お知らせします</p>
+      <p className="text-navy-700/70">色は、デザインが決まり次第お知らせします。</p>
     </div>
   );
 }

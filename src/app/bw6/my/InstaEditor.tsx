@@ -5,6 +5,7 @@
 // 受け取るのは鍵・人の id と名前とインスタだけ（R-66）。
 import { useState, useTransition } from 'react';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
+import { BW6_PUBLISH_LINE } from '@/lib/recitalPublic';
 import { updateInstaAction } from './actions';
 
 type Person = { id: number; name: string; insta: string | null };
@@ -70,8 +71,8 @@ export function InstaEditor({ token, people, readOnly }: { token: string; people
         <PersonRow key={p.id} token={token} p={p} readOnly={readOnly} />
       ))}
       <div className="space-y-1 border-t border-sand-200 pt-3 text-xs leading-relaxed">
-        <p>お名前は、パンフレットとエンドロールに掲載します。写真・映像は、パンフレット、当日会場で上映する映像、記録映像に使用します。</p>
-        <p>発表会の写真・映像は、スクールのSNS（Instagram など）でも使用させていただきます。ご事情のある方は、公式LINEでお知らせください。</p>
+        {/* 12/3 TARO：ご案内（/bw6/guide）の短い文に寄せた。くわしい文はご案内の「そのほかの決まり」 */}
+        <p>{BW6_PUBLISH_LINE}</p>
       </div>
     </section>
   );
