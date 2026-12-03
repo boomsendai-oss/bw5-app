@@ -10,6 +10,7 @@ import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import { BF7_TIMES } from '@/lib/bf7';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
+import Bf7NjsHero from './NjsHero';
 import { plateBlueCls, plateDarkCls, plateTicketCls, plateListCls, bf7PlateVars } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
@@ -49,6 +50,7 @@ export default function Bf7StartedView({
   showCast,
   heroBg,
   btn,
+  njs = false,
 }: {
   settings: Bf7Settings;
   entryOpen: boolean;
@@ -62,10 +64,16 @@ export default function Bf7StartedView({
   heroBg: string | null;
   /** ボタンの素材の候補(a〜d) */
   btn: string;
+  /** ニュージャックスイング版のトップ(NjsHero)で出すか(2026-12-03 TARO 案1) */
+  njs?: boolean;
 }) {
   const p = settings.pricing;
   return (
     <div style={bf7PlateVars(btn) as CSSProperties}>
+      {njs ? (
+        <Bf7NjsHero entryOpen={entryOpen} ticketOpen={ticketOpen} />
+      ) : (
+        <>
       {/* ヒーロー(背景画像があれば、ロゴの後ろに敷いて下を黒へなじませる) */}
       <div className="relative overflow-hidden px-4 pb-2 pt-10">
         {heroBg && (
@@ -126,6 +134,8 @@ export default function Bf7StartedView({
         </div>
         </div>
       </div>
+        </>
+      )}
 
       <div className="space-y-4 px-4 pt-6">
         <Card title="開催案内">
