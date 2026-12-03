@@ -161,3 +161,51 @@ export function doneScreen(x: {
   }
   return { lines, button };
 }
+
+const WEEKDAY_CHARS = ['月', '火', '水', '木', '金', '土', '日'] as const;
+
+/**
+ * 作品の時間帯（slotLabel。スタッフが手で書く文字）から曜日を取り出す（12/3 TARO：曜日のボタンで選べるように）。
+ * 「月曜」「(月)」「（月）」「月 17:00」「月・水」などの形を読む。取れなければ空。月火水木金土日の順に並べ、重ねない。
+ * 「12月」のように数字のあとの「月」は曜日とみなさない。
+ */
+export function workWeekdays(label: string): string[] {
+  const s = label ?? '';
+  const found = new Set<string>();
+  const cls = '[月火水木金土日]';
+  for (const m of s.matchAll(new RegExp(`(${cls})曜`, 'gu'))) found.add(m[1]);
+  for (const m of s.matchAll(new RegExp(`[(（](${cls})[)）]`, 'gu'))) found.add(m[1]);
+  // 区切り（行頭・空白・「・」「/」「、」「,」）にはさまれた1文字
+  const sep = '[\\s・/／、,，]';
+  for (const m of s.matchAll(new RegExp(`(?:^|${sep})(${cls})(?=${sep}|$)`, 'gu'))) found.add(m[1]);
+  return WEEKDAY_CHARS.filter((d) => found.has(d));
+}
+
+/**
+ * 作品を曜日ごとに分ける（画面3の「すべて」の並べ方）。曜日は月→日の順、作品は元の順。
+ * 曜日が2つ以上ある作品は最初の曜日の所にだけ出す。曜日のない作品は最後の「そのほか」（day = ''）。
+ */
+export function groupWorksByWeekday<T extends { slotLabel: string }>(works: T[]): { day: string; works: T[] }[] {
+  const by = new Map<string, T[]>();
+  for (const w of works) {
+    const day = workWeekdays(w.slotLabel)[0] ?? '';
+    by.set(day, [...(by.get(day) ?? []), w]);
+  }
+  const order = [...WEEKDAY_CHARS, ''];
+  return order.filter((d) => by.has(d)).map((d) => ({ day: d, works: by.get(d)! }));
+}
+
+/** 欄の名前の前に「people.0.」などを付ける（画面に全員を並べるので、エラーを人ごとに持つ） */
+export function prefixErrors(e: Record<string, string>, prefix: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(e).map(([k, v]) => [`${prefix}${k}`, v]));
+}
+
+/** 出演者の画面で、まだ何も入れていない人か（人数を減らすとき、確かめずに消してよいか） */
+export function isBlankPerson(p: DraftPerson): boolean {
+  return (
+    !p.sameAsContact &&
+    [p.lastName, p.firstName, p.lastKana, p.firstKana, p.birthday, p.instaHandle].every((v) => (v ?? '').trim() === '') &&
+    Object.keys(p.works).length === 0 &&
+    p.tshirtSize === null
+  );
+}

@@ -1,6 +1,6 @@
 // src/lib/__tests__/recitalEntryForm.test.ts
 import { describe, it, expect } from 'vitest';
-import { toKatakana, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
+import { toKatakana, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, workWeekdays, groupWorksByWeekday, prefixErrors, isBlankPerson, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
 
 const person = (over: Partial<DraftPerson> = {}): DraftPerson => ({
   tempId: 'p1', sameAsContact: false, lastName: '山田', firstName: '花子', lastKana: 'ヤマダ', firstKana: 'ハナコ',
@@ -94,4 +94,29 @@ describe('画面7（04 4-2 の世帯ごとのちがい）', () => {
   it('合計0円で「出る」がある', () => {
     expect(doneScreen({ ...base, view: 'complete', total: 0, gate: 'open' })).toEqual({ lines: ['お申し込みが完了しました。お支払いはありません。'], button: 'マイページを見る' });
   });
+});
+
+describe('作品の曜日（12/3 TARO 曜日のボタン）', () => {
+  it('「月曜」', () => expect(workWeekdays('月曜 17:00 長町')).toEqual(['月']));
+  it('「(火)」', () => expect(workWeekdays('(火)18:30 本校')).toEqual(['火']));
+  it('「（水）」', () => expect(workWeekdays('（水）19:00')).toEqual(['水']));
+  it('「木 」', () => expect(workWeekdays('木 17:00 長町')).toEqual(['木']));
+  it('2つの曜日は月→日の順', () => expect(workWeekdays('土・月 10:00')).toEqual(['月', '土']));
+  it('「12月」の月は曜日にしない', () => expect(workWeekdays('12月 本校')).toEqual([]));
+  it('空・取れない時は空', () => {
+    expect(workWeekdays('')).toEqual([]);
+    expect(workWeekdays('本校 キッズ')).toEqual([]);
+  });
+  it('曜日ごとに分け、曜日のない作品は最後の「そのほか」', () => {
+    const g = groupWorksByWeekday([
+      { id: 1, slotLabel: '(土)10:00' }, { id: 2, slotLabel: '' }, { id: 3, slotLabel: '月曜 17:00' }, { id: 4, slotLabel: '月・水' },
+    ]);
+    expect(g.map((x) => [x.day, x.works.map((w) => w.id)])).toEqual([['月', [3, 4]], ['土', [1]], ['', [2]]]);
+  });
+});
+
+describe('エラーの前置き・空の人', () => {
+  it('前置きを付ける', () => expect(prefixErrors({ lastName: 'x' }, 'people.1.')).toEqual({ 'people.1.lastName': 'x' }));
+  it('何も入れていない人は空', () => expect(isBlankPerson(person({ lastName: '', firstName: '', lastKana: '', firstKana: '', birthday: '', works: {} }))).toBe(true));
+  it('名前があれば空ではない', () => expect(isBlankPerson(person({ works: {} }))).toBe(false));
 });

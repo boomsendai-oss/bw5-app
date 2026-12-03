@@ -14,9 +14,13 @@ import {
   doneScreen,
   draftToSubmission,
   entryStepErrors,
+  groupWorksByWeekday,
+  isBlankPerson,
   laterAddLine,
+  prefixErrors,
   toKatakana,
   workCountNotice,
+  workWeekdays,
   type DraftPerson,
   type EntryDraft,
 } from '@/lib/recitalEntryForm';
@@ -47,8 +51,14 @@ const stopCls = 'rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-sm f
 const errCls = 'mt-1.5 block text-sm font-bold text-red-700';
 const leadCls = 'space-y-1 text-sm leading-relaxed text-navy-700/80';
 /** 段の名前（進み具合の表示に出す） */
-const STEP_LABEL: Record<Step, string> = { 0: 'はじめに', 1: 'ご連絡先', 2: '出演者', 3: '出演作品の選択', 4: 'Tシャツ', 5: '金額のご確認', 6: '確認と同意', 7: '受付完了' };
-const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
+const STEP_LABEL: Record<Step, string> = { 0: 'はじめに', 1: '保護者の方のご連絡先', 2: '出演者', 3: '出演作品の選択', 4: 'Tシャツ', 5: '金額のご確認', 6: '確認と同意', 7: '受付完了' };
+const MAX_PEOPLE = 4;
+const SAMPLE_FIRST = [['ひなた', 'ヒナタ'], ['そら', 'ソラ'], ['ゆい', 'ユイ'], ['はると', 'ハルト']];
+/** 押して選ぶボタン（料金のページの「金額を調べる」と同じ形） */
+const chipCls = (on: boolean) =>
+  `min-h-12 min-w-12 flex-1 rounded-xl border-2 px-2 text-lg font-black tabular-nums ${
+    on ? 'border-brand-600 bg-brand-600 text-white' : 'border-sand-300 bg-white text-navy-700'
+  }`;
 const STOP_SAME_EMAIL = 'すでにお申し込みがあります。マイページのURLをメールでお送りしました。';
 const SAME_PHONE_LINE = 'ご家族のお申し込みが、すでにあります。マイページをご確認ください。';
 const SAME_PERSON_LINE = '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。';
@@ -113,7 +123,7 @@ function Field({ label, hint, error, optional, children }: { label: string; hint
       </span>
       {hint && <span className="mt-0.5 block text-sm leading-relaxed text-navy-700/70">{hint}</span>}
       <span className="mt-1.5 block">{children}</span>
-      {error && <span className={errCls}>{error}</span>}
+      {error && <span className={errCls} data-err>{error}</span>}
     </label>
   );
 }
@@ -249,17 +259,21 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     if (pi !== undefined) setPersonIdx(pi);
     setStep(s);
   };
-  const err = (k: string, prefix: string) => errors[k] ?? serverErrors[`${prefix}${k}`];
+  // エラーは「contact.姓」「people.0.姓」のように前置きつきで持つ（出演者の画面に全員を並べるため。サーバの答えと同じ形）
+  const err = (k: string) => errors[k] ?? serverErrors[k];
+  /** 最初のエラーの所までスクロール（描いたあとに） */
+  const scrollToFirstError = () =>
+    setTimeout(() => document.querySelector('[data-err]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
 
   const hasIn = draft.people.some((p) => Object.values(p.works).includes('in'));
   const pos = step <= 4 ? step : hasTshirt ? step : step - 1;
 
   // ---------- 画面1 → 2 ----------
   async function nextFrom1() {
-    const e = entryStepErrors(1, draft, 0, ctx);
+    const e = prefixErrors(entryStepErrors(1, draft, 0, ctx), 'contact.');
     setErrors(e);
     setMsg(null);
-    if (Object.keys(e).length > 0) return;
+    if (Object.keys(e).length > 0) { scrollToFirstError(); return; }
     setBusy(true);
     try {
       const r = await precheckEntryAction(eventKey, pv, { email: draft.contact.email, phone: '', people: [] });
@@ -286,33 +300,48 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     go(1);
   }
 
-  // ---------- 画面2・3 ----------
+  // ---------- 画面2（出演者を全員）・画面3（人ごとに作品） ----------
+  /** 出演者の画面の全員ぶんの確かめ（前置きつき） */
+  const step2Errors = () =>
+    Object.assign({}, ...draft.people.map((_, i) => prefixErrors(entryStepErrors(2, draft, i, ctx), `people.${i}.`))) as Record<string, string>;
   function nextFrom2() {
-    const e = entryStepErrors(2, draft, personIdx, ctx);
+    const e = step2Errors();
     setErrors(e);
-    if (Object.keys(e).length === 0) go(3);
+    if (Object.keys(e).length > 0) { scrollToFirstError(); return; }
+    go(3, 0);
   }
-  function backFrom2() {
-    if (personIdx === 0) go(1);
-    else go(3, personIdx - 1);
-  }
-  function removePerson() {
-    const idx = personIdx;
-    setDraft((d) => ({ ...d, people: d.people.filter((_, i) => i !== idx) }));
-    go(3, Math.max(0, idx - 1));
-  }
-  function addPerson() {
-    const e = entryStepErrors(3, draft, personIdx, ctx);
-    setErrors(e);
-    if (Object.keys(e).length > 0) return;
-    const nextIdx = draft.people.length;
-    setDraft((d) => ({ ...d, people: [...d.people, newPerson()] }));
-    go(2, nextIdx);
+  /** ご家族で何人出演するか。減らすときは後ろの人から消す（入力ずみなら一言確かめる） */
+  function setPeopleCount(n: number) {
+    const cur = draft.people.length;
+    if (n === cur) return;
+    if (n > cur) {
+      setDraft((d) => ({ ...d, people: [...d.people, ...Array.from({ length: n - d.people.length }, newPerson)] }));
+      return;
+    }
+    const removed = draft.people.slice(n);
+    if (removed.some((x) => !isBlankPerson(x))) {
+      const names = removed.map((x, k) => (isBlankPerson(x) ? `${n + k + 1}人目` : `${personName(draft, x)}さん`)).join('・');
+      if (!window.confirm(`${names}の入力内容を消して、${n}人にします。よろしいですか？`)) return;
+    }
+    setDraft((d) => ({ ...d, people: d.people.slice(0, n) }));
+    setErrors({});
+    setPersonIdx((i) => Math.min(i, n - 1));
   }
   function nextFrom3() {
-    const e = entryStepErrors(3, draft, personIdx, ctx);
+    const e = prefixErrors(entryStepErrors(3, draft, personIdx, ctx), `people.${personIdx}.`);
     setErrors(e);
-    if (Object.keys(e).length === 0) go(hasTshirt ? 4 : 5);
+    if (Object.keys(e).length > 0) { scrollToFirstError(); return; }
+    if (personIdx < draft.people.length - 1) { go(3, personIdx + 1); return; }
+    // 最後の人：上の名前から飛ばした人がいれば、その人へ戻す
+    for (let i = 0; i < draft.people.length; i++) {
+      const ei = prefixErrors(entryStepErrors(3, draft, i, ctx), `people.${i}.`);
+      if (Object.keys(ei).length > 0) { go(3, i); setErrors(ei); return; }
+    }
+    go(hasTshirt ? 4 : 5);
+  }
+  function backFrom3() {
+    if (personIdx > 0) go(3, personIdx - 1);
+    else go(2);
   }
   function setWork(workId: number, v: 'in' | 'out') {
     updatePerson(personIdx, (p) => {
@@ -340,7 +369,13 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         },
       }));
     } else if (step === 2) {
-      updatePerson(personIdx, (x) => ({ ...x, sameAsContact: false, lastName: '試し', firstName: 'ひなた', lastKana: 'タメシ', firstKana: 'ヒナタ', birthday: '2015-04-01' }));
+      setDraft((d) => ({
+        ...d,
+        people: d.people.map((x, i) => ({
+          ...x, sameAsContact: false, lastName: '試し', firstName: SAMPLE_FIRST[i % SAMPLE_FIRST.length][0],
+          lastKana: 'タメシ', firstKana: SAMPLE_FIRST[i % SAMPLE_FIRST.length][1], birthday: `${2015 + i}-04-01`,
+        })),
+      }));
     } else if (step === 3) {
       const w = works.find((x) => x.status === 'open');
       if (w) setWork(w.id, 'in');
@@ -358,13 +393,13 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   // ---------- 送る ----------
   /** 全部の画面の確かめをやり直す（下書きから戻った時など）。止まった画面へ行く */
   function allChecksOk(): boolean {
-    const e1 = entryStepErrors(1, draft, 0, ctx);
+    const e1 = prefixErrors(entryStepErrors(1, draft, 0, ctx), 'contact.');
     if (Object.keys(e1).length > 0) { go(1); setErrors(e1); return false; }
     if (draft.people.length === 0) { go(1); return false; }
+    const e2 = step2Errors();
+    if (Object.keys(e2).length > 0) { go(2); setErrors(e2); return false; }
     for (let i = 0; i < draft.people.length; i++) {
-      const e2 = entryStepErrors(2, draft, i, ctx);
-      if (Object.keys(e2).length > 0) { go(2, i); setErrors(e2); return false; }
-      const e3 = entryStepErrors(3, draft, i, ctx);
+      const e3 = prefixErrors(entryStepErrors(3, draft, i, ctx), `people.${i}.`);
       if (Object.keys(e3).length > 0) { go(3, i); setErrors(e3); return false; }
     }
     return true;
@@ -430,8 +465,15 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const householdLines = (quote?.lines ?? []).filter((l) => l.personId == null);
   const coopLine = householdLines.find((l) => l.itemCode === 'coop_ticket');
   const instructorNames = useMemo(() => [...new Set(works.flatMap((w) => w.instructors))], [works]);
+  const weekdaysOf = useMemo(() => new Map(works.map((w) => [w.id, workWeekdays(w.slotLabel)])), [works]);
+  /** 作品がある曜日と、その数（曜日のボタンに出す） */
+  const dayCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const w of works) for (const d of weekdaysOf.get(w.id) ?? []) m.set(d, (m.get(d) ?? 0) + 1);
+    return [...m.entries()];
+  }, [works, weekdaysOf]);
   const shownWorks = works.filter((w) => {
-    if (fDay && !w.slotLabel.includes(`${fDay}曜`)) return false;
+    if (fDay && !(weekdaysOf.get(w.id) ?? []).includes(fDay)) return false;
     if (fPlace.trim() && !w.slotLabel.includes(fPlace.trim())) return false;
     if (fInst && !w.instructors.includes(fInst)) return false;
     return true;
@@ -508,29 +550,37 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const c = draft.contact;
     body = (
       <section className="space-y-4">
-        <div className={leadCls}>
-          <p>お子さまの出演は保護者の方、成人の方はご本人の情報をご入力ください。</p>
+        {/* 12/3 TARO「保護者のを入れなきゃいけないっていうのが、はっきり分かりづらい」 */}
+        <div className="flex items-center gap-3">
+          <Bw6Illust name="family" size={48} />
+          <div className="min-w-0">
+            <h2 className="text-xl font-black leading-snug">保護者の方のお名前とご連絡先</h2>
+            <p className="mt-1 text-sm font-bold leading-relaxed">出演するお子さまのお名前は、次の画面で入力します。</p>
+          </div>
+        </div>
+        <div className="space-y-0.5 text-xs leading-relaxed text-navy-700/70">
+          <p>成人の方が出演される場合は、ご本人の情報をご入力ください。</p>
           <p>高校生の方は、保護者の方と一緒にご入力ください。</p>
         </div>
         <div className={`${boxCls} space-y-4`}>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="姓" error={err('lastName', 'contact.')}>
+          <Field label="姓" error={err('contact.lastName')}>
             <input type="text" autoComplete="family-name" className={RECITAL_INPUT_CLS} value={c.lastName} onChange={(e) => setContact('lastName', e.target.value)} />
           </Field>
-          <Field label="名" error={err('firstName', 'contact.')}>
+          <Field label="名" error={err('contact.firstName')}>
             <input type="text" autoComplete="given-name" className={RECITAL_INPUT_CLS} value={c.firstName} onChange={(e) => setContact('firstName', e.target.value)} />
           </Field>
-          <Field label="セイ" error={err('lastKana', 'contact.')}>
+          <Field label="セイ" error={err('contact.lastKana')}>
             {kanaInput(c.lastKana, (v) => setContact('lastKana', v), 'ヤマダ')}
           </Field>
-          <Field label="メイ" error={err('firstKana', 'contact.')}>
+          <Field label="メイ" error={err('contact.firstKana')}>
             {kanaInput(c.firstKana, (v) => setContact('firstKana', v), 'ハナコ')}
           </Field>
         </div>
-        <Field label="メールアドレス" error={err('email', 'contact.')}>
+        <Field label="メールアドレス" error={err('contact.email')}>
           <input type="email" inputMode="email" autoComplete="email" className={RECITAL_INPUT_CLS} value={c.email} onChange={(e) => { setContact('email', e.target.value); setSameEmailStop(false); }} />
         </Field>
-        <Field label="電話番号" hint="本番当日に連絡のつく番号" error={err('phone', 'contact.')}>
+        <Field label="電話番号" hint="本番当日に連絡のつく番号" error={err('contact.phone')}>
           <input type="tel" inputMode="tel" autoComplete="tel" className={RECITAL_INPUT_CLS} value={c.phone} onChange={(e) => setContact('phone', e.target.value)} />
         </Field>
         </div>
@@ -551,110 +601,156 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         {backBtn(() => go(0))}
       </section>
     );
-  } else if (step === 2 && person) {
-    const p = person;
-    const [by = '', bm = '', bd = ''] = p.birthday ? p.birthday.split('-') : [];
-    const setBirth = (part: 0 | 1 | 2, v: string) => {
-      const parts = [by, bm, bd];
-      parts[part] = v;
-      updatePerson(personIdx, (x) => ({ ...x, birthday: parts.every((s) => s === '') ? '' : parts.join('-') }));
-    };
+  } else if (step === 2 && draft.people.length > 0) {
     const thisYear = Number(todayYmd.slice(0, 4));
     const years = Array.from({ length: 91 }, (_, i) => String(thisYear - i));
-    const someoneElseIsContact = draft.people.some((x, i) => i !== personIdx && x.sameAsContact);
-    body = (
-      <section className="space-y-4">
-        {draft.people.length > 1 && <p className="text-base font-black">{personIdx + 1}人目の出演者</p>}
-        {!someoneElseIsContact && (
-          <button
-            type="button"
-            className={`min-h-12 w-full rounded-2xl border-2 px-4 py-3 text-base font-bold ${p.sameAsContact ? 'border-brand-600 bg-brand-600 text-white' : 'border-navy-700 bg-white text-navy-700'}`}
-            aria-pressed={p.sameAsContact}
-            onClick={() => updatePerson(personIdx, (x) => ({ ...x, sameAsContact: !x.sameAsContact }))}
-          >
-            ご連絡先の方と同じ{p.sameAsContact ? '（選択中）' : ''}
-          </button>
-        )}
-        {err('sameAsContact', '') && <p className={errCls}>{errors.sameAsContact}</p>}
-        {serverErrors[`people.${personIdx}.isContact`] && <p className={errCls}>{serverErrors[`people.${personIdx}.isContact`]}</p>}
-        {p.sameAsContact ? (
-          <div className={`${boxCls} text-sm`}>
-            <p className="font-bold">{draft.contact.lastName} {draft.contact.firstName}（{toKatakana(draft.contact.lastKana)} {toKatakana(draft.contact.firstKana)}）</p>
-            <p className="mt-1 text-sm text-navy-700/70">お名前は、パンフレットとエンドロールに掲載します</p>
-          </div>
-        ) : (
-          <div className={`${boxCls} space-y-3`}>
-            <p className="text-sm text-navy-700/70">お名前は、パンフレットとエンドロールに掲載します</p>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="姓" error={err('lastName', `people.${personIdx}.`)}>
-                <input type="text" className={RECITAL_INPUT_CLS} value={p.lastName} onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, lastName: e.target.value }))} />
-              </Field>
-              <Field label="名" error={err('firstName', `people.${personIdx}.`)}>
-                <input type="text" className={RECITAL_INPUT_CLS} value={p.firstName} onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, firstName: e.target.value }))} />
-              </Field>
-              <Field label="セイ" error={err('lastKana', `people.${personIdx}.`)}>
-                {kanaInput(p.lastKana, (v) => updatePerson(personIdx, (x) => ({ ...x, lastKana: v })), 'ヤマダ')}
-              </Field>
-              <Field label="メイ" error={err('firstKana', `people.${personIdx}.`)}>
-                {kanaInput(p.firstKana, (v) => updatePerson(personIdx, (x) => ({ ...x, firstKana: v })), 'ハナコ')}
-              </Field>
+    const many = draft.people.length > 1;
+    // 12/3 TARO「もう一人追加だと2に戻る感じがやりづらい」→ 出演する人を、この画面で全員入れる
+    const card = (p: DraftPerson, i: number) => {
+      const pre = `people.${i}.`;
+      const [by = '', bm = '', bd = ''] = p.birthday ? p.birthday.split('-') : [];
+      const setBirth = (part: 0 | 1 | 2, v: string) => {
+        const parts = [by, bm, bd];
+        parts[part] = v;
+        updatePerson(i, (x) => ({ ...x, birthday: parts.every((s) => s === '') ? '' : parts.join('-') }));
+      };
+      const someoneElseIsContact = draft.people.some((x, j) => j !== i && x.sameAsContact);
+      const contactErr = err(`${pre}sameAsContact`) ?? serverErrors[`${pre}isContact`];
+      return (
+        <div className="space-y-3">
+          {many && <p className="text-lg font-black">{i + 1}人目</p>}
+          {!someoneElseIsContact && (
+            <button
+              type="button"
+              className={`min-h-12 w-full rounded-2xl border-2 px-4 py-3 text-base font-bold ${p.sameAsContact ? 'border-brand-600 bg-brand-600 text-white' : 'border-navy-700 bg-white text-navy-700'}`}
+              aria-pressed={p.sameAsContact}
+              onClick={() => updatePerson(i, (x) => ({ ...x, sameAsContact: !x.sameAsContact }))}
+            >
+              ご連絡先の方と同じ{p.sameAsContact ? '（選択中）' : ''}
+            </button>
+          )}
+          {contactErr && <p className={errCls} data-err>{contactErr}</p>}
+          {p.sameAsContact ? (
+            <div className={`${boxCls} text-sm`}>
+              <p className="font-bold">{draft.contact.lastName} {draft.contact.firstName}（{toKatakana(draft.contact.lastKana)} {toKatakana(draft.contact.firstKana)}）</p>
+              <p className="mt-1 text-sm text-navy-700/70">お名前は、パンフレットとエンドロールに掲載します</p>
             </div>
+          ) : (
+            <div className={`${boxCls} space-y-3`}>
+              <p className="text-sm text-navy-700/70">お名前は、パンフレットとエンドロールに掲載します</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="姓" error={err(`${pre}lastName`)}>
+                  <input type="text" className={RECITAL_INPUT_CLS} value={p.lastName} onChange={(e) => updatePerson(i, (x) => ({ ...x, lastName: e.target.value }))} />
+                </Field>
+                <Field label="名" error={err(`${pre}firstName`)}>
+                  <input type="text" className={RECITAL_INPUT_CLS} value={p.firstName} onChange={(e) => updatePerson(i, (x) => ({ ...x, firstName: e.target.value }))} />
+                </Field>
+                <Field label="セイ" error={err(`${pre}lastKana`)}>
+                  {kanaInput(p.lastKana, (v) => updatePerson(i, (x) => ({ ...x, lastKana: v })), 'ヤマダ')}
+                </Field>
+                <Field label="メイ" error={err(`${pre}firstKana`)}>
+                  {kanaInput(p.firstKana, (v) => updatePerson(i, (x) => ({ ...x, firstKana: v })), 'ハナコ')}
+                </Field>
+              </div>
+            </div>
+          )}
+          <div className={`${boxCls} space-y-5`}>
+            <div>
+              <span className="block text-base font-bold">
+                生年月日
+                <ReqTag />
+              </span>
+              <div className="mt-1 grid grid-cols-[2fr_1fr_1fr] gap-2">
+                <select aria-label="年" className={RECITAL_INPUT_CLS} value={by} onChange={(e) => setBirth(0, e.target.value)}>
+                  <option value="">年</option>
+                  {years.map((y) => <option key={y} value={y}>{y}年</option>)}
+                </select>
+                <select aria-label="月" className={RECITAL_INPUT_CLS} value={bm} onChange={(e) => setBirth(1, e.target.value)}>
+                  <option value="">月</option>
+                  {Array.from({ length: 12 }, (_, k) => String(k + 1).padStart(2, '0')).map((m) => <option key={m} value={m}>{Number(m)}月</option>)}
+                </select>
+                <select aria-label="日" className={RECITAL_INPUT_CLS} value={bd} onChange={(e) => setBirth(2, e.target.value)}>
+                  <option value="">日</option>
+                  {Array.from({ length: 31 }, (_, k) => String(k + 1).padStart(2, '0')).map((d) => <option key={d} value={d}>{Number(d)}日</option>)}
+                </select>
+              </div>
+              <p className="mt-1.5 text-sm text-navy-700/70">生年月日は、学年別の名簿、控室の割り当て、会員情報の確認に使用します</p>
+              {err(`${pre}birthday`) && <p className={errCls} data-err>{err(`${pre}birthday`)}</p>}
+            </div>
+            <Field
+              label="Instagram"
+              optional
+              hint={
+                <>
+                  発表会の投稿でタグ付けさせていただくために使います。
+                  <br />
+                  保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。
+                </>
+              }
+            >
+              <input type="text" autoCapitalize="none" autoCorrect="off" className={RECITAL_INPUT_CLS} value={p.instaHandle} placeholder="@boom_sendai（母）" onChange={(e) => updatePerson(i, (x) => ({ ...x, instaHandle: e.target.value }))} />
+            </Field>
           </div>
-        )}
-        <div className={`${boxCls} space-y-5`}>
-        <div>
-          <span className="block text-base font-bold">
-            生年月日
-            <ReqTag />
-          </span>
-          <div className="mt-1 grid grid-cols-[2fr_1fr_1fr] gap-2">
-            <select aria-label="年" className={RECITAL_INPUT_CLS} value={by} onChange={(e) => setBirth(0, e.target.value)}>
-              <option value="">年</option>
-              {years.map((y) => <option key={y} value={y}>{y}年</option>)}
-            </select>
-            <select aria-label="月" className={RECITAL_INPUT_CLS} value={bm} onChange={(e) => setBirth(1, e.target.value)}>
-              <option value="">月</option>
-              {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map((m) => <option key={m} value={m}>{Number(m)}月</option>)}
-            </select>
-            <select aria-label="日" className={RECITAL_INPUT_CLS} value={bd} onChange={(e) => setBirth(2, e.target.value)}>
-              <option value="">日</option>
-              {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((d) => <option key={d} value={d}>{Number(d)}日</option>)}
-            </select>
+        </div>
+      );
+    };
+    body = (
+      <section className="space-y-5">
+        <div className={`${boxCls} space-y-2`}>
+          <p className="text-base font-black">ご家族で何人出演しますか？</p>
+          <div className="flex gap-2" role="radiogroup" aria-label="ご家族で何人出演しますか">
+            {Array.from({ length: MAX_PEOPLE }, (_, k) => k + 1).map((n) => (
+              <button key={n} type="button" role="radio" aria-checked={draft.people.length === n} className={chipCls(draft.people.length === n)} onClick={() => setPeopleCount(n)}>
+                {n}人
+              </button>
+            ))}
           </div>
-          <p className="mt-1.5 text-sm text-navy-700/70">生年月日は、学年別の名簿、控室の割り当て、会員情報の確認に使用します</p>
-          {err('birthday', `people.${personIdx}.`) && <p className={errCls}>{err('birthday', `people.${personIdx}.`)}</p>}
         </div>
-        <Field
-          label="Instagram"
-          optional
-          hint={
-            <>
-              発表会の投稿でタグ付けさせていただくために使います。
-              <br />
-              保護者の方のアカウントでも構いません（どなたのアカウントかを添えてください）。
-            </>
-          }
-        >
-          <input type="text" autoCapitalize="none" autoCorrect="off" className={RECITAL_INPUT_CLS} value={p.instaHandle} placeholder="@boom_sendai（母）" onChange={(e) => updatePerson(personIdx, (x) => ({ ...x, instaHandle: e.target.value }))} />
-        </Field>
-        </div>
+        {draft.people.map((p, i) => (
+          <div key={p.tempId} className={i > 0 ? 'border-t-2 border-sand-200 pt-5' : ''}>
+            {card(p, i)}
+          </div>
+        ))}
         <button type="button" className={btnPrimary} onClick={nextFrom2}>
           次へ
         </button>
-        {backBtn(backFrom2)}
-        {personIdx > 0 && (
-          <button type="button" className="block w-full text-center text-sm font-bold text-navy-700 underline" onClick={removePerson}>
-            この出演者を削除する
-          </button>
-        )}
+        {backBtn(() => go(1))}
       </section>
     );
   } else if (step === 3 && person) {
     const p = person;
+    const pre = `people.${personIdx}.`;
     const limit = chosen(p) >= st.maxWorks;
     const notice = workCountNotice(p);
+    const many = draft.people.length > 1;
+    const isLast = personIdx === draft.people.length - 1;
+    const chosenTitles = Object.entries(p.works)
+      .filter(([, v]) => v === 'in')
+      .map(([k]) => worksById.get(Number(k))?.title ?? '作品');
+    const card = (w: PublicWork) => {
+      const v = p.works[w.id] === 'in' ? 'in' : 'out';
+      return <WorkCard key={w.id} work={w} value={v} onChange={(x) => setWork(w.id, x)} disabled={limit && v === 'out'} />;
+    };
+    // 「すべて」で曜日が取れる時は、曜日ごとの見出しで分ける。曜日を押した時は、その曜日の作品だけ（見出しなし）
+    const grouped = !fDay && dayCounts.length > 0 ? groupWorksByWeekday(shownWorks) : null;
     body = (
       <section className="space-y-4">
+        {many && (
+          <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label="出演者">
+            {draft.people.map((x, i) => (
+              <button
+                key={x.tempId}
+                type="button"
+                role="tab"
+                aria-selected={i === personIdx}
+                onClick={() => i !== personIdx && go(3, i)}
+                className={`min-h-11 shrink-0 rounded-xl border-2 px-3 py-1.5 text-sm font-bold ${i === personIdx ? 'border-brand-600 bg-brand-600 text-white' : 'border-sand-300 bg-white text-navy-700'}`}
+              >
+                {i + 1}人目 {personName(draft, x)}さん
+              </button>
+            ))}
+          </div>
+        )}
         <p className="text-lg font-black">{personName(draft, p)}さんの出演作品</p>
         <div className={leadCls}>
           <p>通っているクラスの作品をお選びください（ご不明な場合は担当インストラクターへ）。</p>
@@ -663,57 +759,97 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
           </Bw6More>
         </div>
-        <div className={`${boxCls} space-y-3`}>
-          <p className="text-base font-bold">作品の絞り込み</p>
-          <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="曜日">
-            {WEEKDAYS.map((d) => (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={fDay === d}
-                onClick={() => setFDay((x) => (x === d ? '' : d))}
-                className={`aspect-square w-full rounded-full border-2 text-base font-bold ${fDay === d ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-navy-700'}`}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-          <input type="text" aria-label="会場" placeholder="会場（例：長町）" className={RECITAL_INPUT_CLS} value={fPlace} onChange={(e) => setFPlace(e.target.value)} />
-          {instructorNames.length > 0 && (
-            <select aria-label="担当イントラ" className={RECITAL_INPUT_CLS} value={fInst} onChange={(e) => setFInst(e.target.value)}>
-              <option value="">担当イントラ（すべて）</option>
-              {instructorNames.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+        {chosenTitles.length > 0 && (
+          <p className="rounded-xl bg-brand-50 px-3 py-2 text-sm font-bold text-navy-700">選んだ作品：{chosenTitles.join('・')}</p>
+        )}
+        {/* 12/3 TARO「月火水木金土とかってやると一覧で出てこないのかな」→ 曜日を押して選ぶ。会場・担当の先生の検索は開いて使う形で残す */}
+        <div className={`${boxCls} space-y-2`}>
+          {dayCounts.length > 0 && (
+            <>
+              <p className="text-base font-black">何曜日のクラスですか？</p>
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="何曜日のクラスですか">
+                <button type="button" role="radio" aria-checked={fDay === ''} className={chipCls(fDay === '')} onClick={() => setFDay('')}>
+                  すべて
+                </button>
+                {dayCounts.map(([d, n]) => (
+                  <button key={d} type="button" role="radio" aria-checked={fDay === d} className={chipCls(fDay === d)} onClick={() => setFDay(d)}>
+                    {d}
+                    <span className="ml-0.5 text-xs font-bold opacity-80">{n}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
+          <Bw6More label="会場・担当の先生で探す">
+            <div className="space-y-2 pt-1">
+              <input type="text" aria-label="会場" placeholder="会場（例：長町）" className={RECITAL_INPUT_CLS} value={fPlace} onChange={(e) => setFPlace(e.target.value)} />
+              {instructorNames.length > 0 && (
+                <select aria-label="担当の先生" className={RECITAL_INPUT_CLS} value={fInst} onChange={(e) => setFInst(e.target.value)}>
+                  <option value="">担当の先生（すべて）</option>
+                  {instructorNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              )}
+            </div>
+          </Bw6More>
         </div>
         <div className="space-y-3">
           {shownWorks.length === 0 && <p className="text-center text-sm">該当する作品がありません</p>}
-          {shownWorks.map((w) => {
-            const v = p.works[w.id] === 'in' ? 'in' : 'out';
-            return <WorkCard key={w.id} work={w} value={v} onChange={(x) => setWork(w.id, x)} disabled={limit && v === 'out'} />;
-          })}
+          {grouped
+            ? grouped.map((g) => (
+                <div key={g.day || 'other'} className="space-y-3">
+                  <p className="pt-2 text-base font-black">{g.day ? `${g.day}曜日` : 'そのほか'}</p>
+                  {g.works.map(card)}
+                </div>
+              ))
+            : shownWorks.map(card)}
         </div>
         <p className="text-sm">
           MOCCHINナンバーのお申し込みは、別のページから承ります
           <Link href="/mocchin" className="ml-2 font-bold text-navy-700 underline">こちら</Link>
         </p>
         {notice && <p className={stopCls}>{notice}</p>}
-        {errors.works && <p className={errCls}>{errors.works}</p>}
-        {serverErrors[`people.${personIdx}.works`] && <p className={errCls}>{serverErrors[`people.${personIdx}.works`]}</p>}
+        {err(`${pre}works`) && <p className={errCls} data-err>{err(`${pre}works`)}</p>}
         <div className={`${boxCls} space-y-2`}>
           <p className="text-sm font-bold text-navy-700/70">ご家族の合計（現在）</p>
           <p className="text-4xl font-black text-brand-700">{totalText}</p>
-          {draft.people.length > 1 && <p className="text-xs">{FAMILY_BEST_LINE}</p>}
-          <p className="pt-2 text-sm font-bold">{personName(draft, p)}さんの内訳</p>
-          {lineList(personLines(personIdx))}
+          {quote && coopLine && <CoopNet total={quote.total} coop={coopLine.amount} className="pb-1" />}
+          {many && <p className="text-xs">{FAMILY_BEST_LINE}</p>}
+          {/* 12/3 TARO：協力チケットが出ていないと合計との差がわからない → ご家族共通の行も出す */}
+          {many ? (
+            <>
+              {draft.people.map((x, i) => (
+                <div key={x.tempId} className="border-t border-sand-200 pt-2">
+                  <p className="text-sm font-bold">{personName(draft, x)}さん</p>
+                  {lineList(personLines(i))}
+                </div>
+              ))}
+              {householdLines.length > 0 && (
+                <div className="border-t border-sand-200 pt-2">
+                  <p className="text-sm font-bold">ご家族共通</p>
+                  {lineList(householdLines)}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="pt-2 text-sm font-bold">内訳</p>
+              {lineList([...personLines(0), ...householdLines])}
+            </>
+          )}
         </div>
         <button type="button" className={btnPrimary} onClick={nextFrom3}>
           次へ
         </button>
-        <button type="button" className={btnSecondary} onClick={addPerson}>
-          ご家族をもう1人追加する
-        </button>
-        {backBtn(() => go(2))}
+        {backBtn(backFrom3)}
+        {isLast && (
+          <p className="text-center text-sm leading-relaxed">
+            ご家族を追加するときは、
+            <button type="button" className="font-bold text-navy-700 underline" onClick={() => go(2)}>
+              「出演者」の画面
+            </button>
+            に戻って人数を変えてください。
+          </p>
+        )}
       </section>
     );
   } else if (step === 4) {
@@ -788,7 +924,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       <section className="space-y-4">
         <div className={`${boxCls} space-y-2`}>
           <div className="flex items-center justify-between">
-            <p className="text-sm font-bold">ご連絡先</p>
+            <p className="text-sm font-bold">ご連絡先（保護者の方）</p>
             <button type="button" className={btnSmall} onClick={() => go(1)}>直す</button>
           </div>
           <p className="text-sm">{c.lastName} {c.firstName}（{toKatakana(c.lastKana)} {toKatakana(c.firstKana)}）</p>
@@ -811,6 +947,10 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
                   <li key={k}>{worksById.get(Number(k))?.title ?? '作品'}（出演する）</li>
                 ))}
             </ul>
+            {/* 「直す」はお名前・生年月日（出演者の画面）、作品はその人の作品の画面へ */}
+            <div className="flex justify-end pt-1">
+              <button type="button" className={btnSmall} onClick={() => go(3, i)}>作品を直す</button>
+            </div>
           </div>
         ))}
         <div className={boxCls}>
