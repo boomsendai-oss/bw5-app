@@ -10,7 +10,7 @@ import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import { BF7_TIMES } from '@/lib/bf7';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
-import Bf7NjsHero from './NjsHero';
+import Bf7NjsHero, { Bf7NjsWideBtn } from './NjsHero';
 import { plateBlueCls, plateDarkCls, plateTicketCls, plateListCls, bf7PlateVars } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
@@ -215,12 +215,16 @@ export default function Bf7StartedView({
             </Row>
             <Row k="会場">エル・パーク仙台 フィットネススタジオ</Row>
           </div>
-          <Link
-            href="/bf7/workshop"
-            className={`mt-3 flex h-14 w-full items-center justify-center text-sm font-black ${plateDarkCls}`}
-          >
-            内容・料金・申込はこちら →
-          </Link>
+          {njs ? (
+            <Bf7NjsWideBtn href="/bf7/workshop" en="WORKSHOP" ja="内容・料金・申込はこちら" className="mt-3" />
+          ) : (
+            <Link
+              href="/bf7/workshop"
+              className={`mt-3 flex h-14 w-full items-center justify-center text-sm font-black ${plateDarkCls}`}
+            >
+              内容・料金・申込はこちら →
+            </Link>
+          )}
         </Card>
 
         {faqs.length > 0 && (

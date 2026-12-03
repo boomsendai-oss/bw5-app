@@ -22,6 +22,8 @@ export type Bf7CastMember = {
   bio?: string;
   /** 「主な戦績を見る」で開く行 */
   records?: string[];
+  /** プロフィールからワークショップへ飛ぶ入口(HIROさん・TARO 2026-12-03) */
+  workshop?: { href: string; when: string };
 };
 
 export const BF7_JUDGES: Bf7CastMember[] = [
@@ -32,6 +34,7 @@ export const BF7_JUDGES: Bf7CastMember[] = [
     team: 'MIDDLE FILTER',
     meta: '大阪',
     photo: '/bf7/judge-hiro-sq.webp',
+    workshop: { href: '/bf7/workshop', when: '1/31(日)' },
     // ⚠️表記は本人の指定で「HIRO」・「牽引し広めつづける」(2026-10-21)
     bio:
       '90年代より大阪を拠点に活動。MIDDLE SCHOOL(new jack swing / 90s HIPHOP)を牽引し広めつづける、唯一無二の伝道師的存在。国内・海外のイベント、SHOW、WORKSHOP、振付、コンテスト審査まで幅広く活動している。',

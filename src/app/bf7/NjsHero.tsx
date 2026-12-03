@@ -81,6 +81,24 @@ function SmallBtn({ href, bg, en, ja, rotate, behind }: { href: string; bg: stri
   );
 }
 
+/** 横長のボタン(ワークショップなど)。濃紺の板+ブロック文字+黄色の帯。後ろにしまの三角と黄色い丸 */
+export function Bf7NjsWideBtn({ href, en, ja, className = '' }: { href: string; en: string; ja: string; className?: string }) {
+  return (
+    <Link href={href} className={`relative block h-[124px] active:scale-[0.98] ${className}`} aria-label={ja}>
+      <Ab style={{ left: 0, top: 4, width: 90, height: 70, ...STRIPES, clipPath: 'polygon(0 0,100% 0,0 100%)' }} />
+      <Ab style={{ right: 6, top: 2, width: 40, height: 40, borderRadius: '50%', background: Y, boxShadow: `3px 3px 0 ${K}` }} />
+      <Ab style={{ right: 0, bottom: 0, width: 90, height: 60, ...DOTS, clipPath: 'polygon(100% 0,100% 100%,0 100%)' }} />
+      <Ab style={{ left: 12, right: 14, top: 18, height: 88, background: N, border: `3px solid ${K}`, boxShadow: `6px 6px 0 ${K}`, transform: 'rotate(1.5deg)' }} />
+      <span className={`absolute inset-x-0 top-[34px] text-center ${bungee.className}`} style={blk(26)}>
+        {en}
+      </span>
+      <span className="absolute inset-x-0 top-[70px] text-center font-sans">
+        <span style={jaTag(13, 1.5)}>{ja} ▶</span>
+      </span>
+    </Link>
+  );
+}
+
 export default function Bf7NjsHero({ entryOpen, ticketOpen }: { entryOpen: boolean; ticketOpen: boolean }) {
   return (
     <div className={`relative overflow-hidden ${bungee.className}`}>

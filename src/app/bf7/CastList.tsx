@@ -5,6 +5,7 @@
 // 中身は src/lib/bf7Cast.ts。公開するかどうかは page.tsx 側(BF7_CAST_ANNOUNCED / 下見)で決める。
 import { useEffect, useState } from 'react';
 import { BF7_CREW, BF7_JUDGES, type Bf7CastMember } from '@/lib/bf7Cast';
+import { Bf7NjsWideBtn } from './NjsHero';
 
 function Photo({ m, className }: { m: Bf7CastMember; className: string }) {
   return m.photo ? (
@@ -93,6 +94,12 @@ function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClo
                   <li key={r}>・{r}</li>
                 ))}
               </ul>
+            </div>
+          )}
+          {m.workshop && (
+            <div className="mt-6">
+              <p className="text-center text-xs font-black text-neutral-300">{m.workshop.when} {m.name}さんのワークショップがあります</p>
+              <Bf7NjsWideBtn href={m.workshop.href} en={`${m.name} WORKSHOP`} ja="内容・料金・申込はこちら" className="mt-1" />
             </div>
           )}
           <button
