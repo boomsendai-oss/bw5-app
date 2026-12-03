@@ -3,6 +3,7 @@
 //              「申込の画面が黒だと見づらい。かっこよさは告知の方で、ここは読みやすさ・わかりやすさ重視」→ 明るい地にした。
 // 12/3 TARO：「文字が多くて見づらい。画像素材を適切に配置して、説明はもっと簡潔に」→ 絵（public/bw6/illust）＋大きな見出し＋1〜2行。くわしくは たたむ。
 import Image from 'next/image';
+import { Bw6ApplyBarShow } from './Bw6ApplyBarShow';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { yenJa } from '@/lib/recitalPublic';
@@ -225,9 +226,9 @@ export const BW6_BTN_APPLY =
   'flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#e8552d] px-4 py-3 text-center text-lg font-black text-white shadow-[0_6px_18px_rgba(232,85,45,0.38)] ring-1 ring-black/5 active:translate-y-px';
 
 /** 「出演を申し込む →」（入口の日付カードの中・下に固定の帯で同じ形） */
-export function Bw6ApplyLink({ href, className = '' }: { href: string; className?: string }) {
+export function Bw6ApplyLink({ href, className = '', main = false }: { href: string; className?: string; main?: boolean }) {
   return (
-    <Link href={href} className={`${BW6_BTN_APPLY} ${className}`}>
+    <Link href={href} className={`${BW6_BTN_APPLY} ${className}`} data-bw6-apply-main={main ? '' : undefined}>
       出演を申し込む
       <span aria-hidden className="text-xl leading-none">→</span>
     </Link>
@@ -242,10 +243,14 @@ export function Bw6ApplyBar({ href }: { href: string }) {
   return (
     <>
       <div aria-hidden className="h-[calc(5.5rem+env(safe-area-inset-bottom))] print:hidden" />
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand-200 bg-white/90 backdrop-blur print:hidden">
-        <div className="mx-auto w-full max-w-xl px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
-          <Bw6ApplyLink href={href} />
-        </div>
+      <div className="fixed inset-x-0 bottom-0 z-40 print:hidden">
+        <Bw6ApplyBarShow>
+          <div className="border-t border-sand-200 bg-white/90 backdrop-blur">
+            <div className="mx-auto w-full max-w-xl px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
+              <Bw6ApplyLink href={href} />
+            </div>
+          </div>
+        </Bw6ApplyBarShow>
       </div>
     </>
   );

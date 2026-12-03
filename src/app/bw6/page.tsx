@@ -56,7 +56,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
 
   let entryArea: ReactNode;
   if (phase === 'open') {
-    entryArea = <Bw6ApplyLink href={`/bw6/entry${qs}`} />;
+    entryArea = <Bw6ApplyLink href={`/bw6/entry${qs}`} main />;
   } else if (phase === 'before') {
     entryArea = <p className={noticeCls}>{jpOpenLabel(s.entry_open_at)}より受付を開始します</p>;
   } else if (phase === 'suspended') {
