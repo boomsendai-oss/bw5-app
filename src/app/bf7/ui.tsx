@@ -1,5 +1,6 @@
 // vol.7 告知ページの共通パーツ。作りはvol.6(`/bf6/ui.tsx`)と同じで、赤→青に振ってある
 // (TARO 2026-09-25「基本的には全く同じような形で、色はブルーに」)。
+import { NJS, NjsMark, bungee } from './NjsHero';
 import type { ReactNode } from 'react';
 
 /** 全体の外枠。PCでは黒いステージの上にページが浮かぶ(vol.6と同じ作り・光だけ青) */
@@ -88,11 +89,11 @@ export function inputClsWith(error?: string): string {
 }
 
 export const btnPrimaryCls =
-  'bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)]';
+  'rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px]';
 export const btnDarkCls =
-  'bg-gradient-to-b from-neutral-700 via-neutral-800 to-black text-white ring-1 ring-neutral-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_10px_25px_-5px_rgba(0,0,0,0.6)]';
+  'rounded-md! border-[2.5px] border-[#0e1840] bg-[#16235e] text-white shadow-[4px_4px_0_#2f6bff] active:translate-x-[2px] active:translate-y-[2px]';
 
-/** 申込ページの黒帯ヒーロー。 */
+/** 申込ページの見出し。トップのニュージャックスイング版にそろえる(ブロック文字+ずらし影+黄色の波線・TARO 2026-12-03) */
 export function Bf7Hero({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <header className="bg-neutral-950 px-4 pb-6 pt-8 text-white">
@@ -105,15 +106,22 @@ export function Bf7Hero({ title, subtitle }: { title: string; subtitle?: string 
       >
         BOOM DANCE SCHOOL PRESENTS
       </a>
-      <p className="mt-1 text-lg font-black italic leading-none">
-        BOOMER&apos;S FIGHT!!! <span className="text-sky-400">vol.7</span>
+      <p className={`mt-1 text-[15px] leading-none ${bungee.className}`}>
+        BOOMER&apos;S FIGHT!!! <span style={{ color: NJS.L }}>VOL.7</span>
       </p>
-      <h1 className="mt-4 text-4xl font-black italic tracking-tight">
-        {title}
-        <span className="ml-1 text-sky-400">.</span>
-      </h1>
-      {subtitle && <p className="mt-1.5 text-sm font-bold text-neutral-300">{subtitle}</p>}
-      <div className="mt-4 h-1 w-16 bg-sky-500" />
+      <div className="mt-4 flex items-center gap-2.5">
+        <NjsMark size={30} />
+        <h1
+          className={`text-[32px] leading-none ${bungee.className}`}
+          style={{ textShadow: `1px 1px 0 ${NJS.L},2px 2px 0 #3b82f6,3px 3px 0 #1d4ed8,4px 4px 0 #1e3a8a,5px 5px 0 #0b1b4a` }}
+        >
+          {title}
+        </h1>
+      </div>
+      {subtitle && <p className="mt-2 text-sm font-bold text-neutral-300">{subtitle}</p>}
+      <svg width="84" height="14" viewBox="0 0 84 14" aria-hidden className="mt-4">
+        <path d="M3 7 q5 -8 10 0 t10 0 t10 0 t10 0 t10 0 t10 0 t10 0 t10 0" fill="none" stroke={NJS.Y} strokeWidth="4" strokeLinecap="round" />
+      </svg>
     </header>
   );
 }
@@ -121,7 +129,7 @@ export function Bf7Hero({ title, subtitle }: { title: string; subtitle?: string 
 export function Bf7Card({ label, children }: { label?: string; children: ReactNode }) {
   return (
     <div className="rounded-2xl bg-gradient-to-b from-neutral-900 to-neutral-950 p-4 ring-1 ring-neutral-700/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.35)]">
-      {label && <p className="mb-2 text-[11px] font-black uppercase tracking-widest text-sky-400">{label}</p>}
+      {label && <p className="mb-2 text-[11px] font-black uppercase tracking-widest" style={{ color: NJS.L }}>{label}</p>}
       {children}
     </div>
   );
@@ -131,7 +139,10 @@ export function Bf7SectionTitle({ no, title, note }: { no?: string; title: strin
   return (
     <div className="mb-3 flex items-baseline gap-2.5">
       {no && (
-        <span className="flex h-7 w-7 shrink-0 translate-y-0.5 items-center justify-center bg-sky-600 text-sm font-black italic text-white">
+        <span
+          className={`flex h-7 w-7 shrink-0 translate-y-0.5 items-center justify-center text-sm ${bungee.className}`}
+          style={{ background: NJS.Y, color: NJS.K, border: `2px solid ${NJS.K}`, boxShadow: `2px 2px 0 ${NJS.B}` }}
+        >
           {no}
         </span>
       )}

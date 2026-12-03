@@ -29,7 +29,7 @@ export default async function Bf7CompletePage({
               URLが正しいかご確認ください。30分以内に決済されなかった申込は無効になります。
             </p>
           </Bf7Card>
-          <Link href="/bf7/entry" className="mt-5 block w-full rounded-2xl bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)] py-4 text-center text-lg font-black">
+          <Link href="/bf7/entry" className="mt-5 block w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px] py-4 text-center text-lg font-black">
             もう一度エントリーする
           </Link>
         </div>
@@ -97,7 +97,7 @@ export default async function Bf7CompletePage({
                 30分以内に決済が完了しなかったため、枠を解放しました。お手数ですがもう一度エントリーしてください。
               </p>
             </Bf7Card>
-            <Link href="/bf7/entry" className="block w-full rounded-2xl bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)] py-4 text-center text-lg font-black">
+            <Link href="/bf7/entry" className="block w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px] py-4 text-center text-lg font-black">
               もう一度エントリーする
             </Link>
           </>

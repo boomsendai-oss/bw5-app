@@ -10,17 +10,28 @@ import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
 import { BF7_TIMES } from '@/lib/bf7';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
-import Bf7NjsHero, { Bf7NjsWideBtn } from './NjsHero';
+import Bf7NjsHero, { Bf7NjsWideBtn, NJS, NjsArrow, NjsMark, bungee, njsLineBtnCls, njsLineBtnStyle } from './NjsHero';
 import { plateBlueCls, plateDarkCls, plateTicketCls, plateListCls, bf7PlateVars } from './ui';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
 
-function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+function Card({ title, en, children, id }: { title: string; en?: string; children: ReactNode; id?: string }) {
   return (
-    <section id={id} className="scroll-mt-4 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 pb-4 pt-3.5">
-      <h2 className="flex items-center gap-2 border-b border-neutral-800 pb-2.5 text-base font-black text-white">
-        <span className="h-4 w-1.5 skew-x-[-12deg] bg-gradient-to-b from-sky-400 to-blue-600" />
-        {title}
+    <section
+      id={id}
+      className="scroll-mt-4 rounded-lg px-4 pb-4 pt-3.5"
+      style={{ background: '#0d1330', border: `2px solid #1f2d6e`, boxShadow: '5px 5px 0 #000' }}
+    >
+      <h2 className="flex items-center gap-2.5 border-b-2 border-dashed border-[#1f2d6e] pb-2.5">
+        <NjsMark />
+        <span className="min-w-0">
+          {en && (
+            <span className={`block text-[10px] leading-none tracking-[0.12em] ${bungee.className}`} style={{ color: NJS.L }}>
+              {en}
+            </span>
+          )}
+          <span className="block text-base font-black leading-snug text-white">{title}</span>
+        </span>
       </h2>
       <div className="pt-3">{children}</div>
     </section>
@@ -29,8 +40,8 @@ function Card({ title, children, id }: { title: string; children: ReactNode; id?
 
 function Row({ k, children }: { k: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[4.5rem_1fr] gap-2 border-b border-neutral-800/70 py-2.5 text-sm last:border-b-0">
-      <p className="font-black text-sky-300">{k}</p>
+    <div className="grid grid-cols-[4.5rem_1fr] gap-2 border-b border-[#1f2d6e] py-2.5 text-sm last:border-b-0">
+      <p className="font-black" style={{ color: NJS.L }}>{k}</p>
       <div className="font-bold leading-relaxed text-neutral-100">{children}</div>
     </div>
   );
@@ -138,7 +149,7 @@ export default function Bf7StartedView({
       )}
 
       <div className="space-y-4 px-4 pt-6">
-        <Card title="開催案内">
+        <Card title="開催案内" en="INFORMATION">
           <Row k="日時">
             2027年1月30日(土)
             <Sub>バトルエントリー受付 {BF7_TIMES.entry}〜 / 開場 {BF7_TIMES.open} / 開演 {BF7_TIMES.start}</Sub>
@@ -150,7 +161,7 @@ export default function Bf7StartedView({
               href="https://www.google.com/maps/search/?api=1&query=%E4%BB%99%E5%8F%B0%E5%B8%82%E8%8B%A5%E6%9E%97%E5%8C%BA%E6%96%B0%E5%AF%BA2-1-11%20%E4%BB%99%E5%8F%B0%E3%82%B9%E3%82%AF%E3%83%BC%E3%83%AB%E3%82%AA%E3%83%96%E3%83%9F%E3%83%A5%E3%83%BC%E3%82%B8%E3%83%83%E3%82%AF"
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 inline-block text-xs font-bold text-sky-400 underline"
+              className="mt-1 inline-block text-xs font-bold underline" style={{ color: NJS.L }}
             >
               地図を開く ↗
             </a>
@@ -170,19 +181,19 @@ export default function Bf7StartedView({
           </Row>
         </Card>
 
-        <Card title="部門">
+        <Card title="部門" en="DIVISION">
           <div className="space-y-2">
             {BF7_DIVISIONS.map((d) => {
               const left = remaining ? remaining[d.key] : null;
               return (
-                <div key={d.key} className="flex items-center justify-between rounded-xl border border-sky-500/30 bg-sky-500/[0.07] px-3.5 py-3">
+                <div key={d.key} className="flex items-center justify-between rounded-md px-3.5 py-3" style={{ background: NJS.N, border: `2px solid ${NJS.K}`, boxShadow: `3px 3px 0 ${NJS.B}` }}>
                   <div>
                     <p className="text-base font-black text-white">{d.label}</p>
                     <p className="text-xs font-bold text-neutral-400">{d.note}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs font-bold text-neutral-400">{settings.capacity[d.key]}名限定</p>
-                    <p className="text-sm font-black text-sky-300">
+                    <p className="text-sm font-black" style={{ color: NJS.Y }}>
                       {left !== null && left <= 0 ? '満員' : `エントリー ${countOf(d.key)}名`}
                     </p>
                   </div>
@@ -192,19 +203,20 @@ export default function Bf7StartedView({
           </div>
           <Link
             href="/bf7/entries"
-            className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-neutral-700 text-sm font-black text-neutral-200"
+            className={`mt-4 ${njsLineBtnCls}`}
+            style={njsLineBtnStyle}
           >
-            エントリーリストを見る <span aria-hidden>→</span>
+            エントリーリストを見る <NjsArrow />
           </Link>
         </Card>
 
         {showCast && (
-          <Card title="審査員・DJ・MC" id="cast">
+          <Card title="審査員・DJ・MC" en="JUDGE / DJ / MC" id="cast">
             <Bf7CastList />
           </Card>
         )}
 
-        <Card title="1/31 HIRO WORKSHOP" id="workshop">
+        <Card title="1/31(日) HIROさんのワークショップ" en="WORKSHOP" id="workshop">
           <p className="text-sm font-bold leading-relaxed text-neutral-200">
             バトルの翌日、HIROさんのワークショップを開きます。
           </p>
@@ -228,12 +240,12 @@ export default function Bf7StartedView({
         </Card>
 
         {faqs.length > 0 && (
-          <Card title="よくある質問">
-            <div className="divide-y divide-neutral-800">
+          <Card title="よくある質問" en="Q & A">
+            <div className="divide-y divide-[#1f2d6e]">
               {faqs.map((item) => (
                 <details key={item.q} className="group py-3">
                   <summary className="flex cursor-pointer items-start gap-2 text-sm font-bold text-neutral-100">
-                    <span className="text-sky-400">Q.</span>
+                    <span className={bungee.className} style={{ color: NJS.Y }}>Q</span>
                     <span className="flex-1">{item.q}</span>
                     <span className="text-neutral-500 transition-transform group-open:rotate-180">▾</span>
                   </summary>
@@ -252,7 +264,7 @@ export default function Bf7StartedView({
           をご確認ください
         </p>
 
-        <Card title="主催">
+        <Card title="主催" en="PRESENTED BY">
           <p className="text-sm font-bold text-white">BOOM DANCE SCHOOL</p>
           <p className="mt-1 text-xs leading-relaxed text-neutral-400">
             仙台のストリートダンススクール。初心者から現役バトラーまで、幅広いクラスがあります。
@@ -261,9 +273,10 @@ export default function Bf7StartedView({
             href="https://boom-sendai.com/trial/"
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 flex h-12 w-full items-center justify-center rounded-xl border border-neutral-700 text-sm font-bold text-neutral-200"
+            className={`mt-4 ${njsLineBtnCls}`}
+            style={njsLineBtnStyle}
           >
-            体験レッスンを見る ↗
+            体験レッスンを見る <NjsArrow />
           </a>
         </Card>
       </div>

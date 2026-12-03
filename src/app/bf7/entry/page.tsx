@@ -228,14 +228,14 @@ export default function Bf7EntryPage() {
         <button
           onClick={handleGoCheckout}
           disabled={submitting}
-          className="w-full rounded-2xl bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)] py-4 text-lg font-black active:scale-[0.99] disabled:opacity-50"
+          className="w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px] py-4 text-lg font-black active:scale-[0.99] disabled:opacity-50"
         >
           {submitting ? '接続中…' : `はい、決済に進む(${yen(amountTotal)})`}
         </button>
         <button
           onClick={() => router.push(`/bf7/complete?t=${doneToken}`)}
           disabled={submitting}
-          className="w-full rounded-2xl bg-gradient-to-b from-neutral-700 via-neutral-800 to-black text-white ring-1 ring-neutral-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_10px_25px_-5px_rgba(0,0,0,0.6)] py-3.5 font-bold opacity-90"
+          className="w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#16235e] text-white shadow-[4px_4px_0_#2f6bff] active:translate-x-[2px] active:translate-y-[2px] py-3.5 font-bold opacity-90"
         >
           いいえ、あとで決済する
         </button>
@@ -305,14 +305,14 @@ export default function Bf7EntryPage() {
                 <button
                   onClick={handleSubmit}
                   disabled={submitting}
-                  className="w-full rounded-2xl bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)] py-4 text-lg font-black active:scale-[0.99] disabled:opacity-50"
+                  className="w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px] py-4 text-lg font-black active:scale-[0.99] disabled:opacity-50"
                 >
                   {submitting ? (payMethod === 'prepaid' ? '決済画面に接続中…' : '送信中…') : payMethod === 'prepaid' ? `この内容で申し込んで決済に進む(${yen(total)})` : 'この内容でエントリーする'}
                 </button>
                 {payMethod === 'prepaid' && (
                   <p className="text-center text-xs text-neutral-400">※ このあとカード決済画面(Stripe)に移動します。30分以内の決済完了でエントリー確定です</p>
                 )}
-                <button onClick={() => setStep('input')} disabled={submitting} className="w-full rounded-2xl bg-gradient-to-b from-neutral-700 via-neutral-800 to-black text-white ring-1 ring-neutral-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_10px_25px_-5px_rgba(0,0,0,0.6)] py-3.5 font-bold opacity-90">
+                <button onClick={() => setStep('input')} disabled={submitting} className="w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#16235e] text-white shadow-[4px_4px_0_#2f6bff] active:translate-x-[2px] active:translate-y-[2px] py-3.5 font-bold opacity-90">
                   入力に戻る
                 </button>
               </div>
@@ -561,7 +561,7 @@ export default function Bf7EntryPage() {
             setStep('confirm');
             window.scrollTo({ top: 0 });
           }}
-          className="mt-5 w-full rounded-2xl bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)] py-4 text-lg font-black active:scale-[0.99]"
+          className="mt-5 w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px] py-4 text-lg font-black active:scale-[0.99]"
         >
           入力内容を確認する
         </button>

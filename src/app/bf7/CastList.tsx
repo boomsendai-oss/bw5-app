@@ -5,7 +5,7 @@
 // 中身は src/lib/bf7Cast.ts。公開するかどうかは page.tsx 側(BF7_CAST_ANNOUNCED / 下見)で決める。
 import { useEffect, useState } from 'react';
 import { BF7_CREW, BF7_JUDGES, type Bf7CastMember } from '@/lib/bf7Cast';
-import { Bf7NjsWideBtn } from './NjsHero';
+import { Bf7NjsWideBtn, NJS, bungee, njsLineBtnCls, njsLineBtnStyle } from './NjsHero';
 
 function Photo({ m, className }: { m: Bf7CastMember; className: string }) {
   return m.photo ? (
@@ -27,22 +27,26 @@ function Tile({ m, label, onOpen }: { m: Bf7CastMember; label: string; onOpen: (
     <button
       type="button"
       onClick={onOpen}
-      className="overflow-hidden rounded-xl bg-neutral-900 text-left ring-1 ring-neutral-700 transition active:scale-[0.98] hover:ring-sky-500/60"
+      className="flex flex-col justify-start overflow-hidden rounded-md text-left transition active:scale-[0.98]"
+      style={{ background: NJS.N, border: `2px solid ${NJS.K}`, boxShadow: `3px 3px 0 ${NJS.B}` }}
     >
       <div className="relative">
         <Photo m={m} className="aspect-square w-full" />
         {m.badge && (
-          <span className="absolute bottom-1.5 left-1.5 rounded bg-sky-500 px-1.5 py-0.5 text-[8px] font-black tracking-[0.12em] text-white">
+          <span
+            className={`absolute bottom-1.5 left-1.5 px-1.5 py-0.5 text-[9px] leading-none ${bungee.className}`}
+            style={{ background: NJS.Y, color: NJS.K, border: `1.5px solid ${NJS.K}`, boxShadow: `2px 2px 0 ${NJS.K}` }}
+          >
             GUEST
           </span>
         )}
       </div>
       <div className="p-2.5">
-        <p className="text-[10px] font-bold tracking-widest text-sky-400">{label}</p>
+        <p className={`text-[10px] leading-none tracking-[0.08em] ${bungee.className}`} style={{ color: NJS.L }}>{label}</p>
         <p className="mt-0.5 whitespace-nowrap text-[13px] font-black italic leading-tight text-white">{m.name}</p>
-        {m.team && <p className="mt-0.5 text-[10px] font-bold leading-snug text-neutral-400">{m.team}</p>}
-        {m.meta && <p className="text-[10px] font-bold tracking-wide text-neutral-500">{m.meta}</p>}
-        <p className="mt-1 text-[10px] font-black text-sky-300">プロフィール ›</p>
+        {m.team && <p className="mt-0.5 text-[10px] font-bold leading-snug text-neutral-300">{m.team}</p>}
+        {m.meta && <p className="text-[10px] font-bold tracking-wide text-neutral-400">{m.meta}</p>}
+        <p className="mt-1.5 text-[10px] font-black" style={{ color: NJS.Y }}>プロフィール ▶</p>
       </div>
     </button>
   );
@@ -62,12 +66,12 @@ function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={`${m.name}のプロフィール`}>
       <div
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-neutral-950 ring-1 ring-sky-500/30 sm:rounded-3xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-2xl sm:rounded-2xl" style={{ background: '#0d1330', border: `2px solid ${NJS.B}` }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative">
           <Photo m={m} className="aspect-square w-full" />
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-neutral-950 to-transparent" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#0d1330] to-transparent" />
           <button
             type="button"
             onClick={onClose}
@@ -77,7 +81,7 @@ function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClo
             ×
           </button>
           <div className="absolute inset-x-0 bottom-0 px-5 pb-3">
-            <p className="text-[11px] font-black tracking-[0.2em] text-sky-300">
+            <p className={`text-[11px] tracking-[0.12em] ${bungee.className}`} style={{ color: NJS.L }}>
               {m.badge ? `${m.badge} ${label}` : label}
             </p>
             <p className="text-4xl font-black italic leading-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{m.name}</p>
@@ -88,7 +92,7 @@ function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClo
           {m.bio && <p className="mt-4 text-sm leading-relaxed text-neutral-200">{m.bio}</p>}
           {m.records && m.records.length > 0 && (
             <div className="mt-4">
-              <p className="text-xs font-black tracking-widest text-sky-300">主な戦績</p>
+              <p className="text-xs font-black tracking-widest" style={{ color: NJS.L }}>主な戦績</p>
               <ul className="mt-1.5 space-y-1 text-[13px] leading-relaxed text-neutral-300">
                 {m.records.map((r) => (
                   <li key={r}>・{r}</li>
@@ -105,7 +109,8 @@ function Profile({ m, label, onClose }: { m: Bf7CastMember; label: string; onClo
           <button
             type="button"
             onClick={onClose}
-            className="mt-6 h-12 w-full rounded-xl border border-neutral-700 text-sm font-black text-neutral-200"
+            className={`mt-6 ${njsLineBtnCls}`}
+            style={njsLineBtnStyle}
           >
             閉じる
           </button>
@@ -119,17 +124,17 @@ export default function Bf7CastList() {
   const [open, setOpen] = useState<{ m: Bf7CastMember; label: string } | null>(null);
   return (
     <div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2.5">
         {BF7_JUDGES.map((m) => (
           <Tile key={m.name} m={m} label="JUDGE" onOpen={() => setOpen({ m, label: 'JUDGE' })} />
         ))}
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-2">
+      <div className="mt-2.5 grid grid-cols-3 gap-2.5">
         {BF7_CREW.map((m) => (
           <Tile key={`${m.role}-${m.name}`} m={m} label={m.role} onOpen={() => setOpen({ m, label: m.role })} />
         ))}
       </div>
-      <p className="mt-2 text-center text-[11px] font-bold text-neutral-500">写真をタップするとプロフィールが開きます</p>
+      <p className="mt-3 text-center text-[11px] font-bold text-neutral-400">写真をタップするとプロフィールが開きます</p>
       {open && <Profile m={open.m} label={open.label} onClose={() => setOpen(null)} />}
     </div>
   );

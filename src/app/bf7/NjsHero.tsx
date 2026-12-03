@@ -9,13 +9,10 @@ import Link from 'next/link';
 import { Bungee } from 'next/font/google';
 import { BF7_TIMES } from '@/lib/bf7';
 
-const bungee = Bungee({ weight: '400', subsets: ['latin'], display: 'swap' });
+export const bungee = Bungee({ weight: '400', subsets: ['latin'], display: 'swap' });
 
-const K = '#0e1840'; // 縁・影の紺
-const B = '#2f6bff'; // 青
-const C = '#22c3ee'; // 水色
-const Y = '#ffd23f'; // 黄
-const N = '#16235e'; // 濃紺
+export const NJS = { K: '#0e1840', B: '#2f6bff', C: '#22c3ee', Y: '#ffd23f', N: '#16235e', L: '#7fd0ff' } as const;
+const { K, B, C, Y, N } = NJS; // K=縁・影の紺 B=青 C=水色 Y=黄 N=濃紺
 
 // 背景の絵(768×1376)。HIROさんの帯は、絵の幅の164%の高さ(=ラジカセの下)から始める
 const HERO_ASPECT = '768 / 1376';
@@ -98,6 +95,26 @@ export function Bf7NjsWideBtn({ href, en, ja, className = '' }: { href: string; 
     </Link>
   );
 }
+
+/** 見出しの左に置く小さな印(黄色い丸・青い三角・水色のギザギザ)。カードの見出しの青い斜め線の代わり */
+export function NjsMark({ size = 26 }: { size?: number }) {
+  return (
+    <svg width={size} height={(size * 22) / 26} viewBox="0 0 26 22" aria-hidden className="shrink-0">
+      <circle cx="18" cy="7" r="6" fill={Y} />
+      <polygon points="2,21 11,3 18,21" fill={B} stroke={K} strokeWidth="1.5" strokeLinejoin="round" />
+      <polyline points="1,9 4,6 7,9 10,6 13,9" fill="none" stroke={C} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** 平たい細長いボタン(一覧を見る・体験レッスンなど二番手の操作)。濃紺の板+青いずらし影+黄色の矢印 */
+export const njsLineBtnStyle: CSSProperties = { background: N, border: `2.5px solid ${K}`, boxShadow: `4px 4px 0 ${B}` };
+export const njsLineBtnCls = 'flex h-12 w-full items-center justify-center gap-2 text-sm font-black text-white active:translate-x-[2px] active:translate-y-[2px]';
+export const NjsArrow = () => (
+  <span aria-hidden style={{ color: Y }}>
+    ▶
+  </span>
+);
 
 export default function Bf7NjsHero({ entryOpen, ticketOpen }: { entryOpen: boolean; ticketOpen: boolean }) {
   return (

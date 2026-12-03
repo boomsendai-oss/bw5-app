@@ -25,7 +25,7 @@ export default function CheckoutButton({ token, amountTotal }: { token: string; 
       <button
         onClick={go}
         disabled={busy}
-        className="w-full rounded-2xl bg-gradient-to-b from-sky-400 via-sky-500 to-blue-700 text-white ring-1 ring-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.35),0_10px_25px_-5px_rgba(14,165,233,0.5)] py-4 text-lg font-black active:scale-[0.99] disabled:opacity-50"
+        className="w-full rounded-2xl rounded-md! border-[2.5px] border-[#0e1840] bg-[#2f6bff] text-white shadow-[4px_4px_0_#ffd23f] [text-shadow:1.5px_1.5px_0_#0e1840] active:translate-x-[2px] active:translate-y-[2px] py-4 text-lg font-black active:scale-[0.99] disabled:opacity-50"
       >
         {busy ? '接続中…' : `決済に進む(¥${amountTotal.toLocaleString()})`}
       </button>
