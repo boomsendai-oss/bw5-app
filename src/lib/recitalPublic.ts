@@ -91,7 +91,7 @@ export function feeTableFromRules(rules: FeeRule[], maxWorks: number): FeeTableD
  * 協力チケットの言い方（12/3 TARO 3回目：「お譲り」はわかりづらい。販売するか、ご家族の入場に使うか）。
  * 合計の下に「ふくまれています」→「差し引くと」→ 大きく実質 → 使い道の1行。家庭に見える所はこの言い方にそろえる。
  */
-export const COOP_USE_LINE = '協力チケットは、ご家族の入場にお使いいただくか、ご友人などにお売りいただけます。';
+export const COOP_USE_LINE = '協力チケットは、ご家族の入場にお使いいただけるほか、ご友人などへの販売も可能です。';
 export const COOP_DEDUCT_LABEL = 'チケット3枚分を差し引くと';
 export function coopIncludedLine(coop: number): string {
   return `協力チケット3枚（${yenJa(coop)}分）がふくまれています。`;

@@ -116,7 +116,7 @@ describe('料金のページの「金額を調べる」と決まりの3行（12/
   it('協力チケットの言い方（12/3 TARO 3回目：「お譲り」と書かない）', () => {
     expect(coopIncludedLine(coopTicketYen(RULES))).toBe('協力チケット3枚（7,500円分）がふくまれています。');
     expect(COOP_DEDUCT_LABEL).toBe('チケット3枚分を差し引くと');
-    expect(COOP_USE_LINE).toBe('協力チケットは、ご家族の入場にお使いいただくか、ご友人などにお売りいただけます。');
+    expect(COOP_USE_LINE).toBe('協力チケットは、ご家族の入場にお使いいただけるほか、ご友人などへの販売も可能です。');
     expect([coopIncludedLine(7500), COOP_DEDUCT_LABEL, COOP_USE_LINE].join('')).not.toMatch(/譲/);
   });
   it('作品の数がおかしい時は quoteTry と同じく throw', () => {

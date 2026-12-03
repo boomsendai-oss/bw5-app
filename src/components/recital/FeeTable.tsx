@@ -12,7 +12,7 @@ export function FeeTable({ table, payDue, extraCostsText }: { table: FeeTableDat
   return (
     <section className="space-y-5 text-sm leading-relaxed text-navy-700">
       <Bw6IconRow name="tickets" title="協力チケットを、1家族に3枚お渡しします。">
-        発表会に入場いただけるチケットです。ご家族の入場にお使いいただくか、ご友人などにお売りいただけます。
+        発表会に入場いただけるチケットです。ご家族の入場にお使いいただけるほか、ご友人などへの販売も可能です。
       </Bw6IconRow>
       <div>
         <h3 className="mb-2 text-base font-bold">1人目</h3>
