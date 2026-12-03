@@ -178,8 +178,9 @@ export function HomeScreenGuide() {
         <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-3 print:hidden" role="dialog" aria-modal="false" aria-labelledby="bw6-home-title">
           <div className="mx-auto max-w-xl space-y-4 rounded-2xl bg-white p-5 text-navy-700 shadow-[0_-4px_24px_rgba(16,16,64,0.25)] ring-1 ring-sand-200">
             <div>
-              <p id="bw6-home-title" className="text-lg font-black leading-snug">このページをホーム画面に追加しておくと便利です</p>
-              <p className="mt-1 text-sm leading-relaxed text-navy-700/80">ログインなしで、いつでもお支払い・出演作品の確認ができます。</p>
+              <p id="bw6-home-title" className="text-lg font-black leading-snug">このページを、ホーム画面に追加してください</p>
+              <p className="mt-1 text-sm leading-relaxed text-navy-700/80">本番までに、お支払い・出演作品の追加や取り消し・Tシャツのサイズ・当日のご案内の確認などで、何度も開いていただくページです。</p>
+              <p className="mt-1 text-sm font-bold leading-relaxed text-navy-900">ホーム画面に追加しておくと、メールを探さずに、ログインなしですぐ開けます。</p>
             </div>
             <Steps platform={platform} install={install} onInstall={onInstall} />
             <button
