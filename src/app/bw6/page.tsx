@@ -89,7 +89,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           <div className="w-[52%] shrink-0">
             <Bw6Tag>出演者募集</Bw6Tag>
             <Image src="/bw6/title_vol6.webp" alt="BOOM WOP VOL.6" width={900} height={416} priority className="mt-3 h-auto w-full" />
-            <p className="mt-2 text-sm font-bold text-white/90">BOOMダンススクール 発表会</p>
+            <p className="mt-2 text-[13px] font-bold text-white/90 leading-snug">BOOMダンススクール<br />発表会</p>
           </div>
           <div className="-mr-2 min-w-0 flex-1">
             <Image src="/bw6/boomkun_jump.webp" alt="BOOMくん" width={700} height={687} priority className="h-auto w-full drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]" />
