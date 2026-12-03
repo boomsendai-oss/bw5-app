@@ -10,7 +10,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getBf6Faqs } from '@/lib/bf6Db';
-import { pickBf7Faqs } from '@/lib/bf7';
+import { BF7_TIMES, pickBf7Faqs } from '@/lib/bf7';
 import { BF7_DIVISIONS, bf7EntryFeeRows, formatJpDate, isBf7EntryAccepting, isBf7SalesStarted, isBf7TicketAccepting } from '@/lib/bf7Entry';
 import { calcBf7Remaining, getBf7Settings, getBf7Usage, getPublicBf7Entries } from '@/lib/bf7EntryDb';
 import { isAuthorizedServer } from '@/lib/eventAuth';
@@ -99,7 +99,10 @@ export default async function Bf7Page({ searchParams }: { searchParams: Promise<
           </Bf7DetailBlock>
 
           <Bf7DetailBlock en="TIME" ja="時間">
-            <ComingSoon note="開場・開演・終演の時刻は調整中です。決まり次第お知らせします。" />
+            <p className="text-lg font-black text-white">
+              OPEN {BF7_TIMES.open} / START {BF7_TIMES.start}
+            </p>
+            <p className="mt-1 text-xs text-neutral-400">バトルエントリー受付 {BF7_TIMES.entry}〜</p>
           </Bf7DetailBlock>
 
           <Bf7DetailBlock en="FEE" ja="料金">

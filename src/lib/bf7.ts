@@ -196,3 +196,9 @@ export const BF7_WORKSHOP_DETAILS_FROM = '2026-11-18T20:00:00+09:00';
 export function isBf7WorkshopDetailsPublic(now: Date): boolean {
   return now.getTime() >= new Date(BF7_WORKSHOP_DETAILS_FROM).getTime();
 }
+
+/**
+ * 当日の時刻(2026-12-03 TARO決定)。受付は部門を分けるかどうか後で決める＝ページには1本で出す。
+ * 中のタイムテーブル(スタッフ10:00入り・終演17:30目安)は ~/BOOM/BOOMERS_FIGHT_2026/タイムテーブル/ 。
+ */
+export const BF7_TIMES = { entry: '12:00', open: '13:00', start: '13:30' } as const;

@@ -7,6 +7,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { BF7_DIVISIONS, formatJpDate, type Bf7Settings } from '@/lib/bf7Entry';
+import { BF7_TIMES } from '@/lib/bf7';
 import Bf7CastList from './CastList';
 import Bf7StickyBar from './StickyBar';
 import { plateBlueCls, plateDarkCls, plateTicketCls, plateListCls, bf7PlateVars } from './ui';
@@ -130,7 +131,7 @@ export default function Bf7StartedView({
         <Card title="開催案内">
           <Row k="日時">
             2027年1月30日(土)
-            <Sub>開場・開演の時刻は調整中です。決まり次第お知らせします。</Sub>
+            <Sub>バトルエントリー受付 {BF7_TIMES.entry}〜 / 開場 {BF7_TIMES.open} / 開演 {BF7_TIMES.start}</Sub>
           </Row>
           <Row k="会場">
             SSM 9階ホール
