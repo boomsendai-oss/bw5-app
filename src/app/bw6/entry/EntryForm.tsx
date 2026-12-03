@@ -474,7 +474,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <p className="text-base font-black">お申し込みの前に</p>
           {/* 12/3 TARO：3つの点を絵つきの行に */}
           <div className="space-y-4">
-            <Bw6IconRow name="pay" title={<>お申し込みの時点では、<Bw6Marker>お支払いはありません</Bw6Marker>。</>}>
+            <Bw6IconRow name="pay" title={<>お支払いは、お申し込みのあと<Bw6Marker>すぐにマイページからできます</Bw6Marker>。</>}>
               お支払い期限：{slashDate(st.payDue)}
             </Bw6IconRow>
             <Bw6IconRow name="family" title={<>ごきょうだい・ご家族は、<Bw6Marker>1回のお申し込みでまとめて</Bw6Marker>ご登録ください。</>}>
@@ -761,7 +761,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           )}
         </div>
         <div className={`${boxCls} space-y-2 text-sm leading-relaxed`}>
-          <p>お申し込みの時点でのお支払いはありません。お支払いは <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>にお願いいたします。</p>
+          <p>お支払いは、送信のあとすぐにマイページからできます。期限は <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>です。お早めのお支払いをお願いいたします。</p>
           <p>お支払いの確認をもって、お申し込み完了となります。</p>
           <p>{FAMILY_BEST_LINE}</p>
         </div>
@@ -878,7 +878,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         )}
 
         <p className="text-sm font-bold leading-relaxed">
-          {zeroWithIn ? '送信すると、お申し込みが完了します。お支払いはありません。' : '送信すると「仮受付」となります。お支払いは、このあとマイページから行えます。'}
+          {zeroWithIn ? '送信すると、お申し込みが完了します。お支払いはありません。' : '送信すると「仮受付」となります。お支払いは、このあとすぐにマイページからできます。'}
         </p>
         <button type="button" className={btnPrimary} disabled={blocked || busy} onClick={send}>
           {busy ? '送信しています…' : '送信する'}

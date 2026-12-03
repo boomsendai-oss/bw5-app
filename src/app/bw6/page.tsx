@@ -208,7 +208,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
               </div>
               <div className="relative bg-navy-700 px-5 pb-5 pt-3">
                 <span className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-center text-base font-black ${BW6_GLOSS_ON_NAVY}`}>
-                  MOCCHINさんの作品を見る <span aria-hidden>→</span>
+                  参加の詳細・お申し込み <span aria-hidden>→</span>
                 </span>
               </div>
             </Bw6Card>
