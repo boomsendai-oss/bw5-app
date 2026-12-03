@@ -63,7 +63,7 @@ export const BF7_JUDGES: Bf7CastMember[] = [
     role: 'JUDGE',
     name: 'YUKA',
     team: 'Stanza',
-    meta: 'POP / 山形',
+    meta: 'POP / 仙台',
     photo: '/bf7/judge-yuka-sq.webp',
     records: [
       'WDC 東北予選 優勝(2014・2015・2016・2017・2018)',
