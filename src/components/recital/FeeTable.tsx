@@ -55,7 +55,7 @@ export function FeeTable({ table, payDue, extraCostsText }: { table: FeeTableDat
       <div className="space-y-1">
         <h3 className="mb-2 text-base font-bold">お支払いについて</h3>
         <ul className="list-disc space-y-1 pl-5">
-          <li>お支払いは、お申し込みのあとすぐにマイページからできます</li>
+          <li>お申し込みを先に済ませていただいて大丈夫です</li>
           <li>お支払い期限：<span className="font-bold">{jpDate(payDue)}</span></li>
           <li>お支払いの確認をもって、お申し込み完了となります</li>
           <li>クレジットカードまたは銀行振込（振込手数料はお客様のご負担）</li>

@@ -129,7 +129,7 @@ export function Bw6RoadSteps({
     <Bw6Card>
       <ol className="space-y-5">
         <Bw6ArtStep no={1} name="apply" when={`〜${entryCloseLabel}`} title="申し込む">
-          お支払いは、お申し込みのあと<Bw6Marker>すぐにマイページからできます。</Bw6Marker>
+          <Bw6Marker>お申し込みを先に済ませていただいて大丈夫です。</Bw6Marker>お支払いは、{payDueLabel}までにお願いいたします。
         </Bw6ArtStep>
         <Bw6ArtStep no={2} name="calendar" when={`${changeCloseLabel}まで`} title="出る作品を決める">
           作品の追加・取り消しは、マイページでできます。
@@ -151,7 +151,7 @@ export function Bw6RoadSteps({
 
 /**
  * お申し込みの流れ（料金・お支払いの決まり）を、絵つきの3つの段で見せる（ご案内・申込のはじめ・マイページで同じ物）。
- * highlight（ご案内のページ）：「お支払いは、そのあとすぐにマイページからできます」と「お支払い後のご返金はいたしかねます」にマーカー。
+ * highlight（ご案内のページ）：「お申し込みを先に済ませていただいて大丈夫です」と「お支払い後のご返金はいたしかねます」にマーカー。
  * マーカーは1カードに1か所までなので、ご返金の一言はカードの外の箱に出す（12/3 TARO）。
  */
 export function Bw6MoneySteps({ changeCloseLabel, payDueLabel, highlight = false }: { changeCloseLabel: string; payDueLabel: string; highlight?: boolean }) {
@@ -166,8 +166,8 @@ export function Bw6MoneySteps({ changeCloseLabel, payDueLabel, highlight = false
       <Bw6Card>
         <ol className="space-y-5">
           <Bw6ArtStep no={1} name="apply" when="受付期間中" title="お申し込み">
+            {highlight ? <Bw6Marker>お申し込みを先に済ませていただいて大丈夫です。</Bw6Marker> : 'お申し込みを先に済ませていただいて大丈夫です。'}
             送信いただくと「仮受付」となります。
-            {highlight ? <Bw6Marker>お支払いは、そのあとすぐにマイページからできます。</Bw6Marker> : 'お支払いは、そのあとすぐにマイページからできます。'}
           </Bw6ArtStep>
           <Bw6ArtStep no={2} name="calendar" when={`${changeCloseLabel}まで`} title="出演作品の追加・取り消し">
             マイページから変更いただけます。
