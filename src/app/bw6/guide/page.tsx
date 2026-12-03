@@ -7,7 +7,7 @@
 // 12/3 TARO（スマホで見て）→ お金・期限・取り消せないことにピンクのマーカー（1カードに1か所まで）・下に「出演を申し込む」の帯。
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Bw6ApplyBar, Bw6Card, Bw6Heading, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName } from '@/components/recital/Bw6Look';
+import { Bw6ApplyBar, Bw6Card, Bw6Heading, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName, BW6_GLOSS_WHITE } from '@/components/recital/Bw6Look';
 import { FeeTable } from '@/components/recital/FeeTable';
 import { listFeeRules } from '@/lib/recitalDb';
 import { laterAddLine } from '@/lib/recitalEntryForm';
@@ -144,7 +144,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
         <section className="break-inside-avoid">
           <Bw6Heading>料金</Bw6Heading>
           <Bw6Card className="space-y-2">
-            <Link href={`/bw6/fee${qs}`} className="block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700 print:hidden">
+            <Link href={`/bw6/fee${qs}`} className={`block w-full rounded-2xl px-4 py-3 text-center font-bold print:hidden ${BW6_GLOSS_WHITE}`}>
               金額を調べる（料金のページ）
             </Link>
             {table ? (
@@ -157,7 +157,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
           </Bw6Card>
         </section>
 
-        <Link href={`/bw6${qs}`} className="block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700 print:hidden">
+        <Link href={`/bw6${qs}`} className={`block w-full rounded-2xl px-4 py-3 text-center font-bold print:hidden ${BW6_GLOSS_WHITE}`}>
           発表会のページへ戻る
         </Link>
       </div>

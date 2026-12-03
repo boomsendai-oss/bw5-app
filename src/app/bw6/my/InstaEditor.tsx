@@ -3,6 +3,7 @@
 // BW6 発表会のマイページの「載せる名前・インスタ」（04 4-2・5-13）。出る人ごとにインスタの欄（任意）を変える。
 // SNS に使ってよいかを選ぶ所は作らない（5-13）。受付を止めている間（readOnly）は値を見せるだけ。
 // 受け取るのは鍵・人の id と名前とインスタだけ（R-66）。
+import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useState, useTransition } from 'react';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { BW6_PUBLISH_LINE } from '@/lib/recitalPublic';
@@ -10,7 +11,7 @@ import { updateInstaAction } from './actions';
 
 type Person = { id: number; name: string; insta: string | null };
 
-const btnCls = 'shrink-0 rounded-xl bg-brand-600 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
+const btnCls = `shrink-0 rounded-xl px-4 py-2 text-base font-bold ${BW6_GLOSS_TEAL}`;
 
 function PersonRow({ token, p, readOnly }: { token: string; p: Person; readOnly: boolean }) {
   const [value, setValue] = useState(p.insta ?? '');

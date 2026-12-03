@@ -5,6 +5,7 @@
 // 振込先は設定 bank_text をそのまま（改行も）出す。※の1行は画面の固定の文（bank_text には入れない。計画で決めた）。
 // 金額・振込先は字のまま出す（絵にしない）。［コピーする］は名義の1行だけ。入力欄は文字色と下地色を両方決める（CLAUDE.md 11）。
 // 金額・期限・年末年始の1行はサーバ（page.tsx）で今の値から作って渡す。家庭から送るのは「振り込みました」の3つの欄だけ。
+import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
@@ -26,7 +27,7 @@ export type BankGuideData = {
   restLine: string | null;
 };
 
-const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const bigBtnCls = `block w-full rounded-2xl px-4 py-4 text-center text-lg font-black ${BW6_GLOSS_TEAL}`;
 const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 const copyBtnCls = 'shrink-0 rounded-lg border-2 border-navy-700 bg-white px-3 py-1 text-sm font-bold text-navy-700';

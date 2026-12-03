@@ -8,7 +8,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CoopNet } from '@/components/recital/CoopNet';
-import { Bw6ApplyBar, Bw6ApplyLink, Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
+import { BW6_GLOSS_ON_NAVY, BW6_GLOSS_WHITE, Bw6ApplyBar, Bw6ApplyLink, Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
 import { MOCCHIN_DEADLINE, formatJpDate } from '@/lib/mocchinEntry';
 import { coopTicketYen, daysUntilClose, feeStepsFromRules, feeTableFromRules, jpOpenLabel, slashDate, yenJa } from '@/lib/recitalPublic';
@@ -16,7 +16,7 @@ import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
 
-const ghostBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700';
+const ghostBtnCls = `block w-full rounded-2xl px-4 py-3 text-center font-bold ${BW6_GLOSS_WHITE}`;
 const noticeCls = 'rounded-2xl border border-sand-300 bg-sand-100 px-4 py-4 text-center font-bold text-navy-700';
 
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
@@ -207,7 +207,7 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
                 </div>
               </div>
               <div className="relative bg-navy-700 px-5 pb-5 pt-3">
-                <span className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-center text-base font-black text-navy-700">
+                <span className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-center text-base font-black ${BW6_GLOSS_ON_NAVY}`}>
                   MOCCHINさんの作品を見る <span aria-hidden>→</span>
                 </span>
               </div>

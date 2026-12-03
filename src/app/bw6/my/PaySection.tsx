@@ -6,6 +6,7 @@
 // 選べるのはカードと銀行振込だけ（現金は出さない。決まり 16）。銀行振込を選ぶと「お振込みのご案内」（BankGuide・Task 23）。
 // pay_method=bank の世帯は、開いた時から BankGuide を出す。bank_text が空（bank=null）の間は「銀行振込は準備中です」で押せない（K210）。
 // 金額は家庭から送らない（サーバでその時の今の残りから出す）。受け取るのは鍵・残り・振込の印の金額・ご案内の文・進みの文だけ（R-66）。
+import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { yenJa } from '@/lib/recitalPublic';
@@ -14,7 +15,7 @@ import { BankGuide, BankToldForm, TOLD_DONE_LINES, type BankGuideData } from './
 
 type Step = 'idle' | 'choose' | 'ask_bank' | 'told_open' | 'bank' | 'told_form';
 
-const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const bigBtnCls = `block w-full rounded-2xl px-4 py-4 text-center text-lg font-black ${BW6_GLOSS_TEAL}`;
 const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const smallLinkCls = 'block w-full bg-transparent px-2 py-1 text-center text-sm text-navy-700 underline disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';

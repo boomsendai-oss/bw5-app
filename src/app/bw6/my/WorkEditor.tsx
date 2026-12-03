@@ -4,6 +4,7 @@
 // 順は「えらぶ → 金額を見る → 決定」。ボタンは「作品を足す」「出るに変える」「この作品をやめる」の3つ（足すのは「出る」だけ）。
 // 選んだ変更はためておき、「金額を見る」でサーバ（8 の applyHouseholdEdits の dryRun）に当てて、editConfirmText の文とボタンを出す。
 // 通すかどうかの確かめは全部サーバ（ここで出すボタンは見せ方だけ）。受け取るのは鍵・人の id と名前・行・足せる作品・金額だけ（R-66）。
+import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
@@ -24,7 +25,7 @@ const DRAFT_LABEL = '準備中（決まり次第、マイページから追加�
 const LINE_ONLY_TEXT = 'すべての出演を取り消す場合は、公式LINEでお知らせください。';
 
 const smallBtnCls = 'shrink-0 rounded-xl border-2 border-navy-700 bg-white px-3 py-1.5 text-sm font-bold text-navy-700 disabled:opacity-40';
-const bigBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const bigBtnCls = `block w-full rounded-2xl px-4 py-4 text-center text-lg font-black ${BW6_GLOSS_TEAL}`;
 const subBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 /** 出る・迷っているなどの札の色 */
 function pillCls(k: string): string {

@@ -5,6 +5,7 @@
 // 順は「えらぶ → 金額を見る（previewFamilyAddAction・書かない）→ 決定」。通すかどうかの確かめは全部サーバ（ここは見せ方だけ）。
 // 二度押しは、ここでボタンを止めるのと、サーバの applyFamilyAdd（同じ人がもういれば前の結果を返す）の2つで守る。
 // サーバのファイルの型は import type で読む。
+import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useRef, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { PublicWork } from '@/lib/recitalFamilyDb';
@@ -15,7 +16,7 @@ import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/Tshir
 import { WorkCard } from '@/components/recital/WorkCard';
 import { previewFamilyAddAction, saveFamilyAddAction, type FamilyAddInput } from './actions';
 
-const btnPrimary = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+const btnPrimary = `block w-full rounded-2xl px-4 py-4 text-center text-lg font-black ${BW6_GLOSS_TEAL}`;
 const btnSecondary = 'block w-full rounded-xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
 const msgCls = 'rounded-xl border border-sand-300 bg-sand-100 px-4 py-3 text-base font-bold leading-relaxed text-navy-700';
 const stopCls = 'rounded-xl border-2 border-brand-600 bg-brand-50 p-4 text-sm font-bold leading-relaxed text-navy-700';

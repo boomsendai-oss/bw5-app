@@ -212,11 +212,34 @@ export function Bw6Progress({ pos, count, label }: { pos: number; count: number;
   );
 }
 
+/**
+ * ボタンの立体感（12/3 TARO「ツヤ感のある、押したくなるボタンに。ほかのボタンもそろえて」）。
+ * 上半分のツヤ（before。isolate の中の -z-10 なので文字の下に入る）・下の厚み（影）・押すと沈む。
+ */
+const BW6_GLOSS_BASE =
+  'relative isolate overflow-hidden transition-[transform,box-shadow] duration-100 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 ' +
+  'before:pointer-events-none before:absolute before:inset-x-1.5 before:top-1 before:-z-10 before:h-[46%] before:rounded-t-xl before:rounded-b-[40%] before:bg-gradient-to-b before:to-white/0 ';
+/** ティールの塗り（お支払いへ進む・次へ など） */
+export const BW6_GLOSS_TEAL =
+  BW6_GLOSS_BASE +
+  'text-white bg-[linear-gradient(180deg,#33c7b1_0%,#00a090_50%,#00806f_100%)] [text-shadow:0_1px_2px_rgba(0,60,50,0.35)] before:from-white/45 ' +
+  'shadow-[0_4px_0_#005a4f,0_10px_20px_rgba(0,140,125,0.3),inset_0_1px_0_rgba(255,255,255,0.55)] active:shadow-[0_1px_0_#005a4f,0_4px_10px_rgba(0,140,125,0.25),inset_0_1px_0_rgba(255,255,255,0.55)]';
+/** 白地に紺の枠（金額を調べる・ご案内 など） */
+export const BW6_GLOSS_WHITE =
+  BW6_GLOSS_BASE +
+  'border-2 border-navy-700 text-navy-700 bg-[linear-gradient(180deg,#ffffff_0%,#f6f1ea_100%)] before:from-white/90 ' +
+  'shadow-[0_4px_0_#101040,0_8px_16px_rgba(16,16,64,0.14)] active:shadow-[0_1px_0_#101040,0_3px_8px_rgba(16,16,64,0.12)]';
+/** 紺の地の上に置く白いボタン（MOCCHIN の欄） */
+export const BW6_GLOSS_ON_NAVY =
+  BW6_GLOSS_BASE +
+  'text-navy-700 bg-[linear-gradient(180deg,#ffffff_0%,#ece4da_100%)] before:from-white/90 ' +
+  'shadow-[0_4px_0_#b9a792,0_10px_18px_rgba(0,0,0,0.3)] active:shadow-[0_1px_0_#b9a792,0_4px_8px_rgba(0,0,0,0.25)]';
+
 /** 大きなボタンの見た目（主・副）。a・button・Link のどれにも付けられる */
 export const BW6_BTN_PRIMARY =
-  'flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-brand-600 px-4 py-3 text-center text-lg font-black text-white shadow-md disabled:opacity-40';
+  'flex min-h-[52px] w-full items-center justify-center rounded-2xl px-4 py-3 text-center text-lg font-black ' + BW6_GLOSS_TEAL;
 export const BW6_BTN_SECONDARY =
-  'flex min-h-12 w-full items-center justify-center rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center text-base font-bold text-navy-700 disabled:opacity-40';
+  'flex min-h-12 w-full items-center justify-center rounded-2xl px-4 py-3 text-center text-base font-bold ' + BW6_GLOSS_WHITE;
 
 /**
  * 「出演を申し込む」だけに使う強い色（あたたかいコーラル。12/3 TARO「ボタンが馴染みすぎて目立たない」）。
@@ -228,7 +251,7 @@ export const BW6_BTN_APPLY =
   'bg-[linear-gradient(180deg,#ff8f5e_0%,#f26a3a_48%,#d8461d_100%)] [text-shadow:0_1px_2px_rgba(120,30,0,0.35)] ' +
   'shadow-[0_5px_0_#a5340e,0_12px_24px_rgba(216,70,29,0.42),inset_0_1px_0_rgba(255,255,255,0.6),inset_0_-2px_0_rgba(0,0,0,0.12)] ' +
   'transition-[transform,box-shadow] duration-100 active:translate-y-[4px] active:shadow-[0_1px_0_#a5340e,0_4px_10px_rgba(216,70,29,0.35),inset_0_1px_0_rgba(255,255,255,0.6)] ' +
-  'before:pointer-events-none before:absolute before:inset-x-1.5 before:top-1 before:-z-0 before:h-[46%] before:rounded-t-xl before:rounded-b-[40%] before:bg-gradient-to-b before:from-white/50 before:to-white/0 ' +
+  'before:pointer-events-none before:absolute before:inset-x-1.5 before:top-1 before:-z-10 before:h-[46%] before:rounded-t-xl before:rounded-b-[40%] before:bg-gradient-to-b before:from-white/50 before:to-white/0 ' +
   'after:pointer-events-none after:absolute after:inset-y-0 after:-left-1/3 after:w-1/4 after:skew-x-[-20deg] after:bg-white/35 after:blur-[2px] after:animate-[bw6-shine_3.6s_ease-in-out_infinite] motion-reduce:after:hidden';
 
 /** 「出演を申し込む →」（入口の日付カードの中・下に固定の帯で同じ形） */

@@ -3,11 +3,12 @@
 // BW6 発表会のマイページの「生年月日」（段階2 Task 22・「作る前に止まって聞く物」7 の案 (b)）。
 // MOCCHIN から読んだ人（生年月日が空）にだけ出す。1回入れたら、ここでは変えられない（直しは公式LINEへ）。
 // 受け取るのは鍵・人の id と名前だけ（R-66）。文は仮（12/8 にまとめて聞く）。
+import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useState, useTransition } from 'react';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { setMocchinBirthdayAction } from './actions';
 
-const btnCls = 'shrink-0 rounded-xl bg-brand-600 px-4 py-2 text-base font-bold text-white disabled:opacity-40';
+const btnCls = `shrink-0 rounded-xl px-4 py-2 text-base font-bold ${BW6_GLOSS_TEAL}`;
 
 function PersonRow({ token, p }: { token: string; p: { id: number; name: string } }) {
   const [value, setValue] = useState('');
