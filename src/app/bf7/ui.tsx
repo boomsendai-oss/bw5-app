@@ -110,7 +110,7 @@ export function Bf7Hero({ title, subtitle }: { title: string; subtitle?: string 
         BOOMER&apos;S FIGHT!!! <span style={{ color: NJS.L }}>VOL.7</span>
       </p>
       <div className="mt-4 flex items-center gap-2.5">
-        <NjsMark size={30} />
+        <NjsMark size={36} />
         <h1
           className={`text-[32px] leading-none ${bungee.className}`}
           style={{ textShadow: `1px 1px 0 ${NJS.L},2px 2px 0 #3b82f6,3px 3px 0 #1d4ed8,4px 4px 0 #1e3a8a,5px 5px 0 #0b1b4a` }}

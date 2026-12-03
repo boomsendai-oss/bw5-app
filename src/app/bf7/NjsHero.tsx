@@ -96,13 +96,16 @@ export function Bf7NjsWideBtn({ href, en, ja, className = '' }: { href: string; 
   );
 }
 
-/** 見出しの左に置く小さな印(黄色い丸・青い三角・水色のギザギザ)。カードの見出しの青い斜め線の代わり */
-export function NjsMark({ size = 26 }: { size?: number }) {
+/** 見出しの左に置く小さな印(黄色と水色のギザギザを2本重ねる)。2026-12-03 TARO「3 ギザギザ」に決定
+ *  (三角と丸の組み合わせは「昔のパソコンの画像ファイルのアイコンみたい」でやめた) */
+export function NjsMark({ size = 30 }: { size?: number }) {
+  const pts = '3,9 9,3 15,9 21,3 27,9 31,5';
+  const pts2 = '3,20 9,14 15,20 21,14 27,20 31,16';
   return (
-    <svg width={size} height={(size * 22) / 26} viewBox="0 0 26 22" aria-hidden className="shrink-0">
-      <circle cx="18" cy="7" r="6" fill={Y} />
-      <polygon points="2,21 11,3 18,21" fill={B} stroke={K} strokeWidth="1.5" strokeLinejoin="round" />
-      <polyline points="1,9 4,6 7,9 10,6 13,9" fill="none" stroke={C} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width={size} height={(size * 24) / 34} viewBox="0 0 34 24" aria-hidden className="shrink-0" style={{ overflow: 'visible' }}>
+      <polyline points={pts} transform="translate(1.5 1.5)" fill="none" stroke={K} strokeWidth="5" strokeLinejoin="round" strokeLinecap="round" />
+      <polyline points={pts} fill="none" stroke={Y} strokeWidth="5" strokeLinejoin="round" strokeLinecap="round" />
+      <polyline points={pts2} fill="none" stroke={C} strokeWidth="3.5" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
