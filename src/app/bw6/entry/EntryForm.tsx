@@ -20,6 +20,7 @@ import {
   type DraftPerson,
   type EntryDraft,
 } from '@/lib/recitalEntryForm';
+import { CoopNet } from '@/components/recital/CoopNet';
 import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6IconRow, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
@@ -51,7 +52,6 @@ const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
 const STOP_SAME_EMAIL = 'すでにお申し込みがあります。マイページのURLをメールでお送りしました。';
 const SAME_PHONE_LINE = 'ご家族のお申し込みが、すでにあります。マイページをご確認ください。';
 const SAME_PERSON_LINE = '同じお名前・生年月日のお申し込みがすでにあります。ご家族がお申し込み済みでないか、ご確認ください。';
-const COOP_LINE = '協力チケットは1家族につき3枚です。ご家族・ご友人にお渡しいただける入場券です。';
 const FAMILY_BEST_LINE = 'ご家族の中で、最もお得になる組み合わせで計算しています。';
 const QUOTE_FAILED = '金額を計算できませんでした。もう一度お試しください。';
 
@@ -746,6 +746,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <div className={`${boxCls} space-y-3`}>
           <p className="text-sm font-bold text-navy-700/70">ご家族の合計</p>
           <p className="text-5xl font-black text-brand-700">{totalText}</p>
+          {quote && coopLine && <CoopNet total={quote.total} coop={coopLine.amount} className="pb-1" />}
           {draft.people.map((p, i) => (
             <div key={p.tempId} className="border-t border-sand-200 pt-2">
               <p className="text-sm font-bold">{personName(draft, p)}さん</p>
@@ -763,7 +764,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <p>お申し込みの時点でのお支払いはありません。お支払いは <Bw6Marker>{jpDate(st.payDue)}まで</Bw6Marker>にお願いいたします。</p>
           <p>お支払いの確認をもって、お申し込み完了となります。</p>
           <p>{FAMILY_BEST_LINE}</p>
-          {coopLine && <p>{coopLine.label}。{COOP_LINE}</p>}
         </div>
         {st.extraCostsText.trim() !== '' && (
           <div className={boxCls}>

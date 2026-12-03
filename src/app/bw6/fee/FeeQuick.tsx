@@ -1,11 +1,12 @@
 'use client';
 
 // BW6 発表会の料金のページの「金額を調べる」（12/3 TARO「料金の早見表も読む気にならない」）。
-// 出演する人数（1〜4人）と、人ごとの作品の数を押して選ぶと、ご家族の合計と、協力チケットを譲った場合の実質の金額が大きく出る。
+// 出演する人数（1〜4人）と、人ごとの作品の数を押して選ぶと、ご家族の合計と、協力チケット3枚分を差し引いた実質の金額が大きく出る（CoopNet）。
 // 計算は feeQuick（中身は申込フォームと同じ料金の規則 → quoteTry → expectedCharges）。新しい式は書かない。DB には書かない。
 // 規則は公開の情報（料金表に出している金額の元）なので、ページから受け取って画面の中で計算する（押すたびにサーバへ聞かない）。
 import { useMemo, useState } from 'react';
 import type { FeeRule } from '@/lib/recitalFee';
+import { CoopNet } from '@/components/recital/CoopNet';
 import { feeQuick, yenJa } from '@/lib/recitalPublic';
 
 const MAX_PEOPLE = 4;
@@ -68,12 +69,7 @@ export function FeeQuick({ rules, maxWorks }: { rules: FeeRule[]; maxWorks: numb
           <>
             <p className="text-sm font-bold text-navy-700/70">ご家族の合計</p>
             <p className="text-5xl font-black tabular-nums text-brand-700">{yenJa(result.total)}</p>
-            {result.coop > 0 && (
-              <>
-                <p className="mt-4 text-sm font-bold text-navy-700/70">チケット3枚をお譲りいただいた場合</p>
-                <p className="text-3xl font-black tabular-nums">実質 {yenJa(result.net)}</p>
-              </>
-            )}
+            <CoopNet total={result.total} coop={result.coop} className="mt-4" />
           </>
         ) : (
           <p className="text-base font-bold">計算できませんでした。下の料金表をご覧ください。</p>

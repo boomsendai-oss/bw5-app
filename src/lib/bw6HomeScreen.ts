@@ -43,5 +43,5 @@ export function isMobilePlatform(p: HomeScreenPlatform, ua: string): boolean {
   return /Android|Mobile/.test(ua || '');
 }
 
-/** 「今後表示しない」を覚える localStorage の鍵 */
+/** 案内を「閉じる」で閉じたことを覚える localStorage の鍵（次から自動で出さない） */
 export const BW6_HOME_HIDE_KEY = 'bw6-my-home-hint-hidden';

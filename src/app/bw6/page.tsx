@@ -1,13 +1,15 @@
 // ⚠️ 公開ページ(認証なし)。理由: BW6 発表会の家庭向けの案内(だれでも見られる入口)。
 // 出すのは公開情報(発表会の名前・日時・会場・締切・受付の状態・お金の決まり・料金の目安)だけで、申込の中身は出さない。
 // 見た目は読みやすさ優先（明るい地・写真・大きな文字・流れの図）。11/22 TARO の2つの指摘（文字の羅列／黒は見づらい）で作り直し。
+// 12/3 TARO 3回目：いちばん上を出演者募集の紙と同じ BOOMくんの見た目に・料金は「ふくまれています→差し引くと→実質」（CoopNet）。
 // 12/3 TARO「文字が多くて見づらい」→ 「本番までの流れ」と「お申し込みの流れ」を絵つきの4つの段に1つにまとめ、料金は絵で中身を見せる。
 import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6Marker, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
+import { CoopNet } from '@/components/recital/CoopNet';
+import { Bw6Card, Bw6Heading, Bw6Illust, Bw6Page, Bw6RoadSteps, Bw6Tag, type Bw6IllustName } from '@/components/recital/Bw6Look';
 import { listFeeRules } from '@/lib/recitalDb';
-import { coopTicketYen, daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate } from '@/lib/recitalPublic';
+import { coopTicketYen, daysUntilClose, feeTableFromRules, jpOpenLabel, slashDate, yenJa } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from './context';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +18,6 @@ const primaryBtnCls = 'block w-full rounded-2xl bg-brand-600 px-4 py-4 text-cent
 const ghostBtnCls = 'block w-full rounded-2xl border-2 border-navy-700 bg-white px-4 py-3 text-center font-bold text-navy-700';
 const noticeCls = 'rounded-2xl border border-sand-300 bg-sand-100 px-4 py-4 text-center font-bold text-navy-700';
 
-const yen = (n: number) => `¥${n.toLocaleString('ja-JP')}`;
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
 /** '2027-04-11' → { md: '4.11', w: '日' } */
@@ -78,16 +79,21 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
     <Bw6Page>
       {ctx.preview && <p className="bg-brand-600 px-3 py-1.5 text-center text-xs font-bold text-white print:hidden">試し用の表示です</p>}
 
-      {/* いちばん上：写真と名前 */}
-      <section className="relative overflow-hidden">
-        <Image src="/bw6/hero.webp" alt="" width={900} height={900} priority className="h-[380px] w-full object-cover object-top" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/20 to-black/80" />
-        <div className="absolute inset-x-0 bottom-0 px-5 pb-5 text-white">
-          <Image src="/bw6/logo_white.png" alt="BOOM" width={56} height={56} className="mb-2 h-12 w-12" />
-          <Bw6Tag>出演者募集</Bw6Tag>
-          <p className="mt-2 text-[44px] font-black leading-none tracking-tight">BOOM WOP</p>
-          <Image src="/bw6/fv-vol6.webp" alt="VOL.6" width={400} height={145} className="mt-1 h-auto w-40" />
-          <p className="mt-3 text-sm font-bold text-white/80">BOOMダンススクール 発表会</p>
+      {/* いちばん上：出演者募集の紙と同じ見た目（12/3 TARO 3回目「生徒の写真じゃなくて BOOMくんの作ったやつに」）。
+          濃い紺の地にうすく写真・左に札とロゴと名前・右に BOOMくん。紙の真ん中の3枚の写真は、スマホの幅では入れない。 */}
+      <section className="relative overflow-hidden bg-[#14143c] text-white">
+        <Image src="/bw6/hero.webp" alt="" fill priority sizes="100vw" className="object-cover object-top opacity-20" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#14143c] via-[#14143c]/70 to-transparent" />
+        <div className="absolute -right-10 top-6 h-64 w-64 rounded-full bg-brand-500/30 blur-3xl" aria-hidden />
+        <div className="relative flex items-center gap-1 px-4 pb-6 pt-7">
+          <div className="w-[52%] shrink-0">
+            <Bw6Tag>出演者募集</Bw6Tag>
+            <Image src="/bw6/title_vol6.webp" alt="BOOM WOP VOL.6" width={900} height={416} priority className="mt-3 h-auto w-full" />
+            <p className="mt-2 text-sm font-bold text-white/90">BOOMダンススクール 発表会</p>
+          </div>
+          <div className="-mr-2 min-w-0 flex-1">
+            <Image src="/bw6/boomkun_jump.webp" alt="BOOMくん" width={700} height={687} priority className="h-auto w-full drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]" />
+          </div>
         </div>
       </section>
 
@@ -143,8 +149,8 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
           <section>
             <Bw6Heading>料金について</Bw6Heading>
             <Bw6Card className="text-center">
-              <p className="text-sm font-bold">1作品{coop > 0 ? '　実質' : ''}</p>
-              <p className="text-5xl font-black text-brand-600">{yen(coop > 0 ? oneWork - coop : oneWork)}</p>
+              <p className="text-sm font-bold">1作品</p>
+              <p className="text-5xl font-black tabular-nums text-brand-600">{yenJa(oneWork)}</p>
               <ul className="mt-4 grid grid-cols-3 gap-2">
                 {FEE_PARTS.map((f) => (
                   <li key={f.name} className="flex flex-col items-center gap-1">
@@ -153,12 +159,8 @@ export default async function Bw6TopPage({ searchParams }: { searchParams: Promi
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-xs text-navy-700/70">この3つを合わせて {yen(oneWork)}です。</p>
-              {coop > 0 && (
-                <p className="mt-2 text-sm leading-relaxed">
-                  チケット3枚をご家族・ご友人にお譲りいただくと、<Bw6Marker>実質 {yen(oneWork - coop)}</Bw6Marker>です。
-                </p>
-              )}
+              <p className="mt-2 text-xs text-navy-700/70">この3つを合わせた金額です。</p>
+              <CoopNet total={oneWork} coop={coop} className="mt-4 border-t border-sand-200 pt-4" />
               <Link href={`/bw6/fee${qs}`} className={`${ghostBtnCls} mt-4`}>
                 2作品以上・ご家族の料金はこちら
               </Link>

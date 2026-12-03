@@ -1,7 +1,10 @@
 'use client';
 
 // BW6 マイページの「ホーム画面に追加」の案内（12/3 TARO）。
-// - 初めて開いた時（「今後表示しない」を押していなければ毎回）、下から小さな案内を出す。パソコン・ホーム画面から開いた時は出さない。
+// - 初めて開いた時、下から小さな案内を出す。パソコン・ホーム画面から開いた時は出さない。
+// - ボタンは「閉じる」1つだけ（12/3 TARO 3回目「『あとで』と『今後表示しない』の違いがわからない」）。
+//   iPhone はページからホーム画面に追加する1ボタンを作れない（Apple の決まり）ので、手順を見せて閉じるだけにする。
+//   閉じたら次からは自動で出さない（localStorage に覚える）。マイページのいちばん下のボタンからいつでも開ける。
 // - マイページの下の方の「ホーム画面に追加する方法」のボタンで、いつでも同じ案内を開ける。
 // - やり方は端末ごとに出し分ける（homeScreenPlatform）。Android の Chrome で beforeinstallprompt が来ていれば「ホーム画面に追加」の1ボタン。
 //   ただし /bw6/my では manifest を付けない（src/app/layout.tsx の起動スクリプトの理由を参照）ので、ふつうは来ない。来ない時は「︙」の案内。
@@ -179,21 +182,17 @@ export function HomeScreenGuide() {
               <p className="mt-1 text-sm leading-relaxed text-navy-700/80">ログインなしで、いつでもお支払い・出演作品の確認ができます。</p>
             </div>
             <Steps platform={platform} install={install} onInstall={onInstall} />
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" className="min-h-12 rounded-xl border-2 border-navy-700 bg-white px-3 text-base font-bold text-navy-700" onClick={() => setOpen(false)}>
-                あとで
-              </button>
-              <button
-                type="button"
-                className="min-h-12 rounded-xl bg-sand-100 px-3 text-base font-bold text-navy-700"
-                onClick={() => {
-                  writeHidden();
-                  setOpen(false);
-                }}
-              >
-                今後表示しない
-              </button>
-            </div>
+            <button
+              type="button"
+              className="min-h-12 w-full rounded-xl border-2 border-navy-700 bg-white px-3 text-base font-bold text-navy-700"
+              onClick={() => {
+                writeHidden();
+                setOpen(false);
+              }}
+            >
+              閉じる
+            </button>
+            <p className="text-center text-xs leading-relaxed text-navy-700/70">この案内は、マイページのいちばん下からいつでも見られます。</p>
           </div>
         </div>
       )}

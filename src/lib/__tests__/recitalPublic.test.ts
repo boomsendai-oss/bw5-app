@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseRecitalSettings } from '../recital';
 import type { FeeRule } from '../recitalFee';
-import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, daysUntilClose, coopTicketYen, feeQuick, feeRuleLines } from '../recitalPublic';
+import { yenJa, jpDate, slashDate, slashDateTime, jpOpenLabel, fiveLines, feeTableFromRules, publicPhase, RECITAL_MSG, daysUntilClose, coopTicketYen, feeQuick, feeRuleLines, coopIncludedLine, COOP_USE_LINE, COOP_DEDUCT_LABEL } from '../recitalPublic';
 import { quoteTry } from '../recitalFee';
 
 const r = (payer_role: 'first' | 'family', item_code: FeeRule['item_code'], nth_from: number, nth_to: number | null, unit_amount: number, qty: number, label: string, sort_order: number): FeeRule =>
@@ -112,6 +112,12 @@ describe('料金のページの「金額を調べる」と決まりの3行（12/
     expect(feeQuick(RULES, [2, 1])).toEqual({ total: 37500, coop: 7500, net: 30000 });
     expect(feeQuick(RULES, [1, 1, 1, 1])).toEqual({ total: 50500, coop: 7500, net: 43000 });
     expect(feeQuick(RULES, [5, 5, 5, 5]).total).toBe(quoteTry(RULES, [5, 5, 5, 5]).total);
+  });
+  it('協力チケットの言い方（12/3 TARO 3回目：「お譲り」と書かない）', () => {
+    expect(coopIncludedLine(coopTicketYen(RULES))).toBe('協力チケット3枚（7,500円分）がふくまれています。');
+    expect(COOP_DEDUCT_LABEL).toBe('チケット3枚分を差し引くと');
+    expect(COOP_USE_LINE).toBe('協力チケットは、ご家族の入場にお使いいただくか、ご友人などにお売りいただけます。');
+    expect([coopIncludedLine(7500), COOP_DEDUCT_LABEL, COOP_USE_LINE].join('')).not.toMatch(/譲/);
   });
   it('作品の数がおかしい時は quoteTry と同じく throw', () => {
     expect(() => feeQuick(RULES, [6])).toThrow();

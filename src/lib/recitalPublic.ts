@@ -87,13 +87,23 @@ export function feeTableFromRules(rules: FeeRule[], maxWorks: number): FeeTableD
   };
 }
 
-/** 協力チケットの金額（1人目の規則の coop_ticket の合計）。お譲りいただいた場合の「実質」の金額を出す時に引く */
+/**
+ * 協力チケットの言い方（12/3 TARO 3回目：「お譲り」はわかりづらい。販売するか、ご家族の入場に使うか）。
+ * 合計の下に「ふくまれています」→「差し引くと」→ 大きく実質 → 使い道の1行。家庭に見える所はこの言い方にそろえる。
+ */
+export const COOP_USE_LINE = '協力チケットは、ご家族の入場にお使いいただくか、ご友人などにお売りいただけます。';
+export const COOP_DEDUCT_LABEL = 'チケット3枚分を差し引くと';
+export function coopIncludedLine(coop: number): string {
+  return `協力チケット3枚（${yenJa(coop)}分）がふくまれています。`;
+}
+
+/** 協力チケットの金額（1人目の規則の coop_ticket の合計）。合計から差し引いた「実質」の金額を出す時に引く */
 export function coopTicketYen(rules: FeeRule[]): number {
   return rules.filter((r) => r.payer_role === 'first' && r.item_code === 'coop_ticket').reduce((a, r) => a + r.unit_amount * r.qty, 0);
 }
 
 /**
- * 料金のページの「金額を調べる」（12/3 TARO）。人ごとの作品の数から、ご家族の合計と、協力チケットを譲った場合の実質の金額。
+ * 料金のページの「金額を調べる」（12/3 TARO）。人ごとの作品の数から、ご家族の合計と、協力チケット3枚分を差し引いた実質の金額。
  * 計算は quoteTry（料金の規則→expectedCharges）をそのまま使う。新しい式は書かない。
  * net は合計から協力チケットの分を引いた物（合計が0の時は0）。
  */
