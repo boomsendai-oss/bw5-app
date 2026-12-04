@@ -769,7 +769,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           {dayCounts.length > 0 && (
             <>
               <p className="text-base font-black">何曜日のクラスですか？</p>
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="何曜日のクラスですか">
+              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="何曜日のクラスですか">
                 <button type="button" role="radio" aria-checked={fDay === ''} className={chipCls(fDay === '')} onClick={() => setFDay('')}>
                   すべて
                 </button>
