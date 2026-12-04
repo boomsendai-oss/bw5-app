@@ -36,7 +36,7 @@ export const BF7_JUDGES: Bf7CastMember[] = [
     badge: 'SPECIAL GUEST',
     name: 'HIRO',
     team: 'MIDDLE FILTER',
-    meta: '大阪',
+    meta: 'HIPHOP / 大阪', // ジャンル表記は TARO 2026-12-04
     photo: '/bf7/judge-hiro-sq.webp',
     workshop: { href: '/bf7/workshop', when: '1/31(日)' },
     // 戦績は第一弾の告知文(10/26 HIROさん本人が確認・訂正済み)と同じ表記。大文字小文字・スペースは本人指定のまま

@@ -154,12 +154,25 @@ export default function Bf7StartedView({
       <div className="space-y-4 px-4 pt-6">
         <Card title="開催案内" en="INFORMATION">
           <Row k="日時">
-            2027年1月30日(土)
-            <Sub>バトルエントリー受付 {BF7_TIMES.entry}〜 / 開場 {BF7_TIMES.open} / 開演 {BF7_TIMES.start}</Sub>
+            <span className="text-base">2027年1月30日(土)</span>
+            {/* 時刻は3つの箱に分けて読みやすく(2026-12-04 TARO「日時が見づらい」) */}
+            <span className="mt-2 grid grid-cols-3 gap-1.5">
+              {[
+                ['受付', BF7_TIMES.entry],
+                ['開場', BF7_TIMES.open],
+                ['開演', BF7_TIMES.start],
+              ].map(([k, t]) => (
+                <span key={k} className="rounded-md px-1 py-1.5 text-center" style={{ background: NJS.N, border: `2px solid ${NJS.K}` }}>
+                  <span className="block text-[10px] font-bold text-neutral-300">{k}</span>
+                  <span className={`block text-lg leading-tight ${bungee.className}`} style={{ color: NJS.Y }}>{t}</span>
+                </span>
+              ))}
+            </span>
           </Row>
           <Row k="会場">
-            SSM 9階ホール
-            <Sub>仙台スクールオブミュージック&amp;ダンス専門学校(仙台市若林区新寺2-1-11・JR仙台駅 東口から徒歩5分)</Sub>
+            <span className="text-base">SSM 9階ホール</span>
+            <Sub>仙台スクールオブミュージック&amp;ダンス専門学校</Sub>
+            <Sub>JR仙台駅 東口から徒歩5分</Sub>
             <a
               href="https://www.google.com/maps/search/?api=1&query=%E4%BB%99%E5%8F%B0%E5%B8%82%E8%8B%A5%E6%9E%97%E5%8C%BA%E6%96%B0%E5%AF%BA2-1-11%20%E4%BB%99%E5%8F%B0%E3%82%B9%E3%82%AF%E3%83%BC%E3%83%AB%E3%82%AA%E3%83%96%E3%83%9F%E3%83%A5%E3%83%BC%E3%82%B8%E3%83%83%E3%82%AF"
               target="_blank"
@@ -169,7 +182,6 @@ export default function Bf7StartedView({
               地図を開く ↗
             </a>
           </Row>
-          <Row k="ルール">フリースタイル 1on1</Row>
           <Row k="エントリー">
             1部門 事前{yen(p.entryBase - p.prepaidDiscount)} / 当日{yen(p.entryBase)}
             <Sub>2部門目から +{yen(p.entryPerExtraDivision)}。事前はカード決済。</Sub>
@@ -178,10 +190,7 @@ export default function Bf7StartedView({
             大人 事前{yen(p.ticketAdultPrepaid)} / 当日{yen(p.ticketAdultOnsite)}
             <Sub>小学生{yen(p.ticketChild)}。未就学児と出場者本人は無料。</Sub>
           </Row>
-          <Row k="締切">
-            エントリー {formatJpDate(settings.entryDeadline)}まで
-            <Sub>観覧チケットは当日まで購入できます。</Sub>
-          </Row>
+          <Row k="締切">事前エントリー {formatJpDate(settings.entryDeadline)}まで</Row>
         </Card>
 
         <Card title="部門" en="DIVISION">
@@ -191,6 +200,7 @@ export default function Bf7StartedView({
               return (
                 <div key={d.key} className="flex items-center justify-between rounded-md px-3.5 py-3" style={{ background: NJS.N, border: `2px solid ${NJS.K}`, boxShadow: `3px 3px 0 ${NJS.B}` }}>
                   <div>
+                    <p className="text-[11px] font-black tracking-wide" style={{ color: NJS.L }}>オールスタイル</p>
                     <p className="text-base font-black text-white">{d.label}</p>
                     <p className="text-xs font-bold text-neutral-400">{d.note}</p>
                   </div>
@@ -204,6 +214,9 @@ export default function Bf7StartedView({
               );
             })}
           </div>
+          <p className="mt-3 rounded-md px-3 py-2 text-xs font-bold leading-relaxed text-neutral-200" style={{ background: '#16235e80' }}>
+            <span style={{ color: NJS.Y }}>ダブルエントリーOK！</span> 小中学生は一般部門にも出られます(2部門目 +{yen(p.entryPerExtraDivision)})。
+          </p>
           <Link
             href="/bf7/entries"
             className={`mt-4 ${njsLineBtnCls}`}
@@ -219,16 +232,25 @@ export default function Bf7StartedView({
           </Card>
         )}
 
-        <Card title="1/31(日) HIRO(MIDDLE FILTER from 大阪) スペシャルワークショップ" en="SPECIAL WORKSHOP" id="workshop">
-          <p className="text-sm font-bold leading-relaxed text-neutral-200">
-            バトルの翌日、HIROさんのスペシャルワークショップ開催！
-          </p>
+        <Card title="HIROスペシャルワークショップ" en="SPECIAL WORKSHOP 1/31 SUN" id="workshop">
+          {/* HIROさんのWSだとひと目でわかるように写真を大きく(2026-12-04 TARO) */}
+          <div className="relative overflow-hidden rounded-md" style={{ background: `linear-gradient(160deg, ${NJS.B} 0%, ${NJS.N} 70%)`, border: `2px solid ${NJS.K}` }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- 本人提供の切り抜き写真 */}
+            <img src="/bf7/guest-hiro.webp" alt="HIRO" className="absolute bottom-0 right-0 h-[96%] w-auto object-contain object-bottom" />
+            <div className="relative w-[62%] px-3.5 py-4">
+              <p className={`text-[10px] tracking-[0.1em] ${bungee.className}`} style={{ color: NJS.Y }}>THE NEXT DAY</p>
+              <p className={`text-[34px] leading-none text-white ${bungee.className}`} style={{ textShadow: `2px 2px 0 ${NJS.K}, 3px 3px 0 ${NJS.K}` }}>HIRO</p>
+              <p className="mt-1 text-[11px] font-bold text-neutral-200">MIDDLE FILTER from 大阪</p>
+              <p className="mt-3 text-sm font-black leading-snug text-white">バトルの翌日、<br />HIROさんの<br />ワークショップ開催！</p>
+            </div>
+          </div>
           <div className="mt-2">
             <Row k="日時">
-              2027年1月31日(日)
-              <Sub>1st 13:30〜15:00 / 2nd 15:15〜16:45</Sub>
+              1月31日(日)
+              <Sub>1st 13:30〜15:00</Sub>
+              <Sub>2nd 15:15〜16:45</Sub>
             </Row>
-            <Row k="会場">エル・パーク仙台 フィットネススタジオ</Row>
+            <Row k="会場">エル・パーク仙台<Sub>フィットネススタジオ</Sub></Row>
           </div>
           {njs ? (
             <Bf7NjsWideBtn href="/bf7/workshop" en="WORKSHOP" ja="内容・料金・申込はこちら" className="mt-3" />

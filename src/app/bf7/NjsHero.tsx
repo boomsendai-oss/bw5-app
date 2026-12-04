@@ -82,19 +82,41 @@ function SmallBtn({ href, bg, en, ja, rotate, behind }: { href: string; bg: stri
 
 /** 横長のボタン(ワークショップなど)。濃紺の板+ブロック文字+黄色の帯。後ろにしまの三角と黄色い丸 */
 export function Bf7NjsWideBtn({ href, en, ja, className = '' }: { href: string; en: string; ja: string; className?: string }) {
+  // 押せるとひと目でわかるように、柄が流れて板がゆっくり揺れる(2026-12-04 TARO「動いてた方がボタンだとわかる」)
   return (
-    <Link href={href} className={`relative block h-[124px] active:scale-[0.98] ${className}`} aria-label={ja}>
-      <Ab style={{ left: 0, top: 4, width: 90, height: 70, ...STRIPES, clipPath: 'polygon(0 0,100% 0,0 100%)' }} />
-      <Ab style={{ right: 6, top: 2, width: 40, height: 40, borderRadius: '50%', background: Y, boxShadow: `3px 3px 0 ${K}` }} />
-      <Ab style={{ right: 0, bottom: 0, width: 90, height: 60, ...DOTS, clipPath: 'polygon(100% 0,100% 100%,0 100%)' }} />
-      <Ab style={{ left: 12, right: 14, top: 18, height: 88, background: N, border: `3px solid ${K}`, boxShadow: `6px 6px 0 ${K}`, transform: 'rotate(1.5deg)' }} />
-      <span className={`absolute inset-x-0 top-[34px] text-center ${bungee.className}`} style={blk(26)}>
-        {en}
-      </span>
-      <span className="absolute inset-x-0 top-[70px] text-center font-sans">
-        <span style={jaTag(13, 1.5)}>{ja} ▶</span>
+    <Link href={href} className={`njs-btn relative block h-[124px] active:scale-[0.98] ${className}`} aria-label={ja}>
+      <NjsBtnMotion />
+      <Ab style={{ left: 0, top: 4, width: 90, height: 70, ...STRIPES, clipPath: 'polygon(0 0,100% 0,0 100%)', animation: 'njsSlide 1.2s linear infinite' }} />
+      <Ab style={{ right: 6, top: 2, width: 40, height: 40, borderRadius: '50%', background: Y, boxShadow: `3px 3px 0 ${K}`, animation: 'njsBob 1.6s ease-in-out infinite' }} />
+      <Ab style={{ right: 0, bottom: 0, width: 90, height: 60, ...DOTS, clipPath: 'polygon(100% 0,100% 100%,0 100%)', animation: 'njsSlide 2s linear infinite reverse' }} />
+      <span className="absolute inset-0" style={{ animation: 'njsTilt 2.4s ease-in-out infinite' }}>
+        <Ab style={{ left: 12, right: 14, top: 18, height: 88, background: N, border: `3px solid ${K}`, boxShadow: `6px 6px 0 ${K}`, transform: 'rotate(1.5deg)', overflow: 'hidden' }}>
+          <span aria-hidden className="absolute inset-y-0 w-10" style={{ background: 'linear-gradient(90deg,transparent,#ffffff33,transparent)', transform: 'skewX(-20deg)', animation: 'njsShine 2.6s ease-in-out infinite' }} />
+        </Ab>
+        <span className={`absolute inset-x-0 top-[34px] text-center ${bungee.className}`} style={blk(26)}>
+          {en}
+        </span>
+        <span className="absolute inset-x-0 top-[70px] text-center font-sans">
+          <span style={jaTag(13, 1.5)}>
+            {ja} <span className="inline-block" style={{ animation: 'njsNudge 0.9s ease-in-out infinite' }}>▶</span>
+          </span>
+        </span>
       </span>
     </Link>
+  );
+}
+
+/** 動くボタンの動き。動きを減らす設定の端末では止める */
+function NjsBtnMotion() {
+  return (
+    <style>{`
+@keyframes njsSlide{from{background-position:0 0}to{background-position:22px 0}}
+@keyframes njsBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes njsTilt{0%,100%{transform:rotate(0)}50%{transform:rotate(-0.8deg) translateY(-2px)}}
+@keyframes njsNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}
+@keyframes njsShine{0%{left:-20%}60%,100%{left:120%}}
+@media (prefers-reduced-motion: reduce){.njs-btn *{animation:none!important}}
+`}</style>
   );
 }
 
