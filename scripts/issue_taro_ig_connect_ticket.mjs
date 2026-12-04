@@ -11,11 +11,13 @@ const hours = hi >= 0 ? Number(args[hi + 1]) : 48;
 const origin = 'https://bw5-app.vercel.app'; // Metaに登録済みのコールバック先(LEGACY_ORIGIN)
 
 const db = makeClient(args);
-const ticket = randomBytes(24).toString('base64url');
+// 16進だけにする。base64urlだと末尾が「_」「-」になることがあり、チャットに貼ると
+// リンクの末尾から外れて合言葉が欠けた(2026-12-04)。
+const ticket = randomBytes(24).toString('hex');
 const expiresAt = new Date(Date.now() + hours * 3600_000).toISOString();
 await db.execute({
   sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   args: ['taro_instagram_connect_ticket', `${ticket}|${expiresAt}`],
 });
 console.log(`期限: ${expiresAt}`);
-console.log(`${origin}/api/staff/instagram/connect?account=taro&t=${ticket}`);
+console.log(`${origin}/api/staff/instagram/connect?t=${ticket}&account=taro`);
