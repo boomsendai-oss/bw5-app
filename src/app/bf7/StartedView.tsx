@@ -171,7 +171,7 @@ export default function Bf7StartedView({
           </Row>
           <Row k="会場">
             <span className="text-base">SSM 9階ホール</span>
-            <Sub>仙台スクールオブミュージック&amp;ダンス専門学校</Sub>
+            <span className="block whitespace-nowrap text-[10px] font-normal tracking-tight text-neutral-400">仙台スクールオブミュージック&amp;ダンス専門学校</span>
             <Sub>JR仙台駅 東口から徒歩5分</Sub>
             <a
               href="https://www.google.com/maps/search/?api=1&query=%E4%BB%99%E5%8F%B0%E5%B8%82%E8%8B%A5%E6%9E%97%E5%8C%BA%E6%96%B0%E5%AF%BA2-1-11%20%E4%BB%99%E5%8F%B0%E3%82%B9%E3%82%AF%E3%83%BC%E3%83%AB%E3%82%AA%E3%83%96%E3%83%9F%E3%83%A5%E3%83%BC%E3%82%B8%E3%83%83%E3%82%AF"

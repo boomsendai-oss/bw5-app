@@ -78,14 +78,14 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
   }
 
   return (
-    <form onSubmit={submit} noValidate className="mt-8">
+    <form id="ws-form" onSubmit={submit} noValidate className="mt-8 scroll-mt-2">
       {/* ここから入力。上の案内と混ざらないよう、帯で区切って明るい板の上に置く(2026-12-04 TARO「境目がわからない」) */}
       <div className="relative px-4 py-4" style={{ background: '#ffd23f', borderTop: '3px solid #0e1840', borderBottom: '3px solid #0e1840' }}>
         <p className={`text-[11px] tracking-[0.12em] text-[#0e1840] ${bungee.className}`}>ENTRY FORM</p>
         <p className="text-xl font-black text-[#0e1840]">ここからお申込み(入力)</p>
         <p className="text-xs font-bold text-[#0e1840]/80">①〜⑤を上から順に入力してください</p>
       </div>
-      <div className="space-y-6 px-4 pb-4 pt-5" style={{ background: '#101a44' }}>
+      <div className="space-y-6 px-4 pb-24 pt-5" style={{ background: '#101a44' }}>
       {/* 受講できる地域。入力を始める前に必ず目に入るよう、フォームの先頭に置く */}
       <div className="rounded-2xl border-2 border-sky-400 bg-sky-500/10 p-4">
         <p className="mb-1 text-sm font-black text-white"><Num n="①" />お住まいの地域</p>

@@ -6,6 +6,7 @@ import { formatBf7ReceiptNo } from '@/lib/bf7Entry';
 import { loadBf7OrderByToken } from '@/lib/bf7EntryDb';
 import { Bf7Card, Bf7Hero, Bf7Shell } from '../ui';
 import CheckoutButton from './CheckoutButton';
+import { Bf7NjsWideBtn, NJS, bungee } from '../NjsHero';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,6 +132,24 @@ export default async function Bf7CompletePage({
             {adult && <p className="font-bold text-white">大人 × {adult.qty} — {yen(adult.qty * adult.unitAmount)}</p>}
             {child && <p className="font-bold text-white">小学生 × {child.qty} — {yen(child.qty * child.unitAmount)}</p>}
           </Bf7Card>
+        )}
+
+        {/* 申込が済んだ人に、翌日のHIROさんのWSを案内する(2026-12-04 TARO「エントリーのあとにWSも申し込みますか？と出す」) */}
+        {(st === 'paid' || st === 'cash_due') && (
+          <div className="overflow-hidden rounded-md" style={{ background: `linear-gradient(160deg, ${NJS.B} 0%, ${NJS.N} 70%)`, border: `2px solid ${NJS.K}`, boxShadow: `5px 5px 0 ${NJS.Y}` }}>
+            <div className="relative min-h-[170px]">
+              {/* eslint-disable-next-line @next/next/no-img-element -- 本人提供の切り抜き写真 */}
+              <img src="/bf7/guest-hiro.webp" alt="HIRO" className="absolute bottom-0 right-0 h-[95%] w-auto object-contain object-bottom" />
+              <div className="relative w-[62%] px-4 py-4">
+                <p className={`text-[10px] tracking-[0.1em] ${bungee.className}`} style={{ color: NJS.Y }}>NEXT DAY 1/31 SUN</p>
+                <p className="mt-1 text-base font-black leading-snug text-white">翌日のHIROさんの<br />スペシャルワークショップも<br />申し込みませんか？</p>
+                <p className="mt-2 text-[11px] font-bold leading-relaxed text-neutral-200">審査員のHIROさんに直接習えるチャンス。エル・パーク仙台で2クラス開催します。</p>
+              </div>
+            </div>
+            <div className="px-2 pb-2">
+              <Bf7NjsWideBtn href="/bf7/workshop" en="WORKSHOP" ja="ワークショップも申し込む" />
+            </div>
+          </div>
         )}
 
         {(st === 'paid' || st === 'cash_due') && (

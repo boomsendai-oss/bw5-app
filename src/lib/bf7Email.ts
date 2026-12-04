@@ -59,6 +59,10 @@ export function buildBf7OrderEmail(order: OwnBf7Order, editToken: string): { sub
     lines.push('');
     lines.push('▼ エントリーリスト');
     lines.push(`${BASE_URL}/bf7/entries`);
+    lines.push('');
+    lines.push('▼ 翌日 1/31(日) HIROスペシャルワークショップ(エル・パーク仙台)');
+    lines.push('  審査員のHIROさんに直接習えます。こちらからお申し込みいただけます。');
+    lines.push(`${BASE_URL}/bf7/workshop`);
   }
   lines.push('');
   lines.push('日時: 2027年1月30日(土)');

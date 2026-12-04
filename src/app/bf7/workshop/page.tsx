@@ -10,6 +10,7 @@ import { todayJst } from '@/lib/dateJst';
 import { Bf7Card, Bf7Hero, Bf7Shell, btnDarkCls } from '../ui';
 import { NJS, NjsMark, bungee } from '../NjsHero';
 import WorkshopForm from './WorkshopForm';
+import WsFloatingCta from './WsFloatingCta';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,12 +66,15 @@ export default async function Bf7WorkshopPage() {
         </h2>
         {ws.classes.map((c, i) => (
           <div key={c.no} className="rounded-md p-3.5" style={{ background: NJS.N, border: `2px solid ${NJS.K}`, boxShadow: `4px 4px 0 ${i === 0 ? NJS.B : NJS.C}` }}>
-            <div className="flex items-baseline justify-between gap-2">
-              <p className={`text-xl leading-none ${bungee.className}`} style={{ color: NJS.Y }}>{c.no}</p>
-              <p className="text-base font-black tabular-nums text-white">{c.start}〜{c.end}</p>
-            </div>
-            <p className="mt-2 text-base font-black text-white">{c.ja}</p>
-            <p className={`text-[10px] tracking-wide ${bungee.className}`} style={{ color: NJS.L }}>{c.title}</p>
+            {/* クラス名は番号の横に大きく(2026-12-04 TARO) */}
+            <p className={`flex items-baseline gap-2 leading-none ${bungee.className}`}>
+              <span className="text-xl" style={{ color: NJS.Y }}>{c.no}</span>
+              <span className="text-[19px] text-white">{c.title}</span>
+            </p>
+            <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-sm font-black text-white">
+              <span className="tabular-nums">{c.start}〜{c.end}</span>
+              <span style={{ color: NJS.L }}>{c.ja}</span>
+            </p>
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">{c.summary}</p>
             {c.steps.length > 0 && (
               <p className="mt-1.5 text-[11px] font-bold text-neutral-400">扱うステップ: {c.steps.join(' / ')}</p>
@@ -95,6 +99,7 @@ export default async function Bf7WorkshopPage() {
         )}
       </div>
       {/* 確認用モードでは、一般の人の画面(会員ではありません)も試せるようにする */}
+      <WsFloatingCta />
       <WorkshopForm memberOnly={gate === 'member' && !preview} remaining={remaining} preview={preview} />
     </Bf7Shell>
   );
@@ -107,7 +112,7 @@ function WsHero() {
     <header className="relative overflow-hidden" style={{ background: `linear-gradient(165deg, ${NJS.B} 0%, ${NJS.N} 55%, #0a0a0a 100%)` }}>
       <div aria-hidden className="absolute inset-0 opacity-25" style={{ background: `radial-gradient(${NJS.K} 2px, transparent 2.6px) 0 0/12px 12px` }} />
       {/* eslint-disable-next-line @next/next/no-img-element -- 本人提供の切り抜き写真 */}
-      <img src="/bf7/guest-hiro.webp" alt="HIRO" className="absolute bottom-0 right-[-8%] h-[92%] w-auto object-contain object-bottom drop-shadow-[0_10px_24px_rgba(0,0,0,0.6)]" />
+      <img src="/bf7/guest-hiro.webp" alt="HIRO" className="absolute bottom-0 right-[-8%] h-[92%] w-auto object-contain object-bottom" />
       <div aria-hidden className="absolute inset-x-0 bottom-0 h-16" style={{ background: 'linear-gradient(transparent, #0a0a0a)' }} />
       <div className="relative px-4 pb-6 pt-8">
         <a href="/bf7" className="inline-block text-[11px] font-bold tracking-[0.2em] text-neutral-200">
