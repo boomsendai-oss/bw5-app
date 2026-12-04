@@ -142,7 +142,7 @@ export default async function Bf7CompletePage({
               <img src="/bf7/guest-hiro.webp" alt="HIRO" className="absolute bottom-0 right-0 h-[95%] w-auto object-contain object-bottom" />
               <div className="relative w-[62%] px-4 py-4">
                 <p className={`text-[10px] tracking-[0.1em] ${bungee.className}`} style={{ color: NJS.Y }}>NEXT DAY 1/31 SUN</p>
-                <p className="mt-1 text-base font-black leading-snug text-white">翌日のHIROさんの<br />スペシャルワークショップも<br />申し込みませんか？</p>
+                <p className="mt-1 text-base font-black leading-snug text-white [&>span]:block [&>span]:whitespace-nowrap"><span>翌日のHIROさんの</span><span>スペシャル</span><span>ワークショップも</span><span>申し込みませんか？</span></p>
                 <p className="mt-2 text-[11px] font-bold leading-relaxed text-neutral-200">審査員のHIROさんに直接習えるチャンス。エル・パーク仙台で2クラス開催します。</p>
               </div>
             </div>
