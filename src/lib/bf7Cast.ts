@@ -54,7 +54,7 @@ export const BF7_JUDGES: Bf7CastMember[] = [
     role: 'JUDGE',
     name: 'Friday',
     team: 'flying beats / marvel zom bboyz',
-    meta: 'BREAK / 山形',
+    meta: 'BREAK / 山形', // ジャンルはTAROが12/4に「このままでOK」と決定
     photo: '/bf7/judge-friday-sq.webp',
     bio:
       '山形を代表する老舗crew flying beatsの3代目リーダー。宮城・福島・秋田・山形のメンバーで構成されるmarvel zom bboyzに所属し、東北・全国での受賞歴も有り。現在は若手育成に力を入れながら、自分の踊りも継続して活動中。',
