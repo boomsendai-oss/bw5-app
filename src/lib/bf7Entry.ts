@@ -129,6 +129,17 @@ export function jstStamp(now: Date = new Date()): string {
 }
 
 /**
+ * 開始日時の書き方の揺れをそろえる。'2026-12-05 19:00'(空白)・'2026-12-05T19:00:00'(秒つき)を
+ * 'YYYY-MM-DDTHH:MM' にする。日付だけならそのまま(2026-12-04 点検：揺れると開くのが1分〜1日ずれる)
+ */
+export function normalizeBf7Start(raw: string): string {
+  const v = raw.trim();
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})/.exec(v);
+  if (m) return `${m[1]}T${m[2].padStart(2, '0')}:${m[3]}`;
+  return v;
+}
+
+/**
  * 受付開始の前か。start は 'YYYY-MM-DD'(その日の0時から) か 'YYYY-MM-DDTHH:MM'(その時刻から)。
  * now も日付だけ・時刻つきのどちらでもよい(日付だけなら0時とみなす)。
  */

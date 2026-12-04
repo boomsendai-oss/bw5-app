@@ -12,6 +12,7 @@ import {
   formatJpDate,
   isBf7EntryAccepting,
   isBf7SalesStarted,
+  normalizeBf7Start,
 } from '../bf7Entry';
 import { calcEntryFee, validateBf6Order } from '../bf6';
 
@@ -124,5 +125,15 @@ describe('受付開始の時刻(12/4 19:00・2026-12-03 TARO)', () => {
     expect(bf7CountdownTarget(s, '2026-12-03T20:00')).toBe('2026-12-04T19:00');
     expect(bf7CountdownTarget(s, '2026-12-04T19:00')).toBeNull();
     expect(bf7CountdownTarget(DEFAULT_BF7_SETTINGS, '2026-11-01T00:00')).toBeNull();
+  });
+});
+
+describe('normalizeBf7Start(開始日時の書き方の揺れ)', () => {
+  it('空白・秒つき・1桁の時をそろえる', () => {
+    expect(normalizeBf7Start('2026-12-05 19:00')).toBe('2026-12-05T19:00');
+    expect(normalizeBf7Start('2026-12-05T19:00:00')).toBe('2026-12-05T19:00');
+    expect(normalizeBf7Start(' 2026-12-05T9:05 ')).toBe('2026-12-05T09:05');
+    expect(normalizeBf7Start('2026-12-05')).toBe('2026-12-05');
+    expect(normalizeBf7Start('')).toBe('');
   });
 });

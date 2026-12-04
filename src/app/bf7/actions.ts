@@ -29,7 +29,7 @@ export async function submitBf7Notify(
     await sendEmail({ to: v.email, subject: mail.subject, text: mail.text });
   } catch (e) {
     // メールが出せなくても登録は成立させる(名簿に残す方が大事)
-    console.error('[bf7] notify email failed', v.email, e instanceof Error ? e.message : e);
+    console.error('[bf7] notify email failed', e instanceof Error ? e.message : e);
   }
   return { ok: true, already: saved.already };
 }

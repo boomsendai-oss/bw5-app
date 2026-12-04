@@ -21,6 +21,7 @@ import {
   loadBf7OrderByToken,
   markBf7StaffTestOrder,
   saveBf7StripeSession,
+  BF7_STAFF_TEST_NOTE,
   type PublicBf7Entry,
 } from '@/lib/bf7EntryDb';
 import { buildBf7CheckoutFormParams, buildBf7LineItems, createBf7CheckoutSession } from '@/lib/bf7Stripe';
@@ -95,6 +96,11 @@ export async function submitBf7Order(payload: Bf6OrderInput): Promise<Bf7SubmitR
   if (gateError && !staffTest) return { ok: false, error: gateError };
   if (staffTest && validated.payMethod !== 'onsite') {
     return { ok: false, error: '確認用モードではカード決済は選べません(本物の請求になるため)。「当日会場でお支払い」で試してください' };
+  }
+  // テスト申込の印(備考欄)はスタッフだけが付ける。お客さんが同じ文字を送ってきたら消す
+  // (付いたままだと定員とエントリーリストから外れてしまう・2026-12-04 点検で発見)
+  if (typeof validated.note === 'string' && validated.note.includes(BF7_STAFF_TEST_NOTE)) {
+    validated.note = validated.note.split(BF7_STAFF_TEST_NOTE).join('').trim();
   }
   const created = await createBf7Order(validated);
   if (!created.ok) return { ok: false, error: created.error };

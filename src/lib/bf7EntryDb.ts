@@ -9,7 +9,7 @@ import { getAll, execute, withWriteTx } from '@/lib/db';
 import type { Transaction } from '@libsql/client';
 import { generateEditToken } from '@/lib/eventSignup';
 import { countEntriesByDivision, divisionRemaining, ticketRemaining, type Bf6Division, type Bf6PayMethod, type ValidatedBf6Order } from '@/lib/bf6';
-import { DEFAULT_BF7_SETTINGS, buildBf7OrderItems, type Bf7Settings } from '@/lib/bf7Entry';
+import { DEFAULT_BF7_SETTINGS, buildBf7OrderItems, normalizeBf7Start, type Bf7Settings } from '@/lib/bf7Entry';
 
 const HOLD_MINUTES = 30;
 
@@ -53,8 +53,8 @@ export async function getBf7Settings(): Promise<Bf7Settings> {
   if (map.has('entry_open')) s.entryOpen = map.get('entry_open') === '1';
   if (map.has('ticket_open')) s.ticketOpen = map.get('ticket_open') === '1';
   if (map.has('stream_open')) s.streamOpen = map.get('stream_open') === '1';
-  if (map.has('entry_start')) s.entryStart = String(map.get('entry_start'));
-  if (map.has('ticket_start')) s.ticketStart = String(map.get('ticket_start'));
+  if (map.has('entry_start')) s.entryStart = normalizeBf7Start(String(map.get('entry_start')));
+  if (map.has('ticket_start')) s.ticketStart = normalizeBf7Start(String(map.get('ticket_start')));
   if (map.has('entry_deadline')) s.entryDeadline = String(map.get('entry_deadline'));
   if (map.has('ticket_deadline')) s.ticketDeadline = String(map.get('ticket_deadline'));
   return s;

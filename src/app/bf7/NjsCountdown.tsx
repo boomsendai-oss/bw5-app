@@ -36,31 +36,40 @@ export default function NjsCountdown({ target }: { target: string }) {
     return () => clearInterval(t);
   }, [target]);
 
-  // 0になったら読み直す。サーバの時計がまだ手前なら同じ画面が返るので、数回までにとどめる
+  // 0になったら読み直す。端末の時計がサーバより進んでいると同じ画面が返るので、
+  // 回数ではなく「目標の3分後まで」間隔を広げながら続ける(2026-12-04 点検：5回で止まり申込ボタンが出なかった)
   const done = left?.done ?? false;
   useEffect(() => {
     if (!done) return;
+    const key = `bf7-cd-reload:${target}`;
     let tries = 0;
     try {
-      tries = Number(sessionStorage.getItem('bf7-cd-reload') ?? '0');
+      tries = Number(sessionStorage.getItem(key) ?? '0');
     } catch {
-      // 保存できない端末でも、1回は読み直す
+      // 保存できない端末でも読み直す
     }
-    if (tries >= 5) return;
+    const passed = Date.now() - new Date(`${target}:00+09:00`).getTime();
+    if (passed > 3 * 60 * 1000 && tries > 0) return;
+    const wait = Math.min(1500 * (tries + 1), 10000);
     const t = setTimeout(() => {
       try {
-        sessionStorage.setItem('bf7-cd-reload', String(tries + 1));
+        sessionStorage.setItem(key, String(tries + 1));
       } catch {
         // 無視
       }
       window.location.reload();
-    }, 1500);
+    }, wait);
     return () => clearTimeout(t);
-  }, [done]);
+  }, [done, target]);
 
   if (left === null) return <div className="h-[86px]" aria-hidden />;
   if (left.done) {
-    return <p className="py-6 text-center font-sans text-lg font-black text-white">まもなく受付を開始します</p>;
+    return (
+      <button type="button" onClick={() => window.location.reload()} className="block w-full py-6 text-center font-sans text-lg font-black text-white">
+        まもなく受付を開始します
+        <span className="mt-1 block text-xs font-bold text-neutral-300">切り替わらないときはここを押してください</span>
+      </button>
+    );
   }
   return (
     <div className="flex gap-2.5" role="timer" aria-label={`受付開始まで ${left.days}日 ${left.hours}時間 ${left.minutes}分`}>
