@@ -101,7 +101,8 @@ describe('作品の曜日（12/3 TARO 曜日のボタン）', () => {
   it('「(火)」', () => expect(workWeekdays('(火)18:30 本校')).toEqual(['火']));
   it('「（水）」', () => expect(workWeekdays('（水）19:00')).toEqual(['水']));
   it('「木 」', () => expect(workWeekdays('木 17:00 長町')).toEqual(['木']));
-  it('2つの曜日は月→日の順', () => expect(workWeekdays('土・月 10:00')).toEqual(['月', '土']));
+  it('2つの曜日は日→土の順', () => expect(workWeekdays('土・月 10:00')).toEqual(['月', '土']));
+  it('日曜は先頭', () => expect(workWeekdays('土・日 10:00')).toEqual(['日', '土']));
   it('「12月」の月は曜日にしない', () => expect(workWeekdays('12月 本校')).toEqual([]));
   it('空・取れない時は空', () => {
     expect(workWeekdays('')).toEqual([]);

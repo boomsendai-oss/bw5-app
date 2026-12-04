@@ -21,6 +21,7 @@ import {
   toKatakana,
   workCountNotice,
   workWeekdays,
+  WEEKDAY_CHARS,
   type DraftPerson,
   type EntryDraft,
 } from '@/lib/recitalEntryForm';
@@ -56,7 +57,7 @@ const MAX_PEOPLE = 4;
 const SAMPLE_FIRST = [['ひなた', 'ヒナタ'], ['そら', 'ソラ'], ['ゆい', 'ユイ'], ['はると', 'ハルト']];
 /** 押して選ぶボタン（料金のページの「金額を調べる」と同じ形） */
 const chipCls = (on: boolean) =>
-  `min-h-12 min-w-12 flex-1 rounded-xl border-2 px-2 text-lg font-black tabular-nums ${
+  `min-h-12 min-w-12 flex-1 whitespace-nowrap rounded-xl border-2 px-2 text-lg font-black tabular-nums ${
     on ? 'border-brand-600 bg-brand-600 text-white' : 'border-sand-300 bg-white text-navy-700'
   }`;
 const STOP_SAME_EMAIL = 'すでにお申し込みがあります。マイページのURLをメールでお送りしました。';
@@ -470,7 +471,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const dayCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const w of works) for (const d of weekdaysOf.get(w.id) ?? []) m.set(d, (m.get(d) ?? 0) + 1);
-    return [...m.entries()];
+    const rank = (d: string) => (WEEKDAY_CHARS as readonly string[]).indexOf(d);
+    return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   }, [works, weekdaysOf]);
   const shownWorks = works.filter((w) => {
     if (fDay && !(weekdaysOf.get(w.id) ?? []).includes(fDay)) return false;
