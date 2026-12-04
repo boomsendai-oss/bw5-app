@@ -17,6 +17,7 @@ import {
 } from '@/lib/bf7Workshop';
 import { isMinor } from '@/lib/mocchinEntry';
 import { Bf7Field, btnPrimaryCls, inputCls, inputClsWith } from '../ui';
+import { bungee } from '../NjsHero';
 import { startBf7WsCheckout, submitBf7Ws } from './actions';
 
 /** 残りが少なくなったら数を出す */
@@ -48,8 +49,8 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
   const [c1, c2] = BF7_WORKSHOP.classes;
 
   const classes: Array<{ key: 'first' | 'second'; label: string; time: string; title: string; left: number; on: boolean; set: (v: boolean) => void }> = [
-    { key: 'first', label: '1本目', time: `${c1.start}〜${c1.end}`, title: c1.title, left: remaining.first, on: pickFirst, set: setPickFirst },
-    { key: 'second', label: '2本目', time: `${c2.start}〜${c2.end}`, title: c2.title, left: remaining.second, on: pickSecond, set: setPickSecond },
+    { key: 'first', label: '1本目', time: `${c1.start}〜${c1.end}`, title: `${c1.ja}(${c1.title})`, left: remaining.first, on: pickFirst, set: setPickFirst },
+    { key: 'second', label: '2本目', time: `${c2.start}〜${c2.end}`, title: `${c2.ja}(${c2.title})`, left: remaining.second, on: pickSecond, set: setPickSecond },
   ];
   /** 2本受講の割引額(1本の料金×2 との差) */
   const bothSaving = (member: boolean) => bf7WsPrice('first', member) * 2 - bf7WsPrice('both', member);
@@ -77,9 +78,17 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
   }
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-5 px-4 pt-5">
+    <form onSubmit={submit} noValidate className="mt-8">
+      {/* ここから入力。上の案内と混ざらないよう、帯で区切って明るい板の上に置く(2026-12-04 TARO「境目がわからない」) */}
+      <div className="relative px-4 py-4" style={{ background: '#ffd23f', borderTop: '3px solid #0e1840', borderBottom: '3px solid #0e1840' }}>
+        <p className={`text-[11px] tracking-[0.12em] text-[#0e1840] ${bungee.className}`}>ENTRY FORM</p>
+        <p className="text-xl font-black text-[#0e1840]">ここからお申込み(入力)</p>
+        <p className="text-xs font-bold text-[#0e1840]/80">①〜⑤を上から順に入力してください</p>
+      </div>
+      <div className="space-y-6 px-4 pb-4 pt-5" style={{ background: '#101a44' }}>
       {/* 受講できる地域。入力を始める前に必ず目に入るよう、フォームの先頭に置く */}
       <div className="rounded-2xl border-2 border-sky-400 bg-sky-500/10 p-4">
+        <p className="mb-1 text-sm font-black text-white"><Num n="①" />お住まいの地域</p>
         <p className="text-base font-black leading-snug text-red-400">本ワークショップは東北・北陸の方のみ受講可能です</p>
         <p className="mt-1 text-xs font-bold leading-relaxed text-neutral-300">{BF7_WS_AREA_NOTICE}</p>
         <label className="mt-3 flex items-start gap-3 text-sm font-bold text-white">
@@ -89,7 +98,7 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
         {fe.inArea && <p className="mt-1 text-xs font-bold text-red-400">⚠ {fe.inArea}</p>}
       </div>
 
-      <Group title="BOOM会員ですか？" error={fe.isMember}>
+      <Group no="②" title="BOOM会員ですか？" error={fe.isMember}>
         <div className="grid grid-cols-2 gap-2">
           <Choice on={isMember === true} onClick={() => (setIsMember(true), clear('isMember'))}>
             BOOM会員です
@@ -103,7 +112,7 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
         </p>
       </Group>
 
-      <Group title="受講するクラス(両方選ぶと2本受講)" error={fe.course}>
+      <Group no="③" title="受講するクラス(両方選ぶと2本受講)" error={fe.course}>
         <div className="space-y-2">
           {classes.map((c) => {
             const full = c.left <= 0;
@@ -160,7 +169,7 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
         </div>
       </Group>
 
-      <Group title="受講される方">
+      <Group no="④" title="受講される方">
         <div className="space-y-4">
           <Bf7Field label="お名前(漢字)" required error={fe.name}>
             <input className={inputClsWith(fe.name)} value={name} autoComplete="name" onChange={(e) => (setName(e.target.value), clear('name'))} placeholder="例: 山田 花子" />
@@ -188,7 +197,7 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
         </div>
       </Group>
 
-      <Group title="お支払い方法" error={fe.payMethod}>
+      <Group no="⑤" title="お支払い方法" error={fe.payMethod}>
         <div className="grid grid-cols-2 gap-2">
           <Choice on={payMethod === 'prepaid'} onClick={() => (setPayMethod('prepaid'), clear('payMethod'))}>
             カード決済
@@ -229,14 +238,17 @@ export default function WorkshopForm({ memberOnly, remaining, preview = false }:
               ? `申し込む(${yenBf7Ws(bf7WsPrice(course, isMember))})`
               : '申し込む'}
       </button>
+      </div>
     </form>
   );
 }
 
-function Group({ title, error, children }: { title: string; error?: string; children: ReactNode }) {
+const Num = ({ n }: { n: string }) => <span className="mr-1.5 text-[#ffd23f]">{n}</span>;
+
+function Group({ no, title, error, children }: { no?: string; title: string; error?: string; children: ReactNode }) {
   return (
     <fieldset>
-      <legend className="mb-2 text-sm font-black text-white">{title}</legend>
+      <legend className="mb-2 text-sm font-black text-white">{no && <Num n={no} />}{title}</legend>
       {children}
       {error && <p className="mt-1 text-xs font-bold text-red-400">⚠ {error}</p>}
     </fieldset>

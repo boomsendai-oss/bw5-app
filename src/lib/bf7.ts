@@ -170,6 +170,9 @@ export const BF7_WORKSHOP = {
       start: '13:30',
       end: '15:00',
       title: 'REGULAR CLASS',
+      /** 申込ページで使う短い説明(2026-12-04 TARO「名前だけでは中身がわからない」) */
+      ja: 'リズム・ステップ・振付',
+      summary: 'リズムトレーニングとステップを練習して、ルーティン(振付)まで踊るクラス。',
       description: 'リズムトレーニング、STEP、ROUTINEレクチャーのクラス',
       steps: [] as string[],
     },
@@ -178,6 +181,8 @@ export const BF7_WORKSHOP = {
       start: '15:15',
       end: '16:45',
       title: 'BASIC STEP PREMIUM',
+      ja: 'ステップ深掘り(振付なし)',
+      summary: '振付はなし。決めたステップを、体の使い方・質感・バリエーションまでじっくり深掘りするクラス。',
       description:
         'テーマとして特定したStepを細かな体の使い方や質感、バリエーション等をレクチャー。振り付けは行わず、徹底的にStepを深掘りするクラス。',
       steps: ['Robo Cop', 'The Skate (chicken&twist)', '???'],
