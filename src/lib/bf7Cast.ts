@@ -84,9 +84,15 @@ export const BF7_CREW: Bf7CastMember[] = [
     meta: '仙台',
     photo: '/bf7/dj-taromac-sq.webp',
   },
-  // フロアDJとMCは「ブッキング中」と出す(2026-12-03 TARO「MCを自分がやるかはまだ伏せておきたい」)。
+  // MCは「ブッキング中」と出す(2026-12-03 TARO「MCを自分がやるかはまだ伏せておきたい」)。
   // MCはTAROで決まっている(2026-11-27)が、公表するまでは名前と写真を出さない。
-  // 公表するときは下の2行を、TAROの行(role 'MC'・name 'TARO'・team 'TARO&TAKE / BSB'・meta '仙台'・photo '/bf7/mc-taro-sq.webp')に戻す
-  { role: 'FLOOR DJ', name: 'BOOKING...', booking: true },
+  // 公表するときは下の行を、TAROの行(role 'MC'・name 'TARO'・team 'TARO&TAKE / BSB'・meta '仙台'・photo '/bf7/mc-taro-sq.webp')に戻す
+  // フロアDJは前回に続きayumi。12/4 本人承諾→TARO「今出す」(2026-12-04)。写真はvol.6と同じ
+  {
+    role: 'FLOOR DJ',
+    name: 'DJ ayumi',
+    meta: '宮城',
+    photo: '/bf7/dj-ayumi.jpg',
+  },
   { role: 'MC', name: 'BOOKING...', booking: true },
 ];
