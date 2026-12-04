@@ -48,6 +48,15 @@ export function proxy(req: NextRequest) {
   // ⚠️ ここで return しないと、下の /staff 用の判定に落ちて管理ログインへ飛ばされる。
   if (pathname.startsWith('/bf6/crew')) return NextResponse.next();
 
+  // ⚠️ 公開(認証はroute側)。TARO個人のInstagram連携(2026-12-04)。
+  // TAROがスマホ(スタッフ未ログイン)で連携リンクを1回押すだけにするため、ここでは通す。
+  //   - connect?account=taro … route側で使い捨ての合言葉(期限つき)を照合。無ければ管理ログインを要求
+  //   - callback … route側でcookieのstateと完全一致を確認(一致しないcodeは捨てる)。BOOM公式の再連携も同じ道
+  if (pathname === '/api/staff/instagram/callback') return NextResponse.next();
+  if (pathname === '/api/staff/instagram/connect' && req.nextUrl.searchParams.get('account') === 'taro') {
+    return NextResponse.next();
+  }
+
   const cookie = req.cookies.get('staff_events_auth')?.value;
   if (cookie) return NextResponse.next();
 

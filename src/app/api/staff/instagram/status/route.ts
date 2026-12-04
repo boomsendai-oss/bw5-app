@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
   if (!(await isAuthorized(req))) return unauthorized();
 
   const status = await connectionStatus();
+  const taroStatus = await connectionStatus('taro');
   // 横展開先はどれも別アプリ・別トークン(instagram.tsのトークンは使えない)。連携状態も別に出す
   const [threads, facebook, tiktok] = await Promise.all([
     threadsConnectionStatus(),
@@ -73,6 +74,7 @@ export async function GET(req: NextRequest) {
     ...facebook,
     ...tiktok,
     ...status,
+    taroInstagram: taroStatus, // TARO個人(@taro_bsb)の連携状態。トークンは返さない
     logs,
     queue,
     plans,

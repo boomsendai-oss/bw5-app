@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { exchangeAndStoreToken } from '@/lib/instagram';
+import { accountFromOAuthState, clearTaroConnectTicket, exchangeAndStoreToken } from '@/lib/instagram';
 import { OAUTH_STATE_COOKIE } from '@/lib/googleCalendar';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +40,20 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { igUserId } = await exchangeAndStoreToken(code, origin);
+    // stateはcookieと完全一致を確認済みなので、頭の "taro." は改ざんできない
+    const account = accountFromOAuthState(state);
+    const { igUserId } = await exchangeAndStoreToken(code, origin, account);
+    if (account === 'taro') {
+      await clearTaroConnectTicket();
+      const taroRes = html(
+        200,
+        `<h1>✅ TAROさん個人のInstagramをつなぎました</h1>
+         <p>この画面は閉じて大丈夫です。</p>
+         <p style="color:#888;font-size:13px;">アカウントID: <code>${igUserId}</code></p>`
+      );
+      taroRes.cookies.delete(OAUTH_STATE_COOKIE);
+      return taroRes;
+    }
     const okRes = html(
       200,
       `<h1>✅ Instagram連携 完了！</h1>

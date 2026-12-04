@@ -212,6 +212,12 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     anomalies.push(`⚠️ Instagramトークン更新に失敗: ${e instanceof Error ? e.message : e}(60日失効の恐れ・要再連携確認)`);
   }
+  // TARO個人(@taro_bsb)のトークンも同じく延命する(未連携なら何もしない)
+  try {
+    await refreshTokenIfStale('taro');
+  } catch (e) {
+    anomalies.push(`⚠️ TARO個人のInstagramトークン更新に失敗: ${e instanceof Error ? e.message : e}(60日失効の恐れ)`);
+  }
   try {
     const cs = await connectionStatus();
     if (cs.connected && typeof cs.tokenAgeDays === 'number' && cs.tokenAgeDays > 50) {

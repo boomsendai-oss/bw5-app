@@ -10,6 +10,7 @@
 //
 // 認証情報は settings テーブルに保存(googleCalendar.ts と同じ方式):
 //   instagram_access_token / instagram_token_issued_at / instagram_ig_user_id
+//   (TARO個人は taro_ を頭に付けた同名キー。settingKeysFor 参照)
 //
 // 前提(TAROの一度きりの手動セットアップ):
 //   1. Meta for Developers でアプリ作成 + Instagram製品追加(済: App ID 1039461798599574)
@@ -22,9 +23,27 @@
 
 import { getOne, execute } from './db';
 
-const TOKEN_KEY = 'instagram_access_token';
-const TOKEN_ISSUED_AT_KEY = 'instagram_token_issued_at';
-const IG_USER_ID_KEY = 'instagram_ig_user_id';
+/**
+ * つないでいるInstagramアカウント。
+ *  - 'boom' = BOOM公式(既定)。settings の instagram_* に保存
+ *  - 'taro' = TARO個人(@taro_bsb・2026-12-04追加)。settings の taro_instagram_* に保存
+ * 同じMetaアプリ(INSTAGRAM_APP_ID)で2つ目のアカウントとして認可する。
+ * 個人アカウントの自動化は「投稿だけ」(自動リプ・フォロー・いいねはしない・2026-07-17の線引き)。
+ */
+export type IgAccount = 'boom' | 'taro';
+
+export function parseIgAccount(v: string | null | undefined): IgAccount {
+  return v === 'taro' ? 'taro' : 'boom';
+}
+
+export function settingKeysFor(account: IgAccount) {
+  const p = account === 'taro' ? 'taro_' : '';
+  return {
+    token: `${p}instagram_access_token`,
+    issuedAt: `${p}instagram_token_issued_at`,
+    igUserId: `${p}instagram_ig_user_id`,
+  };
+}
 const GRAPH = 'https://graph.instagram.com';
 const GRAPH_VERSION = 'v21.0';
 
@@ -100,8 +119,13 @@ async function getSetting(key: string): Promise<string | undefined> {
  *  2. 短期 → 長期トークン(60日)          GET graph.instagram.com/access_token?grant_type=ig_exchange_token
  *  3. settingsに保存
  */
-export async function exchangeAndStoreToken(code: string, origin: string): Promise<{ igUserId: string }> {
+export async function exchangeAndStoreToken(
+  code: string,
+  origin: string,
+  account: IgAccount = 'boom'
+): Promise<{ igUserId: string }> {
   const { appId, appSecret } = requireEnv();
+  const keys = settingKeysFor(account);
 
   // 1. 短期トークン (form-urlencoded)
   const form = new URLSearchParams({
@@ -149,29 +173,30 @@ export async function exchangeAndStoreToken(code: string, origin: string): Promi
   }
 
   await Promise.all([
-    upsertSetting(TOKEN_KEY, longToken),
-    upsertSetting(TOKEN_ISSUED_AT_KEY, new Date().toISOString()),
-    upsertSetting(IG_USER_ID_KEY, finalUserId),
+    upsertSetting(keys.token, longToken),
+    upsertSetting(keys.issuedAt, new Date().toISOString()),
+    upsertSetting(keys.igUserId, finalUserId),
   ]);
 
   return { igUserId: finalUserId };
 }
 
-export async function isConnected(): Promise<boolean> {
-  const tok = await getSetting(TOKEN_KEY);
+export async function isConnected(account: IgAccount = 'boom'): Promise<boolean> {
+  const tok = await getSetting(settingKeysFor(account).token);
   return !!tok;
 }
 
-export async function connectionStatus(): Promise<{
+export async function connectionStatus(account: IgAccount = 'boom'): Promise<{
   connected: boolean;
   igUserId?: string;
   tokenIssuedAt?: string;
   tokenAgeDays?: number;
 }> {
+  const keys = settingKeysFor(account);
   const [tok, igUserId, issuedAt] = await Promise.all([
-    getSetting(TOKEN_KEY),
-    getSetting(IG_USER_ID_KEY),
-    getSetting(TOKEN_ISSUED_AT_KEY),
+    getSetting(keys.token),
+    getSetting(keys.igUserId),
+    getSetting(keys.issuedAt),
   ]);
   if (!tok) return { connected: false };
   const tokenAgeDays = issuedAt ? Math.floor((Date.now() - new Date(issuedAt).getTime()) / 86400000) : undefined;
@@ -182,32 +207,37 @@ export async function connectionStatus(): Promise<{
  * 長期トークンは60日で失効。まだ有効なうち(発行から24時間以上経過が更新の必須条件)に
  * refresh_access_token で延長する。45日を超えたら更新する運用(cron経由で呼ぶ)。
  */
-export async function refreshTokenIfStale(): Promise<{ refreshed: boolean; ageDays?: number }> {
-  const status = await connectionStatus();
+export async function refreshTokenIfStale(
+  account: IgAccount = 'boom'
+): Promise<{ refreshed: boolean; ageDays?: number }> {
+  const keys = settingKeysFor(account);
+  const status = await connectionStatus(account);
   if (!status.connected) return { refreshed: false };
   if ((status.tokenAgeDays ?? 0) < 45) return { refreshed: false, ageDays: status.tokenAgeDays };
 
-  const currentToken = await getSetting(TOKEN_KEY);
+  const currentToken = await getSetting(keys.token);
   const res = await fetch(`${GRAPH}/refresh_access_token?grant_type=ig_refresh_token&access_token=${currentToken}`);
   const json = await res.json();
   if (!res.ok || json.error) throw new Error(`トークン更新失敗: ${JSON.stringify(json.error ?? json)}`);
   const newToken = json.access_token as string;
   if (!newToken) throw new Error('更新後トークンが取得できませんでした');
-  await Promise.all([upsertSetting(TOKEN_KEY, newToken), upsertSetting(TOKEN_ISSUED_AT_KEY, new Date().toISOString())]);
+  await Promise.all([upsertSetting(keys.token, newToken), upsertSetting(keys.issuedAt, new Date().toISOString())]);
   return { refreshed: true, ageDays: 0 };
 }
 
 /** DM送受信(instagramDm.ts)用: 保存済みトークンとIGユーザーIDを返す。未連携なら例外。 */
-export async function getInstagramAuth(): Promise<{ token: string; igUserId: string }> {
-  return requireConnection();
+export async function getInstagramAuth(account: IgAccount = 'boom'): Promise<{ token: string; igUserId: string }> {
+  return requireConnection(account);
 }
 
 export const GRAPH_BASE = `${GRAPH}/${GRAPH_VERSION}`;
 
-async function requireConnection(): Promise<{ token: string; igUserId: string }> {
-  const token = await getSetting(TOKEN_KEY);
-  const igUserId = (await getSetting(IG_USER_ID_KEY)) || 'me';
+async function requireConnection(account: IgAccount = 'boom'): Promise<{ token: string; igUserId: string }> {
+  const keys = settingKeysFor(account);
+  const token = await getSetting(keys.token);
+  const igUserId = (await getSetting(keys.igUserId)) || 'me';
   if (!token) {
+    if (account === 'taro') throw new Error('TARO個人のInstagramが未連携です');
     throw new Error('Instagram未連携です。/staff/instagram の「連携する」ボタンから連携してください');
   }
   return { token, igUserId };
@@ -255,9 +285,10 @@ async function createStoryContainer(
 async function publishStory(
   mediaUrl: string,
   mediaType: 'video' | 'image',
-  mentionUsernames?: string[]
+  mentionUsernames?: string[],
+  account: IgAccount = 'boom'
 ): Promise<PublishStoryResult> {
-  const { token, igUserId } = await requireConnection();
+  const { token, igUserId } = await requireConnection(account);
   const base = `${GRAPH}/${GRAPH_VERSION}/${igUserId}`;
   const requested = (mentionUsernames ?? []).filter((m) => typeof m === 'string' && m.length > 0);
 
@@ -320,12 +351,20 @@ async function publishStory(
   return { mediaId: pubJson.id as string, mentionsApplied: applied, mentionsFailed: failed };
 }
 
-export async function publishStoryVideo(videoUrl: string, mentions?: string[]): Promise<PublishStoryResult> {
-  return publishStory(videoUrl, 'video', mentions);
+export async function publishStoryVideo(
+  videoUrl: string,
+  mentions?: string[],
+  account: IgAccount = 'boom'
+): Promise<PublishStoryResult> {
+  return publishStory(videoUrl, 'video', mentions, account);
 }
 
-export async function publishStoryImage(imageUrl: string, mentions?: string[]): Promise<PublishStoryResult> {
-  return publishStory(imageUrl, 'image', mentions);
+export async function publishStoryImage(
+  imageUrl: string,
+  mentions?: string[],
+  account: IgAccount = 'boom'
+): Promise<PublishStoryResult> {
+  return publishStory(imageUrl, 'image', mentions, account);
 }
 
 export type MediaInsights = {
@@ -353,8 +392,12 @@ const INSIGHT_METRIC_SETS: Record<'reel' | 'story', string[]> = {
 };
 
 /** 投稿1件のインサイトを取得(読み取りのみ)。scope=instagram_business_manage_insights が必要。 */
-export async function fetchMediaInsights(mediaId: string, kind: 'reel' | 'story'): Promise<MediaInsights | null> {
-  const { token } = await requireConnection();
+export async function fetchMediaInsights(
+  mediaId: string,
+  kind: 'reel' | 'story',
+  account: IgAccount = 'boom'
+): Promise<MediaInsights | null> {
+  const { token } = await requireConnection(account);
   for (const metric of INSIGHT_METRIC_SETS[kind]) {
     const res = await fetch(
       `${GRAPH}/${GRAPH_VERSION}/${mediaId}/insights?metric=${metric}&access_token=${token}`
@@ -392,8 +435,11 @@ export async function fetchMediaInsights(mediaId: string, kind: 'reel' | 'story'
  * media_publishがis_transientエラーを返したがIG側では19:02に公開されていた)。
  * 「失敗」と断定する前に、呼び出し側がこの一覧と既知のメディアIDを突き合わせて確認する。
  */
-export async function listRecentMedia(limit = 5): Promise<Array<{ id: string; permalink?: string; timestamp?: string }>> {
-  const { token, igUserId } = await requireConnection();
+export async function listRecentMedia(
+  limit = 5,
+  account: IgAccount = 'boom'
+): Promise<Array<{ id: string; permalink?: string; timestamp?: string }>> {
+  const { token, igUserId } = await requireConnection(account);
   const res = await fetch(
     `${GRAPH}/${GRAPH_VERSION}/${igUserId}/media?fields=id,permalink,timestamp&limit=${limit}&access_token=${encodeURIComponent(token)}`
   );
@@ -415,9 +461,10 @@ export async function publishReel(
   videoUrl: string,
   caption: string,
   coverUrl?: string,
-  collaborators?: string[]
+  collaborators?: string[],
+  account: IgAccount = 'boom'
 ): Promise<{ mediaId: string; permalink?: string; collaboratorsApplied: string[]; collaboratorsDropped: string[] }> {
-  const { token, igUserId } = await requireConnection();
+  const { token, igUserId } = await requireConnection(account);
   const base = `${GRAPH}/${GRAPH_VERSION}/${igUserId}`;
   const wanted = (collaborators ?? []).slice(0, 3);
 
@@ -496,4 +543,37 @@ export async function publishReel(
     // permalinkは表示用なので失敗しても公開自体は成功扱い
   }
   return { mediaId, permalink, collaboratorsApplied, collaboratorsDropped };
+}
+
+// ── TARO個人アカウントの連携リンク(2026-12-04) ──────────────────────────────
+// TAROがスマホで1回押すだけで連携できるよう、スタッフのログイン無しで開ける
+// 使い捨ての合言葉(ticket)を settings に置く。期限つき・連携が済んだら消す。
+// 発行はClaudeがDBに直接書く(scripts/issue_taro_ig_connect_ticket.mjs)。
+const TARO_CONNECT_TICKET_KEY = 'taro_instagram_connect_ticket';
+
+/** 保存済みの合言葉と照合する。値は "<ランダム文字列>|<期限ISO>"。 */
+export async function verifyTaroConnectTicket(ticket: string | null | undefined): Promise<boolean> {
+  if (!ticket || ticket.length < 20) return false;
+  const saved = await getSetting(TARO_CONNECT_TICKET_KEY);
+  if (!saved) return false;
+  const [value, expiresAt] = saved.split('|');
+  if (!value || !expiresAt) return false;
+  if (Date.now() > new Date(expiresAt).getTime()) return false;
+  const { timingSafeEqual } = await import('crypto');
+  const a = Buffer.from(value);
+  const b = Buffer.from(ticket);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export async function clearTaroConnectTicket(): Promise<void> {
+  await execute('DELETE FROM settings WHERE key = ?', [TARO_CONNECT_TICKET_KEY]);
+}
+
+/** OAuthのstateにアカウントを載せる("taro.<uuid>")。cookieと丸ごと照合するので書き換えられない。 */
+export function encodeOAuthState(account: IgAccount, nonce: string): string {
+  return account === 'taro' ? `taro.${nonce}` : nonce;
+}
+
+export function accountFromOAuthState(state: string): IgAccount {
+  return state.startsWith('taro.') ? 'taro' : 'boom';
 }
