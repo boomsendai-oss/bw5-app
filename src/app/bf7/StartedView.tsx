@@ -198,7 +198,7 @@ export default function Bf7StartedView({
             {BF7_DIVISIONS.map((d) => {
               const left = remaining ? remaining[d.key] : null;
               return (
-                <div key={d.key} className="flex items-center justify-between rounded-md px-3.5 py-3" style={{ background: NJS.N, border: `2px solid ${NJS.K}`, boxShadow: `3px 3px 0 ${NJS.B}` }}>
+                <div key={d.key} className="flex items-center justify-between rounded-md px-3.5 py-3" style={{ background: NJS.N, border: `1.5px solid #2a3a85` }}>
                   <div>
                     <p className="text-[11px] font-black tracking-wide" style={{ color: NJS.L }}>オールスタイル</p>
                     <p className="text-base font-black text-white">{d.label}</p>

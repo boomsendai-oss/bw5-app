@@ -90,14 +90,14 @@ export function Bf7NjsWideBtn({ href, en, ja, className = '' }: { href: string; 
       <Ab style={{ right: 6, top: 2, width: 40, height: 40, borderRadius: '50%', background: Y, boxShadow: `3px 3px 0 ${K}`, animation: 'njsBob 1.6s ease-in-out infinite' }} />
       <Ab style={{ right: 0, bottom: 0, width: 90, height: 60, ...DOTS, clipPath: 'polygon(100% 0,100% 100%,0 100%)', animation: 'njsSlide 2s linear infinite reverse' }} />
       <span className="absolute inset-0" style={{ animation: 'njsTilt 2.4s ease-in-out infinite' }}>
-        <Ab style={{ left: 12, right: 14, top: 18, height: 88, background: N, border: `3px solid ${K}`, boxShadow: `6px 6px 0 ${K}`, transform: 'rotate(1.5deg)', overflow: 'hidden' }}>
+        <Ab style={{ left: 12, right: 14, top: 18, height: 88, background: `linear-gradient(135deg, ${B} 0%, #5b8cff 50%, ${B} 100%)`, border: `3px solid ${K}`, boxShadow: `6px 6px 0 ${K}`, transform: 'rotate(1.5deg)', overflow: 'hidden' }}>
           <span aria-hidden className="absolute inset-y-0 w-10" style={{ background: 'linear-gradient(90deg,transparent,#ffffff33,transparent)', transform: 'skewX(-20deg)', animation: 'njsShine 2.6s ease-in-out infinite' }} />
         </Ab>
         <span className={`absolute inset-x-0 top-[34px] text-center ${bungee.className}`} style={blk(26)}>
           {en}
         </span>
         <span className="absolute inset-x-0 top-[70px] text-center font-sans">
-          <span style={jaTag(13, 1.5)}>
+          <span style={jaTag(14, 1.5)}>
             {ja} <span className="inline-block" style={{ animation: 'njsNudge 0.9s ease-in-out infinite' }}>▶</span>
           </span>
         </span>
@@ -134,13 +134,18 @@ export function NjsMark({ size = 30 }: { size?: number }) {
   );
 }
 
-/** 平たい細長いボタン(一覧を見る・体験レッスンなど二番手の操作)。濃紺の板+青いずらし影+黄色の矢印 */
-export const njsLineBtnStyle: CSSProperties = { background: N, border: `2.5px solid ${K}`, boxShadow: `4px 4px 0 ${B}` };
-export const njsLineBtnCls = 'flex h-12 w-full items-center justify-center gap-2 text-sm font-black text-white active:translate-x-[2px] active:translate-y-[2px]';
+/** 細長いボタン(一覧を見る・体験レッスンなど二番手の操作)。黄色の板+紺の文字+紺の影+動く矢印。
+ *  2026-12-04 TARO「エントリーリストを見るが部門の箱と同じ見え方で、押せるのかわからない」→ 情報の箱(濃紺)と色で分ける */
+export const njsLineBtnStyle: CSSProperties = { background: Y, color: K, border: `2.5px solid ${K}`, boxShadow: `4px 4px 0 ${B}` };
+export const njsLineBtnCls =
+  'njs-line flex h-14 w-full items-center justify-center gap-2 rounded-full text-base font-black active:translate-x-[2px] active:translate-y-[2px]';
 export const NjsArrow = () => (
-  <span aria-hidden style={{ color: Y }}>
-    ▶
-  </span>
+  <>
+    <style>{`@keyframes njsNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}@media (prefers-reduced-motion: reduce){.njs-line *{animation:none!important}}`}</style>
+    <span aria-hidden className="inline-block" style={{ color: K, animation: 'njsNudge 0.9s ease-in-out infinite' }}>
+      ▶
+    </span>
+  </>
 );
 
 export default function Bf7NjsHero({
