@@ -242,10 +242,14 @@ export function formatJpDate(ymd: string): string {
 // 2026-12-05 TARO決定: 「小中学生部門」の呼び方をやめて「U15部門」に。出られるのは今までどおり中学生以下(小1〜中3)。
 // BF6(終了済み)の表記は変えないので、vol.7の表示だけここで差し替える。
 export const BF7_DIVISIONS = BF6_DIVISIONS_ALL.filter((d) => d.key !== 'beginner').map((d) =>
-  d.key === 'kids' ? { ...d, label: 'U15部門', note: '中学生以下(小学生・中学生)' } : d,
+  d.key === 'kids'
+    ? { ...d, label: 'U15部門', note: '中学生以下(小学生・中学生)' }
+    : d.key === 'general'
+      ? { ...d, label: 'OPEN部門', note: '年齢制限なし' } // 2026-12-05 TARO決定:「一般部門」→「OPEN部門」
+      : d,
 );
 
-/** vol.7の部門名(U15部門 / 一般部門)。BF6と共通の bf6DivisionLabel の代わりに使う */
+/** vol.7の部門名(U15部門 / OPEN部門)。BF6と共通の bf6DivisionLabel の代わりに使う */
 export function bf7DivisionLabel(key: string): string {
   return BF7_DIVISIONS.find((d) => d.key === key)?.label ?? key;
 }

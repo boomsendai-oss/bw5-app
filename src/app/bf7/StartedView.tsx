@@ -215,7 +215,7 @@ export default function Bf7StartedView({
             })}
           </div>
           <p className="mt-3 rounded-md px-3 py-2 text-xs font-bold leading-relaxed text-neutral-200" style={{ background: '#16235e80' }}>
-            <span style={{ color: NJS.Y }}>ダブルエントリーOK！</span> U15の人は一般部門にも出られます(2部門目 +{yen(p.entryPerExtraDivision)})。
+            <span style={{ color: NJS.Y }}>ダブルエントリーOK！</span> U15の人はOPEN部門にも出られます(2部門目 +{yen(p.entryPerExtraDivision)})。
           </p>
           <Link
             href="/bf7/entries"

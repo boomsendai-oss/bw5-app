@@ -70,7 +70,7 @@ describe('vol.7の申込', () => {
     await db.setBf7Setting('capacity', JSON.stringify({ general: 2 }));
     const r = await db.createBf7Order(order({ email: 'c@example.com' }));
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toContain('一般部門は残枠が足りません');
+    if (!r.ok) expect(r.error).toContain('OPEN部門は残枠が足りません');
     await db.setBf7Setting('capacity', JSON.stringify({ general: 32 }));
   });
 

@@ -130,7 +130,7 @@ export function calcBf7Remaining(settings: Bf7Settings, usage: Bf7Usage): Bf7Rem
   };
 }
 
-const DIVISION_SHORT: Record<Bf6Division, string> = { beginner: 'ビギナー', kids: 'U15', general: '一般' };
+const DIVISION_SHORT: Record<Bf6Division, string> = { beginner: 'ビギナー', kids: 'U15', general: 'OPEN' };
 
 export type CreateBf7OrderResult =
   | { ok: true; orderId: number; editToken: string; amountTotal: number }
