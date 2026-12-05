@@ -207,7 +207,8 @@ export default function Bf7StartedView({
                   <div className="text-right">
                     <p className="text-xs font-bold text-neutral-400">{settings.capacity[d.key]}名限定</p>
                     <p className="text-sm font-black" style={{ color: NJS.Y }}>
-                      {countdown ? '受付開始前' : left !== null && left <= 0 ? '満員' : `エントリー ${countOf(d.key)}名`}
+                      {/* 人数は出さない(2026-12-05 TARO「何名埋まったかまで見えると面白くない」) */}
+                      {countdown ? '受付開始前' : left !== null && left <= 0 ? '満員' : '受付中'}
                     </p>
                   </div>
                 </div>

@@ -468,7 +468,7 @@ export default function Bf7EntryPage() {
         </section>
 
         <section className="mt-8">
-          <Bf7SectionTitle no="3" title="観覧チケットも一緒に購入" note={`出場者本人と未就学児は無料 / 残り${ctx.remaining.tickets}枚`} />
+          <Bf7SectionTitle no="3" title="観覧チケットも一緒に購入" note="出場者本人と未就学児は無料" />
           <Bf7Card>
             <div className="grid grid-cols-2 gap-4">
               <Bf7Field label={`大人 ${pricing ? `${yen(calcBf7TicketUnitPrice('ticket_adult', payMethod, pricing, today))}/枚` : ''}`}>

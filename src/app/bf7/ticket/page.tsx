@@ -179,7 +179,7 @@ export default function Bf7TicketPage() {
     <Shell preview={ctx.preview}>
       <Bf7Hero title="TICKET" subtitle="観覧チケット / 2027.1.30 SAT — SSM 9階ホール" />
       <div className="px-4 py-6">
-        <p className="mb-5 text-xs text-neutral-400">未就学児と出場者本人は無料です。残り{ctx.remaining.tickets}枚</p>
+        <p className="mb-5 text-xs text-neutral-400">未就学児と出場者本人は無料です。</p>
 
         <section>
           <Bf7SectionTitle no="1" title="お客様情報" />

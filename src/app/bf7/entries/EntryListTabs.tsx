@@ -23,7 +23,7 @@ export default function EntryListTabs({
 
   return (
     <div>
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-2 gap-1.5">
         {BF7_DIVISIONS.map((d) => {
           const isActive = d.key === active;
           const count = (lists[d.key] ?? []).length;
@@ -41,9 +41,9 @@ export default function EntryListTabs({
               }
             >
               <span className="block text-xs font-black sm:text-sm">{d.key === 'beginner' && '🔰 '}{d.label}</span>
-              <span className={`block text-lg font-black ${isActive ? 'text-white' : 'text-neutral-200'}`}>
-                {count}
-                <span className={`text-xs font-bold ${isActive ? 'text-white/70' : 'text-neutral-400'}`}>/{capacity[d.key]}</span>
+              {/* 埋まった人数は出さない(2026-12-05 TARO)。定員だけ出す */}
+              <span className={`block text-sm font-black ${isActive ? 'text-white' : 'text-neutral-200'}`}>
+                限定{capacity[d.key]}名
               </span>
               {full && (
                 <span className="mt-0.5 block text-[10px] font-black" style={{ color: NJS.Y }}>満枠</span>
