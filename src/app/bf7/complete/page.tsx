@@ -1,8 +1,8 @@
 // ⚠️ 公開ページ(認証なし)。理由: vol.7エントリー・チケットの完了画面。edit_token完全一致の
 // 自分の申込1件のみ表示する(列挙不可・トークンなしでは何も出さない)。
 import Link from 'next/link';
-import { bf6DivisionLabel, bf6GradeLabel } from '@/lib/bf6';
-import { formatBf7ReceiptNo } from '@/lib/bf7Entry';
+import { bf6GradeLabel } from '@/lib/bf6';
+import { bf7DivisionLabel, formatBf7ReceiptNo } from '@/lib/bf7Entry';
 import { loadBf7OrderByToken } from '@/lib/bf7EntryDb';
 import { Bf7Card, Bf7Hero, Bf7Shell } from '../ui';
 import CheckoutButton from './CheckoutButton';
@@ -119,7 +119,7 @@ export default async function Bf7CompletePage({
             <div className="mt-2 flex flex-wrap gap-1.5">
               {e.divisions.map((d) => (
                 <span key={d} className="rounded-full bg-sky-600 px-3 py-1 text-xs font-bold text-white">
-                  {bf6DivisionLabel(d)}
+                  {bf7DivisionLabel(d)}
                 </span>
               ))}
             </div>

@@ -11,7 +11,7 @@
 import { headers } from 'next/headers';
 import { checkRateLimit, isAuthorizedServer } from '@/lib/eventAuth';
 import { validateBf6Order, type Bf6OrderInput, type Bf6Pricing, type Bf6Division } from '@/lib/bf6';
-import { bf7SalesGateError, isBf7EntryAccepting, isBf7TicketAccepting, jstStamp } from '@/lib/bf7Entry';
+import { bf7SalesGateError, isBf7EntryAccepting, isBf7TicketAccepting, jstStamp, toBf7DivisionWording } from '@/lib/bf7Entry';
 import {
   calcBf7Remaining,
   createBf7Order,
@@ -89,7 +89,7 @@ export async function submitBf7Order(payload: Bf6OrderInput): Promise<Bf7SubmitR
   }
   const settings = await getBf7Settings();
   const validated = validateBf6Order(payload);
-  if (typeof validated === 'string') return { ok: false, error: validated };
+  if (typeof validated === 'string') return { ok: false, error: toBf7DivisionWording(validated) };
   const gateError = bf7SalesGateError(validated, settings);
   // 受付前・締切後でも、スタッフの確認用テスト(当日現金のみ)は通す
   const staffTest = Boolean(gateError) && (await isAuthorizedServer());

@@ -4,8 +4,8 @@
 // ⚠️ 集合時刻・控室など当日の段取りは未定(2026-10-20時点)。決まっていないことは書かない。
 //    当日のご案内は、決まった時点で一斉メール(スタッフ画面)で送る。
 import { sendEmail } from '@/lib/email';
-import { bf6DivisionLabel, bf6GradeLabel } from '@/lib/bf6';
-import { formatBf7ReceiptNo } from '@/lib/bf7Entry';
+import { bf6GradeLabel } from '@/lib/bf6';
+import { bf7DivisionLabel, formatBf7ReceiptNo } from '@/lib/bf7Entry';
 import type { OwnBf7Order } from '@/lib/bf7EntryDb';
 
 // 告知はすべて boomersfight.vercel.app で統一している(vol.6と同じ)
@@ -41,7 +41,7 @@ export function buildBf7OrderEmail(order: OwnBf7Order, editToken: string): { sub
   for (const e of entries) {
     lines.push(`■ 出場者: ${e.dancerName}(${e.dancerKana})`);
     lines.push(`  本名: ${e.performerName} / ${bf6GradeLabel(e.grade)}`);
-    lines.push(`  部門: ${e.divisions.map(bf6DivisionLabel).join('・')}`);
+    lines.push(`  部門: ${e.divisions.map(bf7DivisionLabel).join('・')}`);
     lines.push(`  エントリー料: ${yen(e.unitAmount)}`);
   }
   if (adult) lines.push(`■ 観覧チケット(大人) × ${adult.qty} — ${yen(adult.qty * adult.unitAmount)}`);

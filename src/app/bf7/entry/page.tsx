@@ -13,7 +13,6 @@ import {
 } from '../order-actions';
 import {
   BF6_GRADE_OPTIONS,
-  bf6DivisionLabel,
   bf6GradeLabel,
   calcEntryFee,
   canEnterBeginner,
@@ -24,7 +23,7 @@ import {
   isValidBf6Phone,
   type Bf6Division,
 } from '@/lib/bf6';
-import { BF7_DIVISIONS, bf7EntryPayMethodNote, calcBf7OrderTotal, calcBf7TicketUnitPrice, formatJpDate, isBeforeBf7Start } from '@/lib/bf7Entry';
+import { BF7_DIVISIONS, bf7DivisionLabel, bf7EntryPayMethodNote, calcBf7OrderTotal, calcBf7TicketUnitPrice, formatJpDate, isBeforeBf7Start } from '@/lib/bf7Entry';
 import { Bf7Hero, Bf7CallTimeNotice, Bf7Card, Bf7SectionTitle, Bf7Field, Bf7NumberSelect, Bf7Shell, inputCls, inputClsWith, Bf7PreviewBanner } from '../ui';
 
 const TOKEN_KEY = 'bf7_order_token';
@@ -128,7 +127,7 @@ export default function Bf7EntryPage() {
       if (row.grade && !isElementaryGrade(row.grade)) return '小学生のみ';
       if (row.grade && !row.isFirstBattle) return '下の「バトル初出場」にチェックすると選べます';
     }
-    if (d === 'kids' && row.grade && !canEnterKids(row.grade)) return '小・中学生のみ';
+    if (d === 'kids' && row.grade && !canEnterKids(row.grade)) return '中学生以下のみ';
     return '';
   }
 
@@ -275,7 +274,7 @@ export default function Bf7EntryPage() {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {r.divisions.map((d) => (
                   <span key={d} className="rounded-full bg-sky-600 px-3 py-1 text-xs font-bold text-white">
-                    {bf6DivisionLabel(d)}
+                    {bf7DivisionLabel(d)}
                   </span>
                 ))}
               </div>

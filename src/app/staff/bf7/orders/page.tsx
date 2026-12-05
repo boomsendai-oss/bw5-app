@@ -3,8 +3,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import StaffPageHeader from '@/components/StaffPageHeader';
-import { BF6_DIVISIONS, bf6DivisionLabel } from '@/lib/bf6';
-import { formatBf7ReceiptNo, formatJpDate, isBf7EntryAccepting, isBf7TicketAccepting } from '@/lib/bf7Entry';
+import { BF7_DIVISIONS, bf7DivisionLabel, formatBf7ReceiptNo, formatJpDate, isBf7EntryAccepting, isBf7TicketAccepting } from '@/lib/bf7Entry';
 import { BF7_STAFF_TEST_NOTE, calcBf7Remaining, getBf7Settings, getBf7Usage, listBf7OrdersStaff } from '@/lib/bf7EntryDb';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 
@@ -61,7 +60,7 @@ export default async function StaffBf7OrdersPage() {
         </section>
 
         <section className="grid grid-cols-3 gap-3">
-          {BF6_DIVISIONS.map((d) => (
+          {BF7_DIVISIONS.map((d) => (
             <div key={d.key} className="rounded-xl border border-sand-200 bg-white p-3">
               <p className="text-xs font-bold text-neutral-500">{d.label}</p>
               <p className="mt-1 text-lg font-bold tabular-nums text-navy-800">
@@ -107,7 +106,7 @@ export default async function StaffBf7OrdersPage() {
                       {o.items.map((i, k) =>
                         i.itemType === 'entry' ? (
                           <p key={k}>
-                            {i.dancerName}({i.divisions.map(bf6DivisionLabel).join('・')})
+                            {i.dancerName}({i.divisions.map(bf7DivisionLabel).join('・')})
                             {i.instagram && <span className="text-xs text-neutral-500"> {i.instagram}</span>}
                           </p>
                         ) : (

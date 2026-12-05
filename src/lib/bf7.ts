@@ -11,7 +11,7 @@ export const BF7_ENTRY_OPEN_AT = '2026-11-30T00:00:00+09:00';
 
 export const BF7_DIVISIONS = [
   { key: 'beginner', label: 'ビギナー' },
-  { key: 'kids', label: '小中学生' },
+  { key: 'kids', label: 'U15' },
   { key: 'general', label: '一般' },
 ] as const;
 
