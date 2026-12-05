@@ -236,6 +236,8 @@ export interface OwnBf7Order {
   paymentStatus: string;
   amountTotal: number;
   expiresAt: string;
+  /** 作った決済ページ(Stripe Checkout)のID。決済から戻った直後の二重決済を防ぐのに使う(画面には出さない) */
+  stripeSessionId: string;
   createdAt: string;
   items: OwnBf7Item[];
 }
@@ -270,6 +272,7 @@ async function rowToOwnOrder(o: any): Promise<OwnBf7Order> {
     paymentStatus: String(o.payment_status),
     amountTotal: Number(o.amount_total),
     expiresAt: String(o.expires_at ?? ''),
+    stripeSessionId: String(o.stripe_session_id ?? ''),
     createdAt: String(o.created_at),
     items: items.map(rowToItem),
   };

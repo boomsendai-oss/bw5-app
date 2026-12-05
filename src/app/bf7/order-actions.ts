@@ -26,6 +26,7 @@ import {
 } from '@/lib/bf7EntryDb';
 import { buildBf7CheckoutFormParams, buildBf7LineItems, createBf7CheckoutSession } from '@/lib/bf7Stripe';
 import { sendBf7OrderEmail } from '@/lib/bf7Email';
+import { retrieveCheckoutSession } from '@/lib/partyStripe';
 import { todayJst } from '@/lib/dateJst';
 import { FALLBACK_HOST } from '@/lib/appOrigin';
 
@@ -138,6 +139,16 @@ export async function startBf7Checkout(token: string): Promise<Bf7CheckoutResult
   }
   if (order.payMethod !== 'prepaid' || order.paymentStatus !== 'pending') {
     return { ok: false, error: 'この申込はカード決済の対象ではありません' };
+  }
+
+  // 決済から戻った直後は、Stripeからの知らせ(Webhook)が届くまで数秒「決済待ち」のままになる。
+  // その間に支払いボタンを押されても二重に請求しないよう、作った決済ページの状態を先に確かめる(2026-12-05 点検)
+  if (order.stripeSessionId) {
+    const prev = await retrieveCheckoutSession(order.stripeSessionId);
+    if (prev.status === 'complete') {
+      return { ok: false, error: 'お支払いは完了しています。反映まで数秒かかることがあるので、少し待ってから画面を再読み込みしてください' };
+    }
+    if (prev.status === 'open' && prev.url) return { ok: true, url: prev.url };
   }
 
   const h = await headers();

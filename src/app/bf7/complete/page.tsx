@@ -6,6 +6,8 @@ import { bf7DivisionLabel, formatBf7ReceiptNo } from '@/lib/bf7Entry';
 import { loadBf7OrderByToken } from '@/lib/bf7EntryDb';
 import { Bf7Card, Bf7Hero, Bf7Shell } from '../ui';
 import CheckoutButton from './CheckoutButton';
+import AutoReload from './AutoReload';
+import { retrieveCheckoutSession } from '@/lib/partyStripe';
 import { Bf7NjsWideBtn, NJS, bungee } from '../NjsHero';
 
 export const dynamic = 'force-dynamic';
@@ -39,6 +41,10 @@ export default async function Bf7CompletePage({
   }
 
   const st = order.paymentStatus;
+  // カード決済を終えて戻った直後は、知らせ(Webhook)が届くまで数秒「決済待ち」のまま。
+  // 決済ページが完了済みなら支払いボタンを出さず「確認中」にして自動で読み込み直す(二重決済の防止・2026-12-05)
+  const confirming =
+    st === 'pending' && !!order.stripeSessionId && (await retrieveCheckoutSession(order.stripeSessionId)).status === 'complete';
   const entries = order.items.filter((i) => i.itemType === 'entry');
   const adult = order.items.find((i) => i.itemType === 'ticket_adult');
   const child = order.items.find((i) => i.itemType === 'ticket_child');
@@ -48,7 +54,9 @@ export default async function Bf7CompletePage({
     st === 'paid' || st === 'cash_due'
       ? { title: 'COMPLETE', subtitle: isEntry ? 'エントリー完了!' : 'ご予約ありがとうございます!' }
       : st === 'pending'
-        ? { title: 'ONE MORE STEP', subtitle: '決済待ちです' }
+        ? confirming
+          ? { title: 'CHECKING', subtitle: 'お支払いを確認しています' }
+          : { title: 'ONE MORE STEP', subtitle: '決済待ちです' }
         : st === 'expired'
           ? { title: 'EXPIRED', subtitle: '申込は無効になりました' }
           : { title: 'CANCELED', subtitle: 'この申込はキャンセルされています' };
@@ -79,7 +87,16 @@ export default async function Bf7CompletePage({
           </>
         )}
 
-        {st === 'pending' && (
+        {confirming && (
+          <>
+            <AutoReload seconds={3} />
+            <p className="rounded-xl border-2 border-sky-600 bg-sky-950/40 p-4 text-sm font-bold text-sky-300">
+              お支払いを確認しています。数秒で自動的に切り替わります。もう一度お支払いする必要はありません。
+            </p>
+          </>
+        )}
+
+        {st === 'pending' && !confirming && (
           <>
             <p className="rounded-xl border-2 border-sky-600 bg-sky-950/40 p-4 text-sm font-bold text-sky-300">
               決済が完了するとエントリー確定になり、エントリーリストに掲載されます。

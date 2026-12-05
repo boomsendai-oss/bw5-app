@@ -7,6 +7,8 @@ import { BF7_WS_BANK, bf7WsClassLines, bf7WsPayDeadline, bf7WsTransferPrefix, fo
 import { loadBf7WsOrderByToken } from '@/lib/bf7WorkshopDb';
 import { Bf7Card, Bf7Hero, Bf7Shell, btnPrimaryCls } from '../../ui';
 import CheckoutButton from './CheckoutButton';
+import AutoReload from '../../complete/AutoReload';
+import { retrieveCheckoutSession } from '@/lib/partyStripe';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,9 @@ export default async function Bf7WorkshopCompletePage({ searchParams }: { search
   }
 
   const st = order.paymentStatus;
+  // 決済から戻った直後(知らせが届くまでの数秒)は支払いボタンを出さず、自動で読み込み直す(二重決済の防止・2026-12-05)
+  const confirming =
+    st === 'pending' && !!order.stripeSessionId && (await retrieveCheckoutSession(order.stripeSessionId)).status === 'complete';
   const bank = order.bankAccount ?? BF7_WS_BANK;
   const hero =
     st === 'paid'
@@ -91,7 +96,14 @@ export default async function Bf7WorkshopCompletePage({ searchParams }: { search
           </>
         )}
 
-        {st === 'pending' && (
+        {confirming && (
+          <>
+            <AutoReload seconds={3} />
+            <p className="rounded-xl border-2 border-sky-600 bg-sky-950/40 p-4 text-sm font-bold text-sky-300">お支払いを確認しています。数秒で自動的に切り替わります。もう一度お支払いする必要はありません。</p>
+          </>
+        )}
+
+        {st === 'pending' && !confirming && (
           <>
             <p className="rounded-xl border-2 border-sky-600 bg-sky-950/40 p-4 text-sm font-bold text-sky-300">決済が完了すると、お申込みが確定します。</p>
             <CheckoutButton token={t!} amountTotal={order.amountTotal} />

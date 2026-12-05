@@ -24,7 +24,7 @@ describe('vol.7の決済をvol.6と取り違えない', () => {
 describe('vol.7の完了メール', () => {
   const order: OwnBf7Order = {
     orderId: 3, buyerName: '申込 太郎', email: 'a@b.c', phone: '', payMethod: 'prepaid', paymentStatus: 'paid',
-    amountTotal: 5000, expiresAt: '', createdAt: '',
+    amountTotal: 5000, expiresAt: '', stripeSessionId: '', createdAt: '',
     items: [{ itemId: 1, itemType: 'entry', performerName: 'テスト', dancerName: 'TARO', dancerKana: 'タロー', grade: 'adult', genre: 'HIPHOP', rep: '仙台', instagram: '', isFirstBattle: false, divisions: ['general'], qty: 1, unitAmount: 2500 }],
   };
   it('件名と本文がvol.7・受付番号BF7-003・1/30開催になっている', () => {

@@ -29,6 +29,7 @@ import {
   saveBf7WsBankTransfer,
   saveBf7WsStripeSession,
 } from '@/lib/bf7WorkshopDb';
+import { retrieveCheckoutSession } from '@/lib/partyStripe';
 import { buildBf7WsCheckoutFormParams, createBf7WsBankTransfer, createBf7WsCheckoutSession } from '@/lib/bf7WorkshopStripe';
 
 async function clientIp(): Promise<string> {
@@ -120,6 +121,15 @@ export async function startBf7WsCheckout(token: string): Promise<Bf7WsCheckoutRe
   }
   if (order.payMethod !== 'prepaid' || order.paymentStatus !== 'pending') {
     return { ok: false, error: 'この申込はカード決済の対象ではありません' };
+  }
+
+  // 決済から戻った直後の二重決済を防ぐ(バトルの申込と同じ・2026-12-05 点検)
+  if (order.stripeSessionId) {
+    const prev = await retrieveCheckoutSession(order.stripeSessionId);
+    if (prev.status === 'complete') {
+      return { ok: false, error: 'お支払いは完了しています。反映まで数秒かかることがあるので、少し待ってから画面を再読み込みしてください' };
+    }
+    if (prev.status === 'open' && prev.url) return { ok: true, url: prev.url };
   }
 
   const h = await headers();
