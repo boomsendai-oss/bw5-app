@@ -46,6 +46,14 @@ describe('decideNewRewards', () => {
     expect(decideNewRewards([t({ attendance_auto: 'attended', attendance_override: 'noshow' })], members, new Set())).toHaveLength(0);
     expect(decideNewRewards([t({ enrolled_member_id: 9 })], members, new Set([1]))).toHaveLength(0);
   });
+  it('判定が無い・判断できないまま2日過ぎた体験レッスンは来たものとみなす（見学は除く）', () => {
+    expect(decideNewRewards([t({})], members, new Set(), new Set(), '2026-11-16')).toHaveLength(0);
+    expect(decideNewRewards([t({})], members, new Set(), new Set(), '2026-11-17')).toHaveLength(1);
+    expect(decideNewRewards([t({ attendance_auto: 'unsure' })], members, new Set(), new Set(), '2026-11-17')).toHaveLength(1);
+    expect(decideNewRewards([t({ course_type: '見学' })], members, new Set(), new Set(), '2026-11-30')).toHaveLength(0);
+    expect(decideNewRewards([t({ attendance_auto: 'noshow' })], members, new Set(), new Set(), '2026-11-30')).toHaveLength(0);
+    expect(decideNewRewards([t({ attendance_auto: 'self_cancel' })], members, new Set(), new Set(), '2026-11-30')).toHaveLength(0);
+  });
   it('名簿で決まらない・自己紹介は needs_review', () => {
     const a = decideNewRewards([t({ enrolled_member_id: 9, referrer_kana: 'ヤマダタロウ' })], members, new Set());
     expect(a[0]).toMatchObject({ status: 'needs_review', note: '同じ名前の会員が複数' });

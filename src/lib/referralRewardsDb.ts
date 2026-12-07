@@ -8,7 +8,7 @@ import { todayJst } from './dateJst';
 
 async function loadReferralTrials(): Promise<ReferralTrial[]> {
   return (await getAll(
-    `SELECT id, lstep_id, reserved_at, status, referrer_kana, enrolled_member_id, attendance_auto, attendance_override, applicant_name
+    `SELECT id, lstep_id, reserved_at, status, referrer_kana, enrolled_member_id, attendance_auto, attendance_override, applicant_name, course_type
        FROM trial_records
       WHERE referrer_kana IS NOT NULL AND TRIM(referrer_kana) <> ''`,
   )) as ReferralTrial[];
@@ -40,6 +40,7 @@ export async function runReferralRewards(opts: { notify?: boolean } = {}): Promi
     members,
     new Set(existing.map((e) => e.trial_record_id)),
     new Set(existing.map((e) => e.referee_member_id).filter((x): x is number => x != null)),
+    todayJst(),
   );
   const summary: RewardRunSummary = { ok: true, added: 0, pending: 0, needs_review: 0, notified: 0, notify_skipped: false };
   if (rows.length === 0) return summary;

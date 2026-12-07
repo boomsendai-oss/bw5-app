@@ -22,13 +22,28 @@ export type ReferralTrial = {
   attendance_auto?: string | null;
   attendance_override?: string | null;
   applicant_name?: string | null;
+  course_type?: string | null;
 };
 
-/** 紹介で体験に「来た」か(2026-12-07)。 */
-export function attendedTrial(t: ReferralTrial): boolean {
+/** 判定が無いまま(体験フォローが動かなかった日・「判断できない」)でも、この日数が過ぎたら来たものとみなす */
+export const UNJUDGED_GRACE_DAYS = 2;
+
+/**
+ * 紹介で体験に「来た」か(2026-12-07)。
+ * - 入会済み・Lステップ「来店確認済」・自動判定 attended → 来た
+ * - キャンセル・ノーショー(自動判定/訂正)・本人取消 → 来ていない
+ * - 体験レッスンで判定が無い/判断できない(unsure)まま、体験日から UNJUDGED_GRACE_DAYS 日過ぎた → 来たものとみなす
+ *   (体験フォローが動かなかった日の見落としを吸収する。ノーショーはふつう自動判定で noshow になる)
+ * - 見学は入会するまで対象にしない(「体験を受けたら」のため)
+ */
+export function attendedTrial(t: ReferralTrial, today?: string): boolean {
   if (isCanceled(t.status)) return false;
   if ((t.attendance_override ?? '') === 'noshow') return false;
-  return t.attendance_auto === 'attended' || (t.status ?? '').trim() === '来店確認済' || t.enrolled_member_id != null;
+  if (t.enrolled_member_id != null || (t.status ?? '').trim() === '来店確認済' || t.attendance_auto === 'attended') return true;
+  if (t.attendance_auto === 'noshow' || t.attendance_auto === 'self_cancel') return false;
+  if (!today || (t.course_type ?? '体験レッスン').trim() !== '体験レッスン') return false;
+  const d = t.reserved_at.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && addDays(d, UNJUDGED_GRACE_DAYS) <= today;
 }
 
 const friendKey = (t: ReferralTrial) =>
@@ -94,13 +109,14 @@ export function decideNewRewards(
   members: ActiveMember[],
   existingTrialIds: Set<number>,
   existingRefereeIds: Set<number> = new Set(),
+  today?: string,
 ): NewReward[] {
   const out: NewReward[] = [];
   const referees = new Set(existingRefereeIds);
   const friends = new Set(trials.filter((t) => existingTrialIds.has(t.id)).map(friendKey));
   const sorted = [...trials].sort((a, b) => a.reserved_at.localeCompare(b.reserved_at));
   for (const t of sorted) {
-    if (!t.referrer_kana || !attendedTrial(t)) continue;
+    if (!t.referrer_kana || !attendedTrial(t, today)) continue;
     if (existingTrialIds.has(t.id)) continue;
     const key = friendKey(t);
     if (friends.has(key)) continue;
