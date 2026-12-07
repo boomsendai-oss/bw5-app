@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getPendingRewards, markReward } from '@/lib/referralRewardsDb';
+import { getPendingRewards, markReward, runReferralRewards } from '@/lib/referralRewardsDb';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -20,7 +20,15 @@ function authorized(req: NextRequest): boolean {
 
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
-  return NextResponse.json({ ok: true, pending: await getPendingRewards() });
+  // 2026-12-07: 台帳づくりは手動の突合でしか呼ばれていなかった(毎日の同期からは呼ばれない)。
+  // 付与の直前(7/13/19時)に毎回、体験に来た紹介予約を台帳へ入れる(冪等)。失敗しても既存の付与待ちは返す。
+  let built: unknown = null;
+  try {
+    built = await runReferralRewards();
+  } catch (e) {
+    built = { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  return NextResponse.json({ ok: true, built, pending: await getPendingRewards() });
 }
 
 export async function POST(req: NextRequest) {
