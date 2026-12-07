@@ -5,7 +5,10 @@
 //    在籍会員の full_name_kana と照合(referral.ts の matchReferrer)。
 //  - タグ対象: 紹介者が名簿で1人に決まる予約だけ「紹介で体験」タグの対象にする
 //    (受付QRの自動応答でクーポンコードを返すため)。決まらないものは unmatched(要確認)。
-//  - 特典台帳: 体験者が入会した(enrolled_member_id が埋まった)紹介予約を台帳に入れる。
+//  - 特典台帳: 紹介で体験に「来た」予約を台帳に入れる(2026-12-07 TARO決定＝7月の形に統一:
+//    紹介者のチケットは、お友だちが体験を受けたら付ける。入会は条件にしない)。
+//    来た＝キャンセルでなく、ノーショーの訂正がなく、次のどれか: 自動判定 attendance_auto='attended'
+//    (体験フォローがLステップの受付・HACOMONO登録から判定)・Lステップの状態「来店確認済」・入会済み。
 //    紹介者が1人に決まれば pending(=チケット1回・2か月有効を付ける)、決まらなければ needs_review。
 import { matchReferrer, type MemberKana } from './referral';
 
@@ -16,7 +19,20 @@ export type ReferralTrial = {
   status: string | null;
   referrer_kana: string | null;
   enrolled_member_id: number | null;
+  attendance_auto?: string | null;
+  attendance_override?: string | null;
+  applicant_name?: string | null;
 };
+
+/** 紹介で体験に「来た」か(2026-12-07)。 */
+export function attendedTrial(t: ReferralTrial): boolean {
+  if (isCanceled(t.status)) return false;
+  if ((t.attendance_override ?? '') === 'noshow') return false;
+  return t.attendance_auto === 'attended' || (t.status ?? '').trim() === '来店確認済' || t.enrolled_member_id != null;
+}
+
+const friendKey = (t: ReferralTrial) =>
+  t.lstep_id ? `${t.lstep_id}|${(t.applicant_name ?? '').replace(/[\s\u3000]/g, '')}` : `trial:${t.id}`;
 
 export type ActiveMember = MemberKana & { hacomono_member_id?: string | null };
 
@@ -60,7 +76,7 @@ export function decideReferralTagTargets(
 
 export type NewReward = {
   trial_record_id: number;
-  referee_member_id: number;
+  referee_member_id: number | null;
   referrer_member_id: number | null;
   referrer_kana: string;
   status: 'pending' | 'needs_review';
@@ -68,10 +84,10 @@ export type NewReward = {
 };
 
 /**
- * 入会が成立した紹介予約から、台帳に新しく入れる行を決める。
+ * 紹介で体験に来た予約から、台帳に新しく入れる行を決める(2026-12-07〜 体験に来たら)。
  * - 既に台帳にある trial_record_id は対象外(冪等)
- * - 同じ入会者(referee)が複数の紹介予約を持っていても1件だけ(最初の予約)
- * - 自分で自分を紹介(referrer=referee)は needs_review
+ * - 同じお友だち(同じLINE×同じ申込者名、または同じ入会者)は1件だけ(最初の予約)
+ * - 自分で自分を紹介(referrer=入会者)は needs_review
  */
 export function decideNewRewards(
   trials: ReferralTrial[],
@@ -81,16 +97,21 @@ export function decideNewRewards(
 ): NewReward[] {
   const out: NewReward[] = [];
   const referees = new Set(existingRefereeIds);
+  const friends = new Set(trials.filter((t) => existingTrialIds.has(t.id)).map(friendKey));
   const sorted = [...trials].sort((a, b) => a.reserved_at.localeCompare(b.reserved_at));
   for (const t of sorted) {
-    if (!t.referrer_kana || t.enrolled_member_id == null) continue;
-    if (existingTrialIds.has(t.id) || referees.has(t.enrolled_member_id)) continue;
-    referees.add(t.enrolled_member_id);
+    if (!t.referrer_kana || !attendedTrial(t)) continue;
+    if (existingTrialIds.has(t.id)) continue;
+    const key = friendKey(t);
+    if (friends.has(key)) continue;
+    if (t.enrolled_member_id != null && referees.has(t.enrolled_member_id)) continue;
+    friends.add(key);
+    if (t.enrolled_member_id != null) referees.add(t.enrolled_member_id);
     const m = matchReferrer(t.referrer_kana, members);
     if (m.status === 'match' && m.memberIds[0] !== t.enrolled_member_id) {
       out.push({ trial_record_id: t.id, referee_member_id: t.enrolled_member_id, referrer_member_id: m.memberIds[0], referrer_kana: t.referrer_kana, status: 'pending', note: null });
     } else {
-      const note = m.status === 'match' ? '紹介者と入会者が同じ' : m.status === 'ambiguous' ? '同じ名前の会員が複数' : '会員名簿に見つからない';
+      const note = m.status === 'match' ? '紹介者と体験者が同じ' : m.status === 'ambiguous' ? '同じ名前の会員が複数' : '会員名簿に見つからない';
       out.push({ trial_record_id: t.id, referee_member_id: t.enrolled_member_id, referrer_member_id: null, referrer_kana: t.referrer_kana, status: 'needs_review', note });
     }
   }
@@ -120,15 +141,15 @@ export function buildRewardNotice(r: {
 }): { title: string; message: string } {
   const [, mm, dd] = r.trialDate.split('-');
   const trial = `体験${Number(mm)}/${Number(dd)}`;
-  const referee = `会員番号${r.refereeNo ?? '?'}${r.refereeName ? `（${r.refereeName}）` : ''}`;
+  const referee = r.refereeNo ? `会員番号${r.refereeNo}${r.refereeName ? `（${r.refereeName}）` : ''}` : (r.refereeName ?? '体験の方');
   if (r.status === 'pending') {
     return {
-      title: '【紹介で入会】',
-      message: `紹介で入会：${referee}（${trial}）／紹介者 会員番号${r.referrerNo ?? '?'} → チケット1回(2か月有効)を付けます`,
+      title: '【紹介で体験】',
+      message: `紹介で体験：${referee}（${trial}）／紹介者 会員番号${r.referrerNo ?? '?'} → チケット1回(2か月有効)を付けます`,
     };
   }
   return {
-    title: '【紹介で入会・要確認】',
-    message: `紹介で入会：${referee}（${trial}）／紹介者「${r.referrerKana ?? ''}」が名簿で決まりません・確認してください${r.note ? `（${r.note}）` : ''}`,
+    title: '【紹介で体験・要確認】',
+    message: `紹介で体験：${referee}（${trial}）／紹介者「${r.referrerKana ?? ''}」が名簿で決まりません・確認してください${r.note ? `（${r.note}）` : ''}`,
   };
 }

@@ -8,7 +8,7 @@ import { todayJst } from './dateJst';
 
 async function loadReferralTrials(): Promise<ReferralTrial[]> {
   return (await getAll(
-    `SELECT id, lstep_id, reserved_at, status, referrer_kana, enrolled_member_id
+    `SELECT id, lstep_id, reserved_at, status, referrer_kana, enrolled_member_id, attendance_auto, attendance_override, applicant_name
        FROM trial_records
       WHERE referrer_kana IS NOT NULL AND TRIM(referrer_kana) <> ''`,
   )) as ReferralTrial[];
@@ -28,7 +28,7 @@ export async function getReferralTagTargets(): Promise<TagTargets> {
 
 export type RewardRunSummary = { ok: true; added: number; pending: number; needs_review: number; notified: number; notify_skipped: boolean };
 
-/** 入会が成立した紹介予約を台帳に追加し、追加分をTAROへ通知する。冪等。 */
+/** 紹介で体験に来た予約を台帳に追加し、追加分をTAROへ通知する。冪等。 */
 export async function runReferralRewards(opts: { notify?: boolean } = {}): Promise<RewardRunSummary> {
   const [trials, members, existing] = await Promise.all([
     loadReferralTrials(),
@@ -66,7 +66,7 @@ export async function runReferralRewards(opts: { notify?: boolean } = {}): Promi
     summary.added += 1;
     if (r.status === 'pending') summary.pending += 1; else summary.needs_review += 1;
     if (!target) continue;
-    const referee = byId.get(r.referee_member_id);
+    const referee = r.referee_member_id != null ? byId.get(r.referee_member_id) : undefined;
     const referrer = r.referrer_member_id != null ? byId.get(r.referrer_member_id) : undefined;
     const notice = buildRewardNotice({
       status: r.status,
@@ -74,7 +74,7 @@ export async function runReferralRewards(opts: { notify?: boolean } = {}): Promi
       referrerNo: referrer?.hacomono_member_id ?? null,
       trialDate: (trialById.get(r.trial_record_id)?.reserved_at ?? '').slice(0, 10),
       note: r.note,
-      refereeName: referee?.full_name ?? null,
+      refereeName: referee?.full_name ?? trialById.get(r.trial_record_id)?.applicant_name ?? null,
       referrerKana: r.referrer_kana,
     });
     try {
