@@ -327,6 +327,40 @@ describe('プランの動き欄', () => {
     expect(text).toContain('プラン変更・休会の手続き: 今週 5件（先週 1件）／当月 9件');
     expect(text).toContain('休会中: 4人');
   });
+
+  it('アップセル・ダウンセルの行を出す', () => {
+    const { text } = formatWeeklyReport(
+      baseInput({
+        plan_movement: {
+          month: '2026-12', prev_month: '2026-11', plan_revenue: 1, prev_plan_revenue: 1, plans: [],
+          change_fees_this_week: 0, change_fees_prev_week: 0, change_fees_month: 0, on_leave: 0,
+          upsell: {
+            months: [
+              { month: '2026-11', compared: 140, up: 1, down: 2, up_yen: 1400, down_yen: -13800, moves: [{ move: '受け放題→90分4回', count: 1 }] },
+              { month: '2026-12', compared: 177, up: 4, down: 2, up_yen: 15600, down_yen: -13800, moves: [] },
+            ],
+          },
+        },
+      })
+    );
+    expect(text).toContain('2026-11: ↑1人 +¥1,400 / ↓2人 −¥13,800 → 差し引き −¥12,400');
+    expect(text).toContain('受け放題→90分4回 1人');
+    expect(text).toContain('直近2か月: ↑5人 / ↓4人 → 毎月の売上 −¥10,600');
+  });
+});
+
+describe('computeUpsell', () => {
+  it('前の月と段を比べ、入会月は数えない', async () => {
+    const { computeUpsell } = await import('../weeklyMetrics');
+    const r = (k: string, n: string) => ({ kaiin_no: k, product_name: n, billing_date: '2026-10-20' });
+    const out = computeUpsell([
+      r('1', 'チケット会員 月会費 (202610)x1'), r('1', 'マンスリーレギュラー / 月謝4回(90分) 月会費 (202611)x1'),
+      r('2', 'マンスリーレギュラー / 受け放題（90分） 月会費 (202610)x1'), r('2', 'マンスリーレギュラー / 月謝4回(90分) 月会費 (202611)x1'),
+      r('3', 'マンスリーレギュラー / 月謝4回(60分) 月会費 (202611)x1'),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ month: '2026-11', compared: 2, up: 1, down: 1, up_yen: 8100, down_yen: -7600 });
+  });
 });
 
 describe('冒頭3行と見張り(2026-11-13)', () => {

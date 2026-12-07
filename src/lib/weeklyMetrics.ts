@@ -156,7 +156,7 @@ export async function buildWeeklyReportInput(
       getTrafficChannels(prevStart, prevEnd).catch(() => null),
       gatherSeoSummary(),
       gatherTrialCvr(today),
-      gatherPlanMovement(ym, pym, start, end, prevStart, prevEnd),
+      gatherPlanMovement(ym, pym, start, end, prevStart, prevEnd, today),
     ]);
 
   const adSpend = finance.profitability.expense_breakdown.広告費 ?? 0;
@@ -483,7 +483,8 @@ export async function gatherPlanMovement(
   weekStart: string,
   weekEnd: string,
   prevStart: string,
-  prevEnd: string
+  prevEnd: string,
+  today?: string
 ): Promise<WeeklyReportInput['plan_movement']> {
   try {
     // 前月は「同日まで」で切る(月謝は20日前後に請求されるため、月初に前月の満額と比べると誤読する)
@@ -542,8 +543,98 @@ export async function gatherPlanMovement(
       change_fees_prev_week: prevW,
       change_fees_month: monthN,
       on_leave: onLeave,
+      upsell: await gatherUpsell(today ?? weekEnd).catch(() => null),
     };
   } catch {
     return null;
   }
+}
+
+// ── アップセル・ダウンセル(2026-12-07 TARO指示) ──
+// 会員ごとに「その月(会費の対象月)のプラン」の段を出し、前の月と比べる。
+// 入会月・退会月は比べる相手がないので数えない。金額は今の定価の差(=毎月の売上の増減)。
+// 集計の元は hacomono_billing_records の月会費(商品名の「(YYYYMM)」「(YYYY年M月」が対象月)。
+// 同じ計算の手元版: boom-events-hub/scripts/keiei_kpi/upsell.py
+const UPSELL_TIERS: [string, number, string, number][] = [
+  ['受け放題', 7, '受け放題', 15700],
+  ['カレッジ学割 / 月謝8回(90分)', 6, '学割8回90分', 14300],
+  ['月謝8回(90分)', 6, '90分8回', 14300],
+  ['月謝8回(60分)', 5, '60分8回', 12100],
+  ['カレッジ学割 / 月謝4回(90分)', 4, '学割4回90分', 5600],
+  ['月謝4回(90分)', 4, '90分4回', 8100],
+  ['月謝4回(60分)', 3, '60分4回', 6700],
+  ['ベーシック専用 60分 2回', 2, 'ベーシック2回', 5200],
+  ['チケット会員', 1, 'チケット', 0],
+];
+
+export function upsellTier(productName: string): { tier: number; label: string; price: number } | null {
+  const n = productName ?? '';
+  if (n.includes('休会') || n.includes('管理者') || n.includes('未払')) return null;
+  for (const [key, tier, label, price] of UPSELL_TIERS) if (n.includes(key)) return { tier, label, price };
+  return null;
+}
+
+export function upsellTargetMonth(productName: string, billingDate: string): string {
+  const a = /\((\d{4})(\d{2})\)/.exec(productName);
+  if (a) return `${a[1]}-${a[2]}`;
+  const b = /\((\d{4})年(\d{1,2})月/.exec(productName);
+  if (b) return `${b[1]}-${String(Number(b[2])).padStart(2, '0')}`;
+  return billingDate.slice(0, 7);
+}
+
+type UpsellMonth = NonNullable<NonNullable<WeeklyReportInput['plan_movement']>['upsell']>['months'][number];
+
+/** 純関数: 請求行 → 月ごとのアップ・ダウン */
+export function computeUpsell(rows: { kaiin_no: string; product_name: string; billing_date: string }[]): UpsellMonth[] {
+  const plan = new Map<string, Map<string, { tier: number; label: string; price: number }>>();
+  for (const r of rows) {
+    if (!r.kaiin_no) continue;
+    const t = upsellTier(r.product_name);
+    if (!t) continue;
+    const ym = upsellTargetMonth(r.product_name, r.billing_date ?? '');
+    const m = plan.get(r.kaiin_no) ?? new Map();
+    const cur = m.get(ym);
+    if (!cur || t.tier > cur.tier) m.set(ym, t);
+    plan.set(r.kaiin_no, m);
+  }
+  const months = [...new Set([...plan.values()].flatMap((m) => [...m.keys()]))].sort();
+  const out: UpsellMonth[] = [];
+  for (const ym of months.slice(1)) {
+    const pv = prevYm(ym);
+    const o: UpsellMonth = { month: ym, compared: 0, up: 0, down: 0, up_yen: 0, down_yen: 0, moves: [] };
+    const moves = new Map<string, number>();
+    for (const m of plan.values()) {
+      const a = m.get(pv), b = m.get(ym);
+      if (!a || !b) continue;
+      o.compared += 1;
+      if (b.tier === a.tier) continue;
+      const d = b.price - a.price;
+      if (b.tier > a.tier) { o.up += 1; o.up_yen += d; } else { o.down += 1; o.down_yen += d; }
+      const k = `${a.label}→${b.label}`;
+      moves.set(k, (moves.get(k) ?? 0) + 1);
+    }
+    o.moves = [...moves.entries()].map(([k, n]) => ({ move: k, count: n })).sort((x, y) => y.count - x.count);
+    out.push(o);
+  }
+  return out;
+}
+
+export async function gatherUpsell(todayIso: string): Promise<NonNullable<WeeklyReportInput['plan_movement']>['upsell']> {
+  const rows = await getAll(
+    `SELECT kaiin_no, product_name, billing_date FROM hacomono_billing_records
+      WHERE product_category = 'plan' AND kaiin_no IS NOT NULL AND kaiin_no <> ''`,
+    []
+  );
+  const all = computeUpsell(
+    rows.map((r) => ({
+      kaiin_no: String(r.kaiin_no ?? ''),
+      product_name: String(r.product_name ?? ''),
+      billing_date: String(r.billing_date ?? ''),
+    }))
+  );
+  // 対象月は来月まで(来月分は今月20日前後に請求されるので途中の値)。比べた人数が少なすぎる月は出さない
+  const [y, m] = ymOf(todayIso).split('-').map(Number);
+  const next = `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, '0')}`;
+  const months = all.filter((x) => x.month <= next && x.compared >= 20).slice(-4);
+  return months.length ? { months } : null;
 }
