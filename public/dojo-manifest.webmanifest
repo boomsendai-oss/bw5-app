@@ -1,0 +1,15 @@
+{
+  "id": "/dojo",
+  "name": "BOOM DOJO",
+  "short_name": "BOOM DOJO",
+  "start_url": "/dojo",
+  "display": "standalone",
+  "background_color": "#0d0906",
+  "theme_color": "#0d0906",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "/dojo/apple-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/dojo/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/dojo/icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

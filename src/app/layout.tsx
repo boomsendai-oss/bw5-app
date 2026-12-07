@@ -54,6 +54,7 @@ export default function RootLayout({
                 var isBf7 = p.indexOf('/bf7') === 0;
                 var isBf6 = p.indexOf('/bf6') === 0 || isBf7;
                 var isKiosk = p.indexOf('/kiosk') === 0;
+                var isDojo = p === '/dojo' || p.indexOf('/dojo/') === 0;
                 var isBw6My = p === '/bw6/my' || p.indexOf('/bw6/my/') === 0;
                 // 物販ページ(黒×黒Tシャツ等)は黒基調。BW5オレンジのバーが上下に出ると台無しになる
                 var isDark = isBf6 || p.indexOf('/merch') === 0;
@@ -106,12 +107,21 @@ export default function RootLayout({
                   add('meta', {name: 'mobile-web-app-capable', content: 'yes'});
                   add('meta', {name: 'apple-mobile-web-app-title', content: 'BOOMレジ'});
                   add('link', {rel: 'apple-touch-icon', href: '/images/icon-kiosk.png'});
+                } else if (isBf7 || isDojo) {
+                  // BF7(/bf7)と BOOM DOJO(/dojo)は専用manifest(start_url が自分のページ)。main-manifest の start_url "/" が当たると、
+                  // ホーム画面から開いたとき "/" → boomersfight は BF6・event.boom-sendai.com はクリパに振り分けられてしまう(2026-12-07 TARO報告)。
+                  // 各 layout.tsx の metadata.manifest でもサーバーから同じ manifest を出している(ここと揃えること)。
+                  add('link', {rel: 'manifest', href: isBf7 ? '/bf7-manifest.webmanifest' : '/dojo-manifest.webmanifest'});
+                  add('meta', {name: 'apple-mobile-web-app-capable', content: 'yes'});
+                  add('meta', {name: 'mobile-web-app-capable', content: 'yes'});
+                  add('meta', {name: 'apple-mobile-web-app-title', content: isBf7 ? "BOOMER'S FIGHT 7" : 'BOOM DOJO'});
+                  add('link', {rel: 'apple-touch-icon', href: isBf7 ? '/bf7/apple-icon.png' : '/dojo/apple-icon.png'});
                 } else if (!isStaff) {
                   add('link', {rel: 'manifest', href: '/main-manifest.webmanifest'});
                   add('meta', {name: 'apple-mobile-web-app-capable', content: 'yes'});
                   add('meta', {name: 'mobile-web-app-capable', content: 'yes'});
-                  add('meta', {name: 'apple-mobile-web-app-title', content: isBf7 ? "BOOMER'S FIGHT 7" : isBf6 ? "BOOMER'S FIGHT" : 'BW5 App'});
-                  add('link', {rel: 'apple-touch-icon', href: isBf7 ? '/bf7/icon.png' : isBf6 ? '/bf6/icon.png' : '/apple-touch-icon.png'});
+                  add('meta', {name: 'apple-mobile-web-app-title', content: isBf6 ? "BOOMER'S FIGHT" : 'BW5 App'});
+                  add('link', {rel: 'apple-touch-icon', href: isBf6 ? '/bf6/icon.png' : '/apple-touch-icon.png'});
                 } else {
                   // /staff/orders と /staff/backstage は専用manifest、それ以外の /staff* はスタッフハブ用manifest
                   var manifestHref = p.indexOf('/staff/orders') === 0 ? '/staff-orders-manifest.webmanifest'

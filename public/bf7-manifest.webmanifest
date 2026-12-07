@@ -1,0 +1,14 @@
+{
+  "id": "/bf7",
+  "name": "BOOMER'S FIGHT!!! vol.7",
+  "short_name": "BOOMER'S FIGHT 7",
+  "start_url": "/bf7",
+  "display": "standalone",
+  "background_color": "#0b1b36",
+  "theme_color": "#0b1b36",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "/bf7/apple-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/bf7/icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

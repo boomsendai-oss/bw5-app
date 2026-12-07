@@ -15,6 +15,10 @@ export const metadata: Metadata = {
     ],
     apple: '/bf7/apple-icon.png',
   },
+  // ホーム画面に追加したとき /bf7 が開くように専用manifest(start_url "/bf7")をサーバーから出す。
+  // 共通の main-manifest(start_url "/")だと boomersfight の "/" → BF6 に飛ぶ(2026-12-07)。layout.tsx の起動スクリプトと揃えること。
+  manifest: '/bf7-manifest.webmanifest',
+  appleWebApp: { capable: true, title: "BOOMER'S FIGHT 7", statusBarStyle: 'black-translucent' },
   openGraph: {
     title: "BOOMER'S FIGHT!!! vol.7",
     description: '2027.1.30(土) SSM 9階ホール / スペシャルゲスト HIRO(MIDDLE FILTER)',

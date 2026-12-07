@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Oswald, Yuji_Boku, Yuji_Syuku, Zen_Kaku_Gothic_New } from 'next/font/google';
 
@@ -12,6 +13,14 @@ const num = Oswald({ weight: ['500', '700'], subsets: ['latin'], variable: '--fo
 // ⚠️ アプリ全体のbody下地はBW5オレンジ。iPhoneの上下セーフエリアに色の帯が出ないよう、
 // /dojo 配下だけ下地を道場の黒にする(/bf7 と同じやり方)。
 // タイトル・説明は回ごとに設定(DB)から作るので、各ページの generateMetadata で出す。
+// ホーム画面に追加したとき /dojo が開くように専用manifest(start_url "/dojo")とアイコンをサーバーから出す。
+// 共通の main-manifest(start_url "/")だと event.boom-sendai.com の "/" → クリパに飛ぶ(2026-12-07)。layout.tsx の起動スクリプトと揃えること。
+export const metadata: Metadata = {
+  manifest: '/dojo-manifest.webmanifest',
+  icons: { icon: [{ url: '/dojo/icon.png', type: 'image/png', sizes: '512x512' }], apple: '/dojo/apple-icon.png' },
+  appleWebApp: { capable: true, title: 'BOOM DOJO', statusBarStyle: 'black-translucent' },
+};
+
 export default function BattleLayout({ children }: { children: ReactNode }) {
   return (
     <div className={`${brush.variable} ${sho.variable} ${gothic.variable} ${num.variable} dojo`}>
