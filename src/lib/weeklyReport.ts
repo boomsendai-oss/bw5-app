@@ -126,6 +126,19 @@ export type WeeklyReportInput = {
     change_fees_month: number;
     /** 休会中(当月に休会月会費が請求された人数) */
     on_leave: number;
+    /** アップセル・ダウンセル(2026-12-07)。会費の対象月ごと・直近4か月 */
+    upsell?: {
+      months: {
+        month: string;
+        compared: number;
+        up: number;
+        down: number;
+        /** 毎月の売上の増減(今の定価の差) */
+        up_yen: number;
+        down_yen: number;
+        moves: { move: string; count: number }[];
+      }[];
+    } | null;
   } | null;
 
   seo: {
@@ -594,6 +607,24 @@ export function formatWeeklyReport(i: WeeklyReportInput): WeeklyReport {
       );
       L.push(`  休会中: ${pm.on_leave}人`);
       L.push('    ※ 12月の値上げ後は「退会」より先に、この手続き件数と受け放題の人数が動きます。');
+      const up = pm.upsell;
+      L.push('  アップセル・ダウンセル（前の月とプランを比べた人数・毎月の売上の増減）:');
+      if (!up || up.months.length === 0) {
+        L.push('    未計測');
+      } else {
+        const signed = (n: number) => (n >= 0 ? '+' : '−') + yen(Math.abs(n));
+        for (const m of up.months) {
+          L.push(
+            `    ${m.month}: ↑${m.up}人 ${signed(m.up_yen)} / ↓${m.down}人 ${signed(m.down_yen)} → 差し引き ${signed(m.up_yen + m.down_yen)}`
+          );
+          if (m.moves.length > 0) {
+            L.push('      ' + m.moves.slice(0, 4).map((x) => `${x.move} ${x.count}人`).join('、'));
+          }
+        }
+        const t = up.months.reduce((a, m) => ({ u: a.u + m.up, d: a.d + m.down, y: a.y + m.up_yen + m.down_yen }), { u: 0, d: 0, y: 0 });
+        L.push(`    直近${up.months.length}か月: ↑${t.u}人 / ↓${t.d}人 → 毎月の売上 ${signed(t.y)}`);
+        L.push('    ※ 月は会費の対象月。来月分は今月20日前後の請求で途中の値です。チケット→月謝はチケット代を引かずに数えています。');
+      }
     }
   }
 
