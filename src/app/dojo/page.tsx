@@ -119,7 +119,7 @@ export default async function BattlePage({ searchParams }: Props) {
                 <div className="min-w-0">
                   <DivisionName name={d.name} note={d.note} />
                   <p className="text-xs text-[#6b5a44]">
-                    {[`${d.capacity}名限定`, (remaining[d.key] ?? 0) > 0 ? `残り${remaining[d.key]}枠` : '満員'].filter(Boolean).join('・')}
+                    {[`${d.capacity}名限定`, (remaining[d.key] ?? 0) > 0 ? `残り${remaining[d.key]}枠` : '満員・キャンセル待ち受付中'].filter(Boolean).join('・')}
                   </p>
                 </div>
               </div>

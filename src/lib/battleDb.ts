@@ -7,6 +7,8 @@
 //   - 決済の確定はStripeのWebhookが正本(battle_payments に stripe_event_id UNIQUE で記録=冪等)
 //   - 30分を過ぎて expired になった後に決済が完了した場合も paid に戻す(入金の事実を優先)
 // 回は event_key で分ける。過去回の名簿は消さない。
+//   - キャンセル待ち = 'waitlist'(満員の部門だけで申し込んだ人)。枠を消費しない・公開一覧に出ない・決済しない。
+//     空きが出たら(キャンセル・定員を増やした等)スタッフ画面から申込順に繰り上げる→'onsite'(当日払い)で確定(TARO 2026-12-08)
 import { getAll, execute, withWriteTx } from '@/lib/db';
 import type { Transaction } from '@libsql/client';
 import { generateEditToken } from '@/lib/eventSignup';
@@ -155,14 +157,40 @@ export function calcBattleRemaining(divisions: BattleDivision[], used: Record<st
   return out;
 }
 
+/**
+ * 申込の種類を決める(純関数)。remaining=部門ごとの残り枠。
+ * - 選んだ部門がすべて空きあり → normal
+ * - すべて満員で、本人がキャンセル待ちを選んでいる → waitlist
+ * - 空きと満員が混ざる → error(mixed)。満員の部門はキャンセル待ちとして別に申し込んでもらう
+ * - 満員なのにキャンセル待ちを選んでいない(送信の間に埋まった) → error(full)
+ */
+export function decideBattleEntryKind(
+  divisions: string[],
+  remaining: Record<string, number>,
+  waitlistRequested: boolean
+): { kind: 'normal' } | { kind: 'waitlist' } | { kind: 'error'; reason: 'mixed' | 'full'; fullKeys: string[] } {
+  const fullKeys = divisions.filter((k) => (remaining[k] ?? 0) <= 0);
+  if (fullKeys.length === 0) return { kind: 'normal' };
+  if (fullKeys.length < divisions.length) return { kind: 'error', reason: 'mixed', fullKeys };
+  return waitlistRequested ? { kind: 'waitlist' } : { kind: 'error', reason: 'full', fullKeys };
+}
+
+/** 部門ごとのキャンセル待ちの人数。 */
+export async function getBattleWaitlistCounts(eventKey: string): Promise<Record<string, number>> {
+  const rows = await getAll("SELECT divisions FROM battle_entries WHERE event_key = ? AND payment_status = 'waitlist'", [eventKey]);
+  return countUsage(rows as { divisions: unknown }[]);
+}
+
 export async function getBattleRemaining(ev: BattleEvent): Promise<Record<string, number>> {
   await sweepExpiredBattleEntries();
   const rows = await getAll(USAGE_SQL, [ev.eventKey]);
   return calcBattleRemaining(ev.divisions, countUsage(rows as { divisions: unknown }[]));
 }
 
+export type BattleEntryStatus = 'pending' | 'paid' | 'onsite' | 'test' | 'waitlist';
+
 export type CreateBattleEntryResult =
-  | { ok: true; entryId: number; editToken: string; amountTotal: number; status: 'pending' | 'paid' | 'onsite' | 'test' }
+  | { ok: true; entryId: number; editToken: string; amountTotal: number; status: BattleEntryStatus }
   | { ok: false; error: string };
 
 /**
@@ -174,26 +202,29 @@ export async function createBattleEntry(
   ev: BattleEvent,
   v: ValidatedBattleEntry,
   nowJst: string,
-  opts: { test?: boolean } = {}
+  opts: { test?: boolean; /** 満員の部門にキャンセル待ちで申し込む(フォームで本人が選んだとき) */ waitlist?: boolean } = {}
 ): Promise<CreateBattleEntryResult> {
   await sweepExpiredBattleEntries();
   const amount = calcBattleAmount(ev, v.divisions.length, v.spectators, nowJst);
   const editToken = generateEditToken();
   const now = nowIso();
-  const status: 'pending' | 'paid' | 'onsite' | 'test' = opts.test ? 'test' : amount.total === 0 ? 'paid' : v.payMethod === 'onsite' ? 'onsite' : 'pending';
-  const expiresAt = status === 'pending' ? new Date(Date.now() + BATTLE_HOLD_MINUTES * 60 * 1000).toISOString() : '';
+  const normalStatus: BattleEntryStatus = opts.test ? 'test' : amount.total === 0 ? 'paid' : v.payMethod === 'onsite' ? 'onsite' : 'pending';
+  let status: BattleEntryStatus = normalStatus;
 
   try {
     const entryId = await withWriteTx(async (tx: Transaction) => {
       if (status !== 'test') {
         const usageRes = await tx.execute({ sql: USAGE_SQL, args: [ev.eventKey] });
         const remaining = calcBattleRemaining(ev.divisions, countUsage(usageRes.rows as unknown as { divisions: unknown }[]));
-        for (const key of v.divisions) {
-          if ((remaining[key] ?? 0) <= 0) {
-            const name = ev.divisions.find((d) => d.key === key)?.name ?? key;
-            throw new Error(`申し訳ありません。${name}は満員になりました`);
-          }
+        // キャンセル待ちのつもりで送っても、その間に空きが出ていれば通常の申込として受ける
+        const decided = decideBattleEntryKind(v.divisions, remaining, Boolean(opts.waitlist));
+        if (decided.kind === 'error') {
+          const names = decided.fullKeys.map((k) => ev.divisions.find((d) => d.key === k)?.name ?? k).join('・');
+          throw new Error(decided.reason === 'mixed'
+            ? `${names}は満員です。満員の部門はキャンセル待ちとして、空きのある部門とは別にお申し込みください`
+            : `申し訳ありません。${names}は満員になりました。ページを読み込み直すと、キャンセル待ちで申し込めます`);
         }
+        if (decided.kind === 'waitlist') status = 'waitlist';
       }
       const r = await tx.execute({
         // 生年月日はもう聞かない(birthdate は空文字)。確定(paid/onsite)なら受付番号もここでふる
@@ -206,8 +237,11 @@ export async function createBattleEntry(
         args: [
           ev.eventKey, v.email, v.dancerName, v.dancerKana, v.realName, v.age, v.rep, v.genre, v.phone, v.instagram,
           JSON.stringify(v.divisions), v.noWinConfirmed ? 1 : 0, v.spectators, v.spectatorsPreschool, v.guardianName, v.guardianConsent ? 1 : 0,
-          amount.entryUnit, amount.spectatorUnit, amount.total, status, editToken, expiresAt,
-          opts.test ? 'スタッフ確認用テスト' : v.payMethod === 'onsite' ? '当日払い(キャンセル料に同意済み)' : 'カード(キャンセル料に同意済み)', now, now,
+          amount.entryUnit, amount.spectatorUnit, amount.total, status, editToken,
+          status === 'pending' ? new Date(Date.now() + BATTLE_HOLD_MINUTES * 60 * 1000).toISOString() : '',
+          opts.test ? 'スタッフ確認用テスト'
+            : status === 'waitlist' ? `キャンセル待ち(希望の支払い: ${v.payMethod === 'onsite' ? '当日払い' : 'カード'}・キャンセル料に同意済み)`
+            : v.payMethod === 'onsite' ? '当日払い(キャンセル料に同意済み)' : 'カード(キャンセル料に同意済み)', now, now,
           ...(status === 'paid' || status === 'onsite' ? [ev.eventKey] : []),
         ],
       });
@@ -385,4 +419,49 @@ export async function markBattleOnsitePaid(entryId: number): Promise<boolean> {
     [nowIso(), entryId]
   );
   return Number(r.rowsAffected ?? 0) > 0;
+}
+
+export type PromoteBattleResult = { ok: true; entry: BattleEntryRow; editToken: string } | { ok: false; error: string };
+
+/**
+ * キャンセル待ち1件を繰り上げる(→当日払いで確定・受付番号をふる)。枠の再チェックと更新を1つの書き込みTxで行う。
+ * 確定メールは呼び出し元(スタッフ画面のServer Action)が送る。
+ */
+export async function promoteBattleWaitlistEntry(ev: BattleEvent, entryId: number): Promise<PromoteBattleResult> {
+  try {
+    const token = await withWriteTx(async (tx: Transaction) => {
+      const row = (await tx.execute({ sql: "SELECT * FROM battle_entries WHERE id = ? AND event_key = ? AND payment_status = 'waitlist' LIMIT 1", args: [entryId, ev.eventKey] })).rows[0];
+      if (!row) throw new Error('キャンセル待ちの申込が見つかりません(もう繰り上げ済みかもしれません)');
+      const usageRes = await tx.execute({ sql: USAGE_SQL, args: [ev.eventKey] });
+      const remaining = calcBattleRemaining(ev.divisions, countUsage(usageRes.rows as unknown as { divisions: unknown }[]));
+      const full = parseDivisionKeys(row.divisions).filter((k) => (remaining[k] ?? 0) <= 0);
+      if (full.length > 0) {
+        throw new Error(`${full.map((k) => ev.divisions.find((d) => d.key === k)?.name ?? k).join('・')}に空きがありません。定員を増やすか、キャンセルが出てから繰り上げてください`);
+      }
+      await tx.execute({
+        sql: `UPDATE battle_entries SET payment_status = 'onsite', receipt_seq = ${NEXT_SEQ_SQL},
+                note = CASE WHEN note = '' THEN 'キャンセル待ちから繰り上げ(当日払い)' ELSE note || ' / キャンセル待ちから繰り上げ(当日払い)' END,
+                updated_at = ?
+              WHERE id = ? AND payment_status = 'waitlist'`,
+        args: [ev.eventKey, nowIso(), entryId],
+      });
+      return String(row.edit_token);
+    });
+    const entry = await loadBattleEntryByToken(token);
+    if (!entry) return { ok: false, error: '繰り上げ後の申込を読めませんでした' };
+    return { ok: true, entry, editToken: token };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '繰り上げに失敗しました' };
+  }
+}
+
+/** キャンセル待ちを申込順に、空きのある分だけ繰り上げる(定員を増やしたとき・キャンセルが出たとき)。 */
+export async function promoteBattleWaitlistInOrder(ev: BattleEvent): Promise<PromoteBattleResult[]> {
+  const rows = await getAll("SELECT id FROM battle_entries WHERE event_key = ? AND payment_status = 'waitlist' ORDER BY id ASC", [ev.eventKey]);
+  const out: PromoteBattleResult[] = [];
+  for (const r of rows) {
+    const res = await promoteBattleWaitlistEntry(ev, Number(r.id));
+    if (res.ok) out.push(res);
+  }
+  return out;
 }

@@ -370,6 +370,7 @@ export const BATTLE_STATUS_LABEL: Record<string, string> = {
   canceled: 'キャンセル',
   refunded: '返金済',
   test: 'テスト',
+  waitlist: 'キャンセル待ち',
 };
 
 /** 申込内容の表示(完了画面・確定メール・確認画面で同じ並びにする)。 */
@@ -405,6 +406,7 @@ export function battlePayLabel(e: { paymentStatus?: string; amountTotal: number;
   if (st === 'onsite') return '当日、受付で現金でお支払い(未払い)';
   if (st === 'pending') return 'カード決済待ち';
   if (st === 'test') return 'テスト申込(決済なし)';
+  if (st === 'waitlist') return 'キャンセル待ち(繰り上がったら当日、受付で現金でお支払い)';
   if (st === 'paid') {
     if (e.amountTotal === 0) return 'お支払いなし(無料)';
     if (e.note?.includes('当日現金で受領')) return '当日現金でお支払い済み';
@@ -441,6 +443,7 @@ export function buildBattleConfirmEmail(
   lines.push(`${e.dancerName} 様`);
   lines.push('');
   lines.push(`${ev.title} へのエントリーありがとうございます。`);
+  if (onsite && e.note?.includes('キャンセル待ちから繰り上げ')) lines.push('キャンセル待ちから繰り上がりました!');
   lines.push(onsite ? 'エントリーが確定しました!(お支払いは当日会場で)' : 'お支払いが完了し、エントリーが確定しました!');
   lines.push('');
   lines.push(`受付番号: ${receiptNo}`);
@@ -649,4 +652,39 @@ function buildBattleConfirmHtml(
     parts.join('') +
     `</table></td></tr></table></body></html>`
   );
+}
+
+/** キャンセル待ちの受付メール(申込直後)。テキストのみ。 */
+export function buildBattleWaitlistEmail(
+  e: BattleMailEntry,
+  ev: BattleEvent,
+  links: { completeUrl: string }
+): { subject: string; text: string } {
+  const sum = buildBattleSummary(e, ev);
+  const lines: string[] = [];
+  lines.push(`${e.dancerName} 様`);
+  lines.push('');
+  lines.push(`${ev.title} へのお申し込みありがとうございます。`);
+  lines.push('選んだ部門は満員のため、キャンセル待ちとして受け付けました。');
+  lines.push('まだエントリーは確定していません。');
+  lines.push('');
+  lines.push('━━━━━━━━━━━━━━');
+  lines.push('■ キャンセル待ちの部門');
+  for (const x of sum.entries) lines.push(`  ${x.name}`);
+  lines.push('━━━━━━━━━━━━━━');
+  lines.push('');
+  lines.push('空きが出たら、お申し込みの順に繰り上げます。');
+  lines.push('繰り上がったときは、エントリー確定のメール(受付番号つき)をお送りします。');
+  lines.push(`繰り上がった場合のお支払いは、当日、受付で現金(${yen(e.amountTotal)})です。`);
+  lines.push('');
+  lines.push(`日時: ${formatJpDateLong(ev.eventDate)} ${ev.openTime}〜${ev.endTime}`);
+  lines.push(`会場: ${ev.venue}`);
+  lines.push('');
+  lines.push('▼ お申し込み内容の確認');
+  lines.push(links.completeUrl);
+  lines.push('');
+  lines.push('キャンセル待ちの取り消し・ご質問はBOOM公式LINEまでご連絡ください。');
+  lines.push('');
+  lines.push('BOOM DANCE SCHOOL');
+  return { subject: `【${ev.title}】キャンセル待ちで受け付けました`, text: lines.join('\n') };
 }

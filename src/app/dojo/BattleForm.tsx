@@ -52,10 +52,15 @@ export default function BattleForm({
 
   function disabledReason(key: string): string {
     const d = ev.divisions.find((x) => x.key === key)!;
-    if (!divisions.includes(key) && (remaining[key] ?? 0) <= 0) return '満員';
     if (age != null && !isAgeEligible(d, age)) return `開催日に${d.maxAge}歳以下の方のみ`;
     return '';
   }
+
+  // 満員の部門はキャンセル待ちとして選べる。満員の部門だけを選んだらキャンセル待ちの申込になる
+  const isFull = (key: string) => (remaining[key] ?? 0) <= 0;
+  const fullChosen = divisions.filter(isFull);
+  const waitlist = divisions.length > 0 && fullChosen.length === divisions.length;
+  const mixed = fullChosen.length > 0 && fullChosen.length < divisions.length;
 
   function toggle(key: string) {
     setDivisions((p) => (p.includes(key) ? p.filter((k) => k !== key) : [...p, key]));
@@ -71,7 +76,8 @@ export default function BattleForm({
     if (!f.genre.trim()) return 'ジャンルを入力してください';
     if (!f.phone.trim()) return '電話番号を入力してください';
     if (divisions.length === 0) return '出る部門を1つ以上選んでください';
-    for (const k of divisions) if (disabledReason(k) && disabledReason(k) !== '満員') return `選んだ部門に出られません(${disabledReason(k)})`;
+    for (const k of divisions) if (disabledReason(k)) return `選んだ部門に出られません(${disabledReason(k)})`;
+    if (mixed) return '満員の部門(キャンセル待ち)と空きのある部門は、別々にお申し込みください';
     if (!noWin) return '「優勝未経験」の確認にチェックしてください';
     if (guardian && !f.guardianName.trim()) return '保護者の方のお名前を入力してください';
     if (guardian && !guardianConsent) return '保護者の方の同意にチェックしてください';
@@ -85,8 +91,8 @@ export default function BattleForm({
     setError('');
     const res = await submitBattleEntry(ev.eventKey, {
       ...f, age, divisions, noWinConfirmed: noWin, spectators, spectatorsPreschool: 0,
-      guardianConsent, agreePolicy: agree, payMethod, cancelFeeAgreed: amount.total > 0 ? cancelFee : true,
-    });
+      guardianConsent, agreePolicy: agree, payMethod: waitlist ? 'onsite' : payMethod, cancelFeeAgreed: amount.total > 0 ? cancelFee : true,
+    }, { waitlist });
     if (!res.ok) {
       setBusy(false);
       setError(res.error);
@@ -119,16 +125,24 @@ export default function BattleForm({
           <BattleSummaryView
             sum={buildBattleSummary({ divisions, spectators, spectatorsPreschool: 0, entryUnit: amount.entryUnit, spectatorUnit: amount.spectatorUnit }, ev)}
             total={amount.total}
-            payLabel={payMethod === 'onsite' ? '当日、受付で現金でお支払い' : 'カード決済(このあと決済画面へ)'}
+            payLabel={waitlist ? 'キャンセル待ち(繰り上がったら当日、受付で現金でお支払い)' : payMethod === 'onsite' ? '当日、受付で現金でお支払い' : 'カード決済(このあと決済画面へ)'}
           />
         </BattleCard>
+        {waitlist && (
+          <BattleCard>
+            <p className="text-sm font-bold">選んだ部門は満員のため、キャンセル待ちでのお申し込みになります。</p>
+            <p className="mt-1 text-xs text-[#6b5a44]">空きが出たら申込順に繰り上げ、エントリー確定のメールをお送りします。今はお支払いはありません。</p>
+          </BattleCard>
+        )}
         {error && <DojoError>{error}</DojoError>}
         <button onClick={submit} disabled={busy} className={`w-full rounded py-4 text-lg font-black ${btnPrimaryCls}`}>
-          {busy ? '接続中…' : preview ? 'テストとして送信する(決済なし)' : payMethod === 'onsite' ? `挑戦する(当日払い ${yen(amount.total)})` : `挑戦する(${yen(amount.total)}・決済へ)`}
+          {busy ? '接続中…' : preview ? 'テストとして送信する(決済なし)' : waitlist ? 'キャンセル待ちで申し込む' : payMethod === 'onsite' ? `挑戦する(当日払い ${yen(amount.total)})` : `挑戦する(${yen(amount.total)}・決済へ)`}
         </button>
         {!preview && (
           <p className="text-center text-xs text-[#f3eadb]/70">
-            {payMethod === 'onsite'
+            {waitlist
+              ? '※ まだエントリーは確定しません。繰り上がったときにメールでお知らせします'
+              : payMethod === 'onsite'
               ? '※ 送信した時点でエントリー確定です。当日、受付で現金でお支払いください'
               : '※ このあとカード決済画面に移動します。30分以内に決済が完了するとエントリー確定です'}
           </p>
@@ -203,6 +217,7 @@ export default function BattleForm({
             const reason = disabledReason(d.key);
             const checked = divisions.includes(d.key);
             const left = remaining[d.key] ?? 0;
+            const full = left <= 0;
             return (
               <label
                 key={d.key}
@@ -214,11 +229,12 @@ export default function BattleForm({
                   <DivisionName name={d.name} note={d.note} />
                   <span className="block text-xs text-[#6b5a44]">
                     {`${d.capacity}名限定`}・
-                    <b className={left > 0 ? 'text-[#1d140c]' : 'text-[#b8261c]'}>{left > 0 ? `残り${left}枠` : '満員'}</b>
+                    <b className={left > 0 ? 'text-[#1d140c]' : 'text-[#b8261c]'}>{left > 0 ? `残り${left}枠` : '満員・キャンセル待ち受付中'}</b>
                   </span>
                   <span className="block text-sm font-bold">エントリー料 <span className="f-num">{yen(amount.entryUnit)}</span>
                   </span>
-                  {reason && reason !== '満員' && <span className="block text-xs font-bold text-[#b8261c]">{reason}</span>}
+                  {reason && <span className="block text-xs font-bold text-[#b8261c]">{reason}</span>}
+                  {!reason && full && checked && <span className="block text-xs font-bold text-[#b8261c]">キャンセル待ちで申し込みます</span>}
                 </span>
               </label>
             );
@@ -257,6 +273,16 @@ export default function BattleForm({
         </BattleCard>
       )}
 
+      {mixed && (
+        <DojoError>満員の部門(キャンセル待ち)と空きのある部門は、別々にお申し込みください</DojoError>
+      )}
+
+      {waitlist ? (
+      <BattleCard title="お支払い方法">
+        <p className="text-sm font-bold">キャンセル待ちなので、今はお支払いはありません。</p>
+        <p className="mt-1 text-xs text-[#6b5a44]">繰り上がったときは、当日、受付で現金でお支払いください。</p>
+      </BattleCard>
+      ) : (
       <BattleCard title="お支払い方法">
         <div className="space-y-2.5">
           {([
@@ -277,6 +303,7 @@ export default function BattleForm({
         </div>
         <p className="mt-2 text-xs text-[#6b5a44]">料金はどちらも同じです</p>
       </BattleCard>
+      )}
 
       <BattleCard title="キャンセル規定・個人情報">
         {ev.cancelPolicy && <MultiLine text={ev.cancelPolicy} className="text-xs leading-relaxed" />}
@@ -299,7 +326,7 @@ export default function BattleForm({
       </BattleCard>
 
       <div className="rounded-md border border-[#f3eadb]/20 bg-black/60 p-4 text-center">
-        <p className="text-xs font-bold tracking-widest text-[#f3eadb]/70">合計金額</p>
+        <p className="text-xs font-bold tracking-widest text-[#f3eadb]/70">{waitlist ? '繰り上がった場合の合計金額' : '合計金額'}</p>
         <p className="f-num mt-1 text-5xl font-bold text-[#f3eadb]">{yen(amount.total)}</p>
       </div>
 
@@ -314,7 +341,7 @@ export default function BattleForm({
         }}
         className={`w-full rounded py-4 text-lg font-black ${btnPrimaryCls}`}
       >
-        挑戦する　ENTRY
+        {waitlist ? 'キャンセル待ちで申し込む' : '挑戦する　ENTRY'}
       </button>
       <p className="text-center text-xs text-[#f3eadb]/60">次の画面で入力内容を確認します</p>
     </section>

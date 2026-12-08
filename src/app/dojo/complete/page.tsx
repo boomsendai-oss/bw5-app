@@ -33,6 +33,7 @@ export default async function BattleCompletePage({ searchParams }: { searchParam
       : st === 'pending' ? { title: 'あと一歩', subtitle: '決済待ちです' }
         : st === 'expired' ? { title: '期限切れ', subtitle: '申込は無効になりました' }
           : st === 'test' ? { title: 'テスト申込', subtitle: 'スタッフ確認用のテスト申込です(決済なし)' }
+          : st === 'waitlist' ? { title: 'キャンセル待ち', subtitle: 'キャンセル待ちで受け付けました。まだエントリーは確定していません' }
             : { title: 'キャンセル', subtitle: 'この申込はキャンセルされています' };
   const sum = buildBattleSummary(entry, ev);
 
@@ -59,6 +60,13 @@ export default async function BattleCompletePage({ searchParams }: { searchParam
             <CheckoutButton token={t!} amountTotal={entry.amountTotal} />
             <p className="text-center text-xs text-[#f3eadb]/70">※ 申込から30分以内に決済が完了しない場合、この申込は無効になります</p>
           </>
+        )}
+        {st === 'waitlist' && (
+          <BattleCard>
+            <p className="text-sm font-bold">選んだ部門が満員のため、キャンセル待ちで受け付けました。</p>
+            <p className="mt-2 text-sm">空きが出たら、お申し込みの順に繰り上げます。繰り上がったときは、エントリー確定のメール(受付番号つき)をお送りします。</p>
+            <p className="mt-2 text-sm">繰り上がった場合のお支払いは、当日、受付で現金({yen(entry.amountTotal)})です。今はお支払いはありません。</p>
+          </BattleCard>
         )}
         {st === 'expired' && (
           <>

@@ -15,6 +15,8 @@ import {
   parseBattleAge,
   entryAge,
   validateBattleEntry,
+  battlePayLabel,
+  buildBattleWaitlistEmail,
   type BattleEvent,
 } from '../battle';
 import { parseBattleWebhookEvent, buildBattleCheckoutFormParams } from '../battleStripe';
@@ -327,5 +329,77 @@ describe('当日払い(実DB)', () => {
     const wh = { eventId: 'evt_battle_seq', type: 'checkout.session.completed', sessionId: 'cs_seq', paymentIntentId: 'pi_seq', entryId: pend.entryId, amountTotal: 3000, currency: 'jpy' };
     const paid = await db.applyBattleWebhookEvent(wh, '{}');
     expect(paid.status === 'paid' && paid.entry.receiptSeq).toBe(3);
+  });
+});
+
+describe('キャンセル待ち(実DB)', () => {
+  const ev3: BattleEvent = { ...EV, eventKey: '2027-02-20', eventDate: '2027-02-20', entryDeadline: '2027-02-19T18:00', lateFeeFrom: '',
+    divisions: EV.divisions.map((d) => ({ ...d, capacity: 1 })) };
+
+  it('種類の決め方: 空き→通常／満員だけ＋待ち希望→待ち／混在→エラー／希望なしで満員→エラー', () => {
+    const rem = { u12: 0, open: 3 };
+    expect(db.decideBattleEntryKind(['open'], rem, false)).toEqual({ kind: 'normal' });
+    expect(db.decideBattleEntryKind(['open'], rem, true)).toEqual({ kind: 'normal' });
+    expect(db.decideBattleEntryKind(['u12'], rem, true)).toEqual({ kind: 'waitlist' });
+    expect(db.decideBattleEntryKind(['u12'], rem, false)).toEqual({ kind: 'error', reason: 'full', fullKeys: ['u12'] });
+    expect(db.decideBattleEntryKind(['u12', 'open'], rem, true)).toEqual({ kind: 'error', reason: 'mixed', fullKeys: ['u12'] });
+  });
+
+  it('満員の部門にキャンセル待ちで申し込む→枠を使わない・一覧に出ない→定員を増やして申込順に繰り上げ', async () => {
+    await core.execute("INSERT OR IGNORE INTO battle_events (event_key, title, event_date, divisions, entry_fee, created_at, updated_at) VALUES (?, 't', ?, ?, 2000, '', '')", [ev3.eventKey, ev3.eventDate, JSON.stringify(ev3.divisions)]);
+    const mk = (name: string) => {
+      const v = validateBattleEntry(input({ payMethod: 'onsite', email: `${name}@example.com`, dancerName: name }), ev3);
+      if (typeof v === 'string') throw new Error(v);
+      return v;
+    };
+    const first = await db.createBattleEntry(ev3, mk('A'), '2026-12-08T10:00');
+    expect(first.ok && first.status).toBe('onsite');
+    // 満員。待ち希望なし→断る
+    expect((await db.createBattleEntry(ev3, mk('B'), '2026-12-08T10:00')).ok).toBe(false);
+    const w1 = await db.createBattleEntry(ev3, mk('W1'), '2026-12-08T10:00', { waitlist: true });
+    const w2 = await db.createBattleEntry(ev3, mk('W2'), '2026-12-08T10:00', { waitlist: true });
+    if (!w1.ok || !w2.ok) throw new Error('waitlist failed');
+    expect(w1.status).toBe('waitlist');
+    const w1row = await db.loadBattleEntryByToken(w1.editToken);
+    expect(w1row?.receiptSeq).toBeNull();
+    expect(w1row?.note).toContain('キャンセル待ち');
+    expect((await db.getBattleRemaining(ev3)).open).toBe(0);
+    expect((await db.getPublicBattleEntries(ev3.eventKey)).map((x) => x.dancerName)).toEqual(['A']);
+    expect((await db.getBattleWaitlistCounts(ev3.eventKey)).open).toBe(2);
+
+    // 空きが無いうちは繰り上げられない
+    const no = await db.promoteBattleWaitlistEntry(ev3, w1.entryId);
+    expect(no.ok).toBe(false);
+    expect(await db.promoteBattleWaitlistInOrder(ev3)).toHaveLength(0);
+
+    // 定員を1→2に増やす→申込順に1人だけ繰り上がる
+    const ev3b: BattleEvent = { ...ev3, divisions: ev3.divisions.map((d) => ({ ...d, capacity: 2 })) };
+    const done = await db.promoteBattleWaitlistInOrder(ev3b);
+    expect(done).toHaveLength(1);
+    expect(done[0].ok && done[0].entry.dancerName).toBe('W1');
+    const up = await db.loadBattleEntryByToken(w1.editToken);
+    expect(up?.paymentStatus).toBe('onsite');
+    expect(up?.receiptSeq).toBe(2);
+    expect(up?.note).toContain('キャンセル待ちから繰り上げ');
+    expect((await db.loadBattleEntryByToken(w2.editToken))?.paymentStatus).toBe('waitlist');
+    expect((await db.getPublicBattleEntries(ev3.eventKey)).map((x) => x.dancerName)).toEqual(['A', 'W1']);
+    // 同じ人をもう一度は繰り上げない
+    expect((await db.promoteBattleWaitlistEntry(ev3b, w1.entryId)).ok).toBe(false);
+  });
+
+  it('キャンセル待ちのメールと支払い表示', () => {
+    const m = buildBattleWaitlistEmail(
+      { receiptSeq: null, dancerName: 'W', dancerKana: 'だぶ', divisions: ['open'], spectators: 0, spectatorsPreschool: 0, entryUnit: 2000, spectatorUnit: 1000, amountTotal: 2000, paymentStatus: 'waitlist' },
+      EV, { completeUrl: 'https://x/c' }
+    );
+    expect(m.subject).toContain('キャンセル待ち');
+    expect(m.text).toContain('まだエントリーは確定していません');
+    expect(m.text).toContain('¥2,000');
+    expect(battlePayLabel({ paymentStatus: 'waitlist', amountTotal: 2000 })).toContain('キャンセル待ち');
+    const c = buildBattleConfirmEmail(
+      { receiptSeq: 5, dancerName: 'W', dancerKana: 'だぶ', divisions: ['open'], spectators: 0, spectatorsPreschool: 0, entryUnit: 2000, spectatorUnit: 1000, amountTotal: 2000, paymentStatus: 'onsite', note: 'キャンセル待ちから繰り上げ(当日払い)' },
+      EV, { completeUrl: 'https://x/c', entriesUrl: 'https://x/e' }
+    );
+    expect(c.text).toContain('キャンセル待ちから繰り上がりました');
   });
 });

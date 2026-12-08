@@ -6,7 +6,7 @@ import StaffPageHeader from '@/components/StaffPageHeader';
 import { BATTLE_STATUS_LABEL, entryAge, formatBattleReceiptNo, formatJpDateLong, formatJpDateTime, isBattleAccepting, nowJstMinute, yen } from '@/lib/battle';
 import { getBattleRemaining, getCurrentBattleEvent, getBattleEvent, listBattleEntriesStaff, listBattleEvents } from '@/lib/battleDb';
 import { isAuthorizedServer } from '@/lib/eventAuth';
-import { createNextBattleEvent, markOnsitePaid, saveBattleEventSettings } from './actions';
+import { createNextBattleEvent, markOnsitePaid, promoteWaitlist, promoteWaitlistInOrder, saveBattleEventSettings } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +15,7 @@ const inputCls = 'w-full rounded-lg border border-sand-300 bg-white px-2.5 py-1.
 export default async function StaffBattlePage({
   searchParams,
 }: {
-  searchParams: Promise<{ e?: string; saved?: string; created?: string; err?: string }>;
+  searchParams: Promise<{ e?: string; saved?: string; created?: string; err?: string; promoted?: string; perr?: string }>;
 }) {
   if (!(await isAuthorizedServer())) redirect('/staff/events/login');
   const sp = await searchParams;
@@ -39,6 +39,7 @@ export default async function StaffBattlePage({
   const onsite = entries.filter((x) => x.paymentStatus === 'onsite');
   const onsiteTotal = onsite.reduce((s, x) => s + x.amountTotal, 0);
   const pending = entries.filter((x) => x.paymentStatus === 'pending').length;
+  const waiting = entries.filter((x) => x.paymentStatus === 'waitlist');
   const spectators = paid.reduce((s, x) => s + x.spectators, 0);
   const divName = (k: string) => ev.divisions.find((d) => d.key === k)?.name ?? k;
   const divRows = [...ev.divisions, { key: '', name: '', note: '', capacity: 16, maxAge: null }];
@@ -67,6 +68,8 @@ export default async function StaffBattlePage({
         {sp.saved && <p className="rounded-lg bg-brand-50 p-3 text-sm font-bold text-brand-800">設定を保存しました。</p>}
         {sp.created && <p className="rounded-lg bg-brand-50 p-3 text-sm font-bold text-brand-800">新しい回を作りました(受付は「閉」です。設定を確認してから開けてください)。</p>}
         {sp.err === 'exists' && <p className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">その日付の回はもうあります。</p>}
+        {sp.promoted && <p className="rounded-lg bg-brand-50 p-3 text-sm font-bold text-brand-800">{sp.promoted === '0' ? '繰り上げられる人はいませんでした(空きのある部門の待ちがいません)。' : `キャンセル待ちから${sp.promoted === '1' ? '' : `${sp.promoted}人`}繰り上げ、確定メールを送りました(当日払い)。`}</p>}
+        {sp.perr && <p className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{sp.perr}</p>}
         {sp.err === 'date' && <p className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">日付を正しく入れてください。</p>}
 
         <nav className="flex flex-wrap gap-2">
@@ -97,9 +100,22 @@ export default async function StaffBattlePage({
                 {paid.filter((x) => x.divisions.includes(d.key)).length}
                 <span className="text-xs text-neutral-500"> 確定 / 定員 {d.capacity}(残り{remaining[d.key] ?? 0}枠)</span>
               </p>
+              {waiting.some((x) => x.divisions.includes(d.key)) && (
+                <p className="mt-0.5 text-xs font-bold text-amber-700">キャンセル待ち {waiting.filter((x) => x.divisions.includes(d.key)).length}人</p>
+              )}
             </div>
           ))}
         </section>
+
+        {waiting.length > 0 && (
+          <section className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
+            <p className="text-sm font-bold text-amber-900">キャンセル待ち {waiting.length}人。定員を増やしたときやキャンセルが出たときに、申込順に繰り上げられます(当日払いで確定・確定メールが届きます)。</p>
+            <form action={promoteWaitlistInOrder}>
+              <input type="hidden" name="e" value={ev.eventKey} />
+              <button className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white">空いている枠の分だけ、順番に繰り上げる</button>
+            </form>
+          </section>
+        )}
 
         {entries.length === 0 ? (
           <p className="rounded-xl border border-sand-200 bg-white p-6 text-sm font-bold text-neutral-500">まだ申込はありません。</p>
@@ -120,12 +136,19 @@ export default async function StaffBattlePage({
               </thead>
               <tbody>
                 {entries.map((x) => (
-                  <tr key={x.entryId} className={`border-t border-sand-200 align-top text-navy-900 ${x.paymentStatus === 'paid' || x.paymentStatus === 'onsite' ? '' : 'opacity-60'}`}>
+                  <tr key={x.entryId} className={`border-t border-sand-200 align-top text-navy-900 ${x.paymentStatus === 'paid' || x.paymentStatus === 'onsite' || x.paymentStatus === 'waitlist' ? '' : 'opacity-60'}`}>
                     <td className="px-3 py-2 font-bold tabular-nums">{formatBattleReceiptNo(x, ev.roundNo)}</td>
                     <td className="px-3 py-2">
-                      <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${x.paymentStatus === 'paid' ? 'bg-brand-100 text-brand-800' : x.paymentStatus === 'onsite' ? 'bg-red-100 text-red-800' : x.paymentStatus === 'test' ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-600'}`}>
+                      <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${x.paymentStatus === 'paid' ? 'bg-brand-100 text-brand-800' : x.paymentStatus === 'onsite' ? 'bg-red-100 text-red-800' : x.paymentStatus === 'test' || x.paymentStatus === 'waitlist' ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-600'}`}>
                         {BATTLE_STATUS_LABEL[x.paymentStatus] ?? x.paymentStatus}
                       </span>
+                      {x.paymentStatus === 'waitlist' && (
+                        <form action={promoteWaitlist} className="mt-1.5">
+                          <input type="hidden" name="entryId" value={x.entryId} />
+                          <input type="hidden" name="e" value={ev.eventKey} />
+                          <button className="rounded border border-amber-400 bg-white px-2 py-1 text-xs font-bold text-amber-800">繰り上げる</button>
+                        </form>
+                      )}
                       {x.paymentStatus === 'onsite' && (
                         <form action={markOnsitePaid} className="mt-1.5">
                           <input type="hidden" name="entryId" value={x.entryId} />

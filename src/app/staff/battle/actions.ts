@@ -7,7 +7,8 @@ import { redirect } from 'next/navigation';
 import { isAuthorizedServer } from '@/lib/eventAuth';
 import { isIsoDate } from '@/lib/dateJst';
 import type { BattleCast, BattleDivision } from '@/lib/battle';
-import { createBattleEventFrom, getBattleEvent, markBattleOnsitePaid, updateBattleEvent } from '@/lib/battleDb';
+import { createBattleEventFrom, getBattleEvent, markBattleOnsitePaid, promoteBattleWaitlistEntry, promoteBattleWaitlistInOrder, updateBattleEvent } from '@/lib/battleDb';
+import { sendBattleConfirmEmail } from '@/lib/battleEmail';
 
 async function requireStaff(): Promise<void> {
   if (!(await isAuthorizedServer())) throw new Error('Unauthorized');
@@ -103,4 +104,29 @@ export async function markOnsitePaid(fd: FormData): Promise<void> {
   const entryId = int(fd, 'entryId');
   if (entryId > 0) await markBattleOnsitePaid(entryId);
   revalidatePath('/staff/battle');
+}
+
+/** キャンセル待ち1件を繰り上げる(→当日払いで確定・確定メールを送る)。 */
+export async function promoteWaitlist(fd: FormData): Promise<void> {
+  await requireStaff();
+  const eventKey = str(fd, 'e', 40);
+  const entryId = int(fd, 'entryId');
+  const ev = await getBattleEvent(eventKey);
+  if (!ev || entryId <= 0) redirect(`/staff/battle?e=${encodeURIComponent(eventKey)}`);
+  const res = await promoteBattleWaitlistEntry(ev, entryId);
+  if (res.ok) await sendBattleConfirmEmail(res.entry, res.editToken, ev);
+  revalidatePath('/staff/battle');
+  redirect(`/staff/battle?e=${encodeURIComponent(eventKey)}${res.ok ? '&promoted=1' : `&perr=${encodeURIComponent(res.error)}`}`);
+}
+
+/** 空いている枠の分だけ、キャンセル待ちを申込順に繰り上げる(定員を増やしたあと等)。 */
+export async function promoteWaitlistInOrder(fd: FormData): Promise<void> {
+  await requireStaff();
+  const eventKey = str(fd, 'e', 40);
+  const ev = await getBattleEvent(eventKey);
+  if (!ev) redirect('/staff/battle');
+  const done = await promoteBattleWaitlistInOrder(ev);
+  for (const r of done) if (r.ok) await sendBattleConfirmEmail(r.entry, r.editToken, ev);
+  revalidatePath('/staff/battle');
+  redirect(`/staff/battle?e=${encodeURIComponent(eventKey)}&promoted=${done.length}`);
 }

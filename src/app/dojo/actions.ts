@@ -14,9 +14,10 @@ import {
   getBattleEvent,
   loadBattleEntryByToken,
   saveBattleStripeSession,
+  type BattleEntryStatus,
 } from '@/lib/battleDb';
 import { buildBattleCheckoutFormParams, buildBattleLineItems, createBattleCheckoutSession } from '@/lib/battleStripe';
-import { sendBattleConfirmEmail } from '@/lib/battleEmail';
+import { sendBattleConfirmEmail, sendBattleWaitlistEmail } from '@/lib/battleEmail';
 import { FALLBACK_HOST } from '@/lib/appOrigin';
 
 async function clientIp(): Promise<string> {
@@ -25,10 +26,14 @@ async function clientIp(): Promise<string> {
 }
 
 export type BattleSubmitResult =
-  | { ok: true; token: string; status: 'pending' | 'paid' | 'onsite' | 'test'; amountTotal: number }
+  | { ok: true; token: string; status: BattleEntryStatus; amountTotal: number }
   | { ok: false; error: string };
 
-export async function submitBattleEntry(eventKey: string, input: Partial<BattleEntryInput>): Promise<BattleSubmitResult> {
+export async function submitBattleEntry(
+  eventKey: string,
+  input: Partial<BattleEntryInput>,
+  opts: { waitlist?: boolean } = {}
+): Promise<BattleSubmitResult> {
   const ip = await clientIp();
   if (!(await checkRateLimit(`battle:${ip}`, 20, 3600))) {
     return { ok: false, error: '送信が多すぎます。しばらくしてからお試しください' };
@@ -43,12 +48,15 @@ export async function submitBattleEntry(eventKey: string, input: Partial<BattleE
   const v = validateBattleEntry(input, ev);
   if (typeof v === 'string') return { ok: false, error: v };
 
-  const created = await createBattleEntry(ev, v, now, { test: staffTest });
+  const created = await createBattleEntry(ev, v, now, { test: staffTest, waitlist: opts.waitlist === true });
   if (!created.ok) return { ok: false, error: created.error };
   if (created.status === 'paid' || created.status === 'onsite') {
     // 0円・当日払いの申込は決済なしで確定=ここで確定メールを送る(カードはWebhookで決済確定時)
     const entry = await loadBattleEntryByToken(created.editToken);
     if (entry) await sendBattleConfirmEmail(entry, created.editToken, ev);
+  } else if (created.status === 'waitlist') {
+    const entry = await loadBattleEntryByToken(created.editToken);
+    if (entry) await sendBattleWaitlistEmail(entry, created.editToken, ev);
   }
   return { ok: true, token: created.editToken, status: created.status, amountTotal: created.amountTotal };
 }

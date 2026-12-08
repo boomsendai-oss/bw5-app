@@ -3,7 +3,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { formatJpDateLong, isBattleAccepting, nowJstMinute } from '@/lib/battle';
-import { getBattleEvent, getBattleRemaining, getCurrentBattleEvent, getPublicBattleEntries } from '@/lib/battleDb';
+import { getBattleEvent, getBattleRemaining, getCurrentBattleEvent, getPublicBattleEntries, getBattleWaitlistCounts } from '@/lib/battleDb';
 import { BattleCard, BattleHero, BattleShell, btnOnDarkCls, btnPrimaryCls } from '../ui';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export default async function BattleEntriesPage({ searchParams }: Props) {
       </BattleShell>
     );
   }
-  const [entries, remaining] = await Promise.all([getPublicBattleEntries(ev.eventKey), getBattleRemaining(ev)]);
+  const [entries, remaining, waitCounts] = await Promise.all([getPublicBattleEntries(ev.eventKey), getBattleRemaining(ev), getBattleWaitlistCounts(ev.eventKey)]);
   const accepting = isBattleAccepting(ev, nowJstMinute());
 
   const roundLabel = ev.title.replace(/^BOOM DOJO\s*/i, '').trim();
@@ -60,6 +60,9 @@ export default async function BattleEntriesPage({ searchParams }: Props) {
                       {left > 0 ? `残り${left}枠` : '満員'}
                     </span>
                   </p>
+                  {left <= 0 && (
+                    <p className="mt-1 text-[11px] font-bold text-[#b8261c]">キャンセル待ち受付中{(waitCounts[d.key] ?? 0) > 0 ? `(${waitCounts[d.key]}名待ち)` : ''}</p>
+                  )}
                 </div>
                 {list.length === 0 ? (
                   <p className="mt-3 text-xs text-[#6b5a44]">まだエントリーはありません</p>
