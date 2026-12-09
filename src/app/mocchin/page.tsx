@@ -77,7 +77,7 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
           ))}
         </ul>
         <p className="mt-2 text-xs font-bold text-white/80">
-          1日＝90分のレッスンが2本(間に15分の休憩)。2本目のあとは、参加者みんなで練習や質問の時間をとります。
+          1日＝90分のレッスンが2本(間に10〜15分の休憩)。
         </p>
       </Panel>
 

@@ -501,7 +501,7 @@ export function buildMocchinEmail(p: {
   L.push('');
   L.push('【日程・会場】');
   for (const s of MOCCHIN_SCHEDULE) L.push(`${s.date} ${s.time} ${s.venue}`);
-  L.push('2本目のあとは、参加者みんなで練習や質問の時間をとります。');
+  L.push('1日＝90分のレッスンが2本(間に10〜15分の休憩)。');
   L.push('');
   L.push('【ご確認事項】');
   for (const s of MOCCHIN_PROMISES) L.push(`・${s}`);
