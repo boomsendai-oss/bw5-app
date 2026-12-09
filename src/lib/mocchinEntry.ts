@@ -54,7 +54,7 @@ export const MOCCHIN_SCHEDULE = [
   { date: '1/24(日)', time: '18:00〜19:30 / 19:45〜21:15', venue: '日立システムズホール仙台' },
   { date: '2/23(火・祝)', time: '18:10〜19:40 / 19:50〜21:20', venue: '戦災復興記念館' },
   { date: '3/6(土)', time: '18:30〜20:00 / 20:15〜21:45', venue: '日立システムズホール仙台' },
-  { date: '4/10(土)', time: '時間は後日お知らせ', venue: '若林区文化センター' },
+  { date: '4/10(土)', time: '11:00〜12:30(本番前日の仕上げ・1本)', venue: '若林区文化センター' },
 ] as const;
 
 export const MOCCHIN_PROMISES = [
