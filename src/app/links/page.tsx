@@ -2,7 +2,7 @@
 // インスタは投稿の本文・ストーリー(API投稿)にリンクを付けられないため、申込への入口はプロフィールのリンク1本だけになる。
 // そこを1つのイベントに固定すると、ほかのイベントの告知から申し込めなくなる(2026-12-09 TARO「申込の動線が整ってないとやばい」)。
 // → 今受け付けているイベントを全部ここに並べ、終わったものは日付で自動的に消す(差し替え忘れでも古い案内が残らない)。
-// BOOM DOJO は回の設定(battle_events)から日付・残り枠を読む。ほかは終わる日時だけ持つ。
+// BOOM DOJO は回の設定(battle_events)から日付と受付中/満員を読む(残り枠の数は出さない・2026-12-09 TARO)。ほかは終わる日時だけ持つ。
 import type { Metadata } from 'next';
 import { formatJpDateLong, isBattleAccepting, nowJstMinute } from '@/lib/battle';
 import { getBattleRemaining, getCurrentBattleEvent } from '@/lib/battleDb';
@@ -73,7 +73,7 @@ async function dojoItem(now: string): Promise<LinkItem | null> {
   const left = ev.divisions.map((d) => {
     const n = remaining[d.key] ?? 0;
     const short = d.key === 'u12' ? 'U12' : d.key === 'open' ? 'ALL AGE' : d.name;
-    return `${short} ${n > 0 ? `残り${n}枠` : '満員(キャンセル待ち受付中)'}`;
+    return `${short} ${n > 0 ? '受付中' : '満員(キャンセル待ち受付中)'}`;
   });
   return {
     key: 'dojo',

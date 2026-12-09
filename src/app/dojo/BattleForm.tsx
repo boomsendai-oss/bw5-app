@@ -229,7 +229,7 @@ export default function BattleForm({
                   <DivisionName name={d.name} note={d.note} />
                   <span className="block text-xs text-[#6b5a44]">
                     {`${d.capacity}名限定`}・
-                    <b className={left > 0 ? 'text-[#1d140c]' : 'text-[#b8261c]'}>{left > 0 ? `残り${left}枠` : '満員・キャンセル待ち受付中'}</b>
+                    <b className={left > 0 ? 'text-[#1d140c]' : 'text-[#b8261c]'}>{left > 0 ? '受付中' : '満員・キャンセル待ち受付中'}</b>
                   </span>
                   <span className="block text-sm font-bold">エントリー料 <span className="f-num">{yen(amount.entryUnit)}</span>
                   </span>

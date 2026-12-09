@@ -55,9 +55,9 @@ export default async function BattleEntriesPage({ searchParams }: Props) {
                 <div className="border-b-2 border-[#1d140c] pb-2">
                   <EntryDivisionHead name={d.name} note={d.note} />
                   <p className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#6b5a44]">
-                    <span>{list.length}名 / 定員{d.capacity}名</span>
+                    <span>定員{d.capacity}名</span>
                     <span className={`rounded border-2 px-1.5 py-0.5 text-[11px] font-bold ${left > 0 ? 'border-[#1d140c] text-[#1d140c]' : 'border-[#b8261c] text-[#b8261c]'}`}>
-                      {left > 0 ? `残り${left}枠` : '満員'}
+                      {left > 0 ? '受付中' : '満員'}
                     </span>
                   </p>
                   {left <= 0 && (
