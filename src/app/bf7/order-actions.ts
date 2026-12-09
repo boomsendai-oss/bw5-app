@@ -202,8 +202,11 @@ export async function getBf7SsmStatus(code: string): Promise<Bf7SsmStatus> {
 
 export async function submitBf7SsmEntry(
   code: string,
-  payload: Bf6SsmEntryInput
+  payload: Bf6SsmEntryInput,
+  isSsmStudent: boolean
 ): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+  // SSMの学生であることの本人確認(画面のチェック)。サーバーでも必ず確かめる(2026-12-09 TARO)
+  if (isSsmStudent !== true) return { ok: false, error: '「SSMの学生です」にチェックを入れてください' };
   const ip = await clientIp();
   if (!(await checkRateLimit(`bf7ssm:${ip}`, 30, 3600))) {
     return { ok: false, error: '送信が多すぎます。しばらくしてからお試しください' };

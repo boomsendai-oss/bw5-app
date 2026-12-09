@@ -53,6 +53,17 @@ const FIXED: LinkItem[] = [
     button: 'エントリー・観覧チケット',
     accent: '#ffd23f',
   },
+  {
+    // HIROさんWS(2026-12-09 TARO「WSもプロフィールのリンクから申し込めるように」)。ストーリーの画像は「プロフィールのリンクから」と案内する
+    key: 'bf7-ws',
+    until: '2027-01-29T23:59',
+    label: 'WORKSHOP',
+    title: 'HIRO WORKSHOP(MIDDLE FILTER / FROM OSAKA)',
+    lines: ['2027年1月31日(日) エル・パーク仙台', '1本目 13:30〜 / 2本目 15:15〜', '申込は1月29日(金)まで'],
+    href: '/bf7/workshop',
+    button: 'ワークショップに申し込む',
+    accent: '#38bdf8',
+  },
 ];
 
 async function dojoItem(now: string): Promise<LinkItem | null> {
@@ -106,7 +117,7 @@ export default async function LinksPage() {
               ))}
               <span
                 className="mt-3 block rounded-lg py-2.5 text-center text-base font-black"
-                style={{ background: i.accent, color: i.accent === '#ffd23f' ? '#111' : '#fff' }}
+                style={{ background: i.accent, color: i.accent === '#ffd23f' || i.accent === '#38bdf8' ? '#111' : '#fff' }}
               >
                 {i.button} ›
               </span>

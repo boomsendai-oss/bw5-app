@@ -2,7 +2,7 @@
 
 // ⚠️ 公開ページ(認証なし)。理由: SSM学生無料枠の専用エントリーフォーム。
 // ただし招待コードをサーバー側で照合するまでフォームは表示されず、
-// 期間(1/28まで)・枠数(5名)・部門(OPEN固定)・金額(無料)もすべてサーバー側で強制される(vol.6 の /bf7/ssm と同じ作り)。
+// 期間(1/15まで・2026-12-09 TARO)・枠数(5名)・部門(OPEN固定)・金額(無料)もすべてサーバー側で強制される(vol.6 の /bf7/ssm と同じ作り)。
 // ?code=XXXX 付きのURLで開くとコードが入った状態で始まる(SSMの先生から学生へURLを配るだけで済むように)。
 // 埋まった人数・残り人数は出さない(2026-12-05 TARO「人数だけの数字を出さない」)。
 import { useState } from 'react';
@@ -26,6 +26,8 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
   const [genre, setGenre] = useState('');
   const [rep, setRep] = useState('');
   const [instagram, setInstagram] = useState('');
+  // SSMの学生かどうかの本人確認(2026-12-09 TARO「SSM学生で間違いないか、一回チェックを入れる」)
+  const [isSsmStudent, setIsSsmStudent] = useState(false);
 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,7 +50,7 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
           ? '招待コードが正しくありません'
           : res.reason === 'full'
             ? 'SSM学生無料枠(5名)は埋まりました。通常のエントリーをご利用ください'
-            : '現在SSM学生枠の受付期間外です(締切: 1/28)'
+            : '現在SSM学生枠の受付期間外です(締切: 1/15)'
       );
       return;
     }
@@ -61,7 +63,7 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
     setError('');
     const res = await submitBf7SsmEntry(code, {
       buyerName, email, phone, dancerName, dancerKana, performerName, genre, rep, instagram, isFirstBattle: false,
-    });
+    }, isSsmStudent);
     if (!res.ok) {
       setBusy(false);
       setError(res.error);
@@ -80,7 +82,7 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
             <Bf7Card label="SSM(仙台スクールオブミュージック&ダンス専門学校)の学生専用">
               <ul className="space-y-1.5 text-sm text-neutral-300">
                 <li>・SSMの学生は<span className="font-bold text-white">5名まで無料</span>でOPEN部門にエントリーできます</li>
-                <li>・受付締切: <span className="font-bold text-white">1/28(木)</span>まで・先着順</li>
+                <li>・受付締切: <span className="font-bold text-white">1/15(金)</span>まで・先着順</li>
                 <li>・学校から共有された<span className="font-bold text-white">招待コード</span>を入力してください</li>
               </ul>
             </Bf7Card>
@@ -231,6 +233,26 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
             </Bf7Card>
           </section>
 
+          <section className="mt-6">
+            <Bf7SectionTitle no="3" title="SSM学生の確認" />
+            <Bf7Card>
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={isSsmStudent}
+                  onChange={(e) => setIsSsmStudent(e.target.checked)}
+                  className="mt-0.5 h-6 w-6 shrink-0 accent-sky-400"
+                />
+                <span className="text-sm font-bold leading-relaxed text-neutral-100">
+                  私は SSM(仙台スクールオブミュージック&ダンス専門学校)の学生です
+                  <span className="mt-1 block text-xs font-normal text-neutral-400">
+                    SSMの学生でない方の無料エントリーは取り消しになります。
+                  </span>
+                </span>
+              </label>
+            </Bf7Card>
+          </section>
+
           {error && <p className="mt-4 rounded-xl bg-red-950/40 p-3 text-sm font-bold text-red-400">{error}</p>}
 
           <div className="mt-6 grid gap-2 sm:grid-cols-2">
@@ -256,6 +278,10 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
             onClick={() => {
               if (!buyerName.trim() || !email.trim() || !phone.trim() || !dancerName.trim() || !dancerKana.trim() || !performerName.trim() || !genre.trim() || !rep.trim()) {
                 setError('未入力の必須項目があります');
+                return;
+              }
+              if (!isSsmStudent) {
+                setError('「SSMの学生です」にチェックを入れてください');
                 return;
               }
               setError('');
