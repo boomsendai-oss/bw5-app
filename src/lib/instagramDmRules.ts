@@ -14,7 +14,7 @@
 //   4. どの種類にも当たらない初回メッセージには「受け取りました」だけ返す(greeting)。
 //   5. 2通目以降で種類が当たらなければ自動返信なし→返信待ち。
 
-export type DmKind = 'ws' | 'ws_apply' | 'trial' | 'greeting' | 'handoff';
+export type DmKind = 'ws' | 'ws_apply' | 'trial' | 'dojo' | 'greeting' | 'handoff';
 
 /** 全ての自動返信の末尾に付ける(自動であることを隠さない・TARO 2026-10-07)。 */
 export const AUTO_NOTE = '※この返信は自動送信です。内容はスタッフが後ほど確認し、必要に応じて改めてご連絡いたします。';
@@ -102,8 +102,26 @@ export function trialTemplate(nowIso: string): string {
   ].join('\n');
 }
 
+/**
+ * BOOM DOJO(月1の優勝未経験者バトル)。ストーリーに「DMで『道場』と送ってください」と書く(2026-12-09)。
+ * インスタはストーリー・投稿にリンクを付けられないので、DMで押せるURLを返して申込ページへつなぐ。
+ * 日付・残り枠は回ごとに変わるので書かない(申込ページで最新を見てもらう)。申込はページで完結＝人の返信は要らない。
+ */
+export const DOJO_KEYWORDS = ['道場', 'どうじょう', 'ドウジョウ', 'dojo', 'ドージョー', 'ブラックベルト', 'black belt', '黒帯'];
+export const DOJO_URL = 'https://event.boom-sendai.com/dojo';
+
 export const TEMPLATES: Record<DmKind, string> = {
   ws: WS_INFO.text,
+  dojo: [
+    'メッセージありがとうございます！BOOMダンススクールです。',
+    '',
+    'BOOM DOJO(優勝未経験者限定の1on1バトル)のお申し込みは、こちらのページからできます。',
+    '日程・会場・残りの枠・出演者も、このページでご確認いただけます。',
+    DOJO_URL,
+    '',
+    '会員・会員以外どなたでも参加できます。',
+    'ご不明な点があれば、このままDMでお気軽にご質問ください。',
+  ].join('\n'),
   ws_apply: [
     'お申込みありがとうございます。内容を受け付けました。',
     '定員の空き状況を確認のうえ、担当者より折り返しご連絡いたします。',
@@ -198,6 +216,7 @@ export function classify(text: string, nowIso: string, wsContext = false): DmKin
   const t = text.trim();
   if (!t) return null;
   const ws = wsActive(nowIso);
+  if (includesAny(t, DOJO_KEYWORDS)) return 'dojo';
   if (includesAny(t, TRIAL_EVENT_KEYWORDS)) return 'trial';
   if (ws && (wsContext || includesAny(t, WS_INFO.keywords)) && looksLikeApplication(t)) return 'ws_apply';
   if (ws && includesAny(t, WS_INFO.keywords)) return 'ws';
@@ -233,6 +252,6 @@ export function decideAutoReply(text: string, ctx: ThreadContext): Decision {
 
 /** 自動返信のあとスレッドをどの状態に置くか。人の返信が要るものは needs_reply。 */
 export function statusAfter(kind: DmKind | null): 'auto_replied' | 'needs_reply' {
-  if (kind === 'ws' || kind === 'trial') return 'auto_replied';
+  if (kind === 'ws' || kind === 'trial' || kind === 'dojo') return 'auto_replied';
   return 'needs_reply';
 }

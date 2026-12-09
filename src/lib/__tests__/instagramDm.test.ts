@@ -198,3 +198,22 @@ describe('絵文字だけ(ストーリーへの反応)には返さない(2026-11
     expect(decideAutoReply('体験したいです😍', ctx).kind).toBe('trial');
   });
 });
+
+describe('BOOM DOJO の案内(2026-12-09)', () => {
+  it('「道場」「DOJO」は dojo になり、申込ページのURLを返す', async () => {
+    const { classify, decideAutoReply, statusAfter, DOJO_URL } = await import('../instagramDmRules');
+    const now = '2026-12-09T05:00:00Z';
+    expect(classify('道場', now)).toBe('dojo');
+    expect(classify('BOOM DOJOに出たいです', now)).toBe('dojo');
+    expect(classify('どうじょう', now)).toBe('dojo');
+    const d = decideAutoReply('道場', { autoReplyKinds: [], autoRepliesLast24h: 0, inboundCountBefore: 0, now });
+    expect(d.kind).toBe('dojo');
+    expect('text' in d && d.text).toContain(DOJO_URL);
+    expect(statusAfter('dojo')).toBe('auto_replied');
+  });
+  it('2回目の「道場」は人に引き継ぐ(同じ案内を重ねない)', async () => {
+    const { decideAutoReply } = await import('../instagramDmRules');
+    const d = decideAutoReply('道場', { autoReplyKinds: ['dojo'], autoRepliesLast24h: 1, inboundCountBefore: 1, now: '2026-12-09T05:00:00Z' });
+    expect(d.kind).toBe('handoff');
+  });
+});
