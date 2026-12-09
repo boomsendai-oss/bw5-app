@@ -81,6 +81,20 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
         </p>
       </Panel>
 
+      <Panel title="リハーサル">
+        <ul className="space-y-2 text-sm font-bold">
+          <li className="border-b border-white/15 pb-2">
+            <span className="text-[#19F2D6]">4/3(土)</span> ブロックリハーサル
+            <span className="block text-xs text-white/80">仙台近郊の体育館などの施設で行います</span>
+          </li>
+          <li>
+            <span className="text-[#19F2D6]">4/10(土)</span> 前日リハーサル
+            <span className="block text-xs text-white/80">夕方・若林区文化センター(本番会場)</span>
+          </li>
+        </ul>
+        <p className="mt-2 text-xs font-bold text-white/80">会場・時間は決まり次第お知らせします。</p>
+      </Panel>
+
       {gate === 'before' && (
         <Notice>
           申込の受付は<b>{formatJpDate(MOCCHIN_MEMBER_START)}</b>からです。{formatJpDate(MOCCHIN_MEMBER_START)}〜
