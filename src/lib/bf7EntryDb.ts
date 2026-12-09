@@ -386,3 +386,75 @@ export async function listBf7OrdersStaff(): Promise<StaffBf7Order[]> {
     items: byOrder.get(Number(o.id)) ?? [],
   }));
 }
+
+// ───────────────────────── SSM学生無料枠(vol.7) ─────────────────────────
+// 会場校SSMの学生向け特典(2026-12-09 TARO決定: OPEN部門に5名まで無料)。vol.6 の bf6Db と同じ作り。
+// 招待コード必須・人数/期間/部門(OPEN=general 固定)はサーバー側で強制。
+// 通常のエントリーと同じ bf7_orders に amount_total=0 / payment_status='paid' / note='SSM_FREE' で記録するので、
+// 公開エントリーリスト・OPEN部門の定員(32)・スタッフ画面にはそのまま乗る(=無料枠もOPEN部門の32枠の中)。
+export const BF7_SSM_FREE_NOTE = 'SSM_FREE';
+
+export interface Bf7SsmConfig {
+  code: string; // 招待コード(空なら受付停止)
+  limit: number; // 無料枠の人数
+  start: string; // YYYY-MM-DD(この日から)
+  deadline: string; // YYYY-MM-DD(この日まで)
+}
+
+export async function getBf7SsmConfig(): Promise<Bf7SsmConfig> {
+  const rows = await getAll(
+    "SELECT key, value FROM bf7_settings WHERE key IN ('ssm_code','ssm_free_limit','ssm_start','ssm_deadline')"
+  ).catch(() => []);
+  const map = new Map<string, string>(rows.map((r) => [String(r.key), String(r.value)]));
+  return {
+    code: map.get('ssm_code') ?? '',
+    limit: Number(map.get('ssm_free_limit') ?? '5') || 5,
+    start: map.get('ssm_start') ?? '',
+    deadline: map.get('ssm_deadline') ?? '',
+  };
+}
+
+const SSM_COUNT_SQL = `SELECT COUNT(*) AS n FROM bf7_orders WHERE note = ? AND payment_status IN ${HOLDING_STATUSES}`;
+
+/** SSM無料枠の使用数(期限切れ・キャンセルは数えない)。 */
+export async function countBf7SsmFreeOrders(): Promise<number> {
+  const rows = await getAll(SSM_COUNT_SQL, [BF7_SSM_FREE_NOTE]);
+  return Number(rows[0]?.n ?? 0);
+}
+
+export async function createBf7SsmFreeOrder(
+  v: import('@/lib/bf6').ValidatedBf6SsmEntry,
+  ssmLimit: number
+): Promise<CreateBf7OrderResult> {
+  const settings = await getBf7Settings();
+  await sweepExpiredBf7Orders();
+  const editToken = generateEditToken();
+  const now = nowIso();
+  try {
+    const orderId = await withWriteTx(async (tx: Transaction) => {
+      // 無料枠の再チェック(同時申込対策・Tx内で確定)
+      const cntRes = await tx.execute({ sql: SSM_COUNT_SQL, args: [BF7_SSM_FREE_NOTE] });
+      if (Number((cntRes.rows[0] as { n?: unknown })?.n ?? 0) >= ssmLimit) {
+        throw new Error(`申し訳ありません。SSM学生無料枠(${ssmLimit}名)は埋まりました`);
+      }
+      const usageRes = await tx.execute(USAGE_SQL);
+      const usage = aggregateUsage(usageRes.rows as unknown as UsageRow[]);
+      if (calcBf7Remaining(settings, usage).divisions.general < 1) {
+        throw new Error('申し訳ありません。OPEN部門は定員に達しました');
+      }
+      const orderRes = await tx.execute({
+        sql: 'INSERT INTO bf7_orders (buyer_name, email, phone, pay_method, payment_status, amount_total, edit_token, expires_at, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        args: [v.buyerName, v.email, v.phone, 'onsite', 'paid', 0, editToken, '', BF7_SSM_FREE_NOTE, now, now],
+      });
+      const oid = Number(orderRes.lastInsertRowid);
+      await tx.execute({
+        sql: 'INSERT INTO bf7_order_items (order_id, item_type, performer_name, dancer_name, dancer_kana, grade, genre, rep, instagram, is_first_battle, divisions, qty, unit_amount, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        args: [oid, 'entry', v.performerName, v.dancerName, v.dancerKana, v.grade, v.genre, v.rep, v.instagram, v.isFirstBattle ? 1 : 0, JSON.stringify(v.divisions), 1, 0, 0],
+      });
+      return oid;
+    });
+    return { ok: true, orderId, editToken, amountTotal: 0 };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '申込に失敗しました。時間をおいてお試しください' };
+  }
+}

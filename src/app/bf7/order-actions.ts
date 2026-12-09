@@ -10,7 +10,7 @@
 // テスト申込には印を付け、定員と公開エントリーリストに数えない(bf7EntryDb の BF7_STAFF_TEST_NOTE)。
 import { headers } from 'next/headers';
 import { checkRateLimit, isAuthorizedServer } from '@/lib/eventAuth';
-import { validateBf6Order, type Bf6OrderInput, type Bf6Pricing, type Bf6Division } from '@/lib/bf6';
+import { validateBf6Order, validateBf6SsmEntry, type Bf6SsmEntryInput, type Bf6OrderInput, type Bf6Pricing, type Bf6Division } from '@/lib/bf6';
 import { bf7SalesGateError, isBf7EntryAccepting, isBf7TicketAccepting, jstStamp, toBf7DivisionWording } from '@/lib/bf7Entry';
 import {
   calcBf7Remaining,
@@ -22,6 +22,9 @@ import {
   markBf7StaffTestOrder,
   saveBf7StripeSession,
   BF7_STAFF_TEST_NOTE,
+  countBf7SsmFreeOrders,
+  createBf7SsmFreeOrder,
+  getBf7SsmConfig,
   type PublicBf7Entry,
 } from '@/lib/bf7EntryDb';
 import { buildBf7CheckoutFormParams, buildBf7LineItems, createBf7CheckoutSession } from '@/lib/bf7Stripe';
@@ -171,4 +174,53 @@ export async function startBf7Checkout(token: string): Promise<Bf7CheckoutResult
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : '決済ページの作成に失敗しました' };
   }
+}
+
+// ───────────────────────── SSM学生無料枠(2026-12-09 TARO決定・OPEN部門に5名) ─────────────────────────
+// ⚠️ 公開(認証なし)。理由: SSMの学生が /bf7/ssm から申し込むため。招待コードはサーバー側でのみ照合し、
+// コードが合わなければ残枠も申込も返さない。人数・期間・部門(OPEN固定)・金額(0円)はすべてサーバー側で決める。
+
+export type Bf7SsmStatus = { ok: true; remaining: number } | { ok: false; reason: 'code' | 'closed' | 'full' };
+
+async function checkBf7SsmGate(code: string): Promise<Bf7SsmStatus & { limit?: number }> {
+  const cfg = await getBf7SsmConfig();
+  if (!cfg.code || (code ?? '').trim().toUpperCase() !== cfg.code.toUpperCase()) return { ok: false, reason: 'code' };
+  const today = todayJst();
+  if ((cfg.start && today < cfg.start) || (cfg.deadline && today > cfg.deadline)) return { ok: false, reason: 'closed' };
+  const used = await countBf7SsmFreeOrders();
+  if (used >= cfg.limit) return { ok: false, reason: 'full' };
+  return { ok: true, remaining: cfg.limit - used, limit: cfg.limit };
+}
+
+/** コードが正しい場合だけ残枠を返す。 */
+export async function getBf7SsmStatus(code: string): Promise<Bf7SsmStatus> {
+  const ip = await clientIp();
+  if (!(await checkRateLimit(`bf7ssm:${ip}`, 30, 3600))) return { ok: false, reason: 'code' };
+  const gate = await checkBf7SsmGate(code);
+  return gate.ok ? { ok: true, remaining: gate.remaining } : gate;
+}
+
+export async function submitBf7SsmEntry(
+  code: string,
+  payload: Bf6SsmEntryInput
+): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+  const ip = await clientIp();
+  if (!(await checkRateLimit(`bf7ssm:${ip}`, 30, 3600))) {
+    return { ok: false, error: '送信が多すぎます。しばらくしてからお試しください' };
+  }
+  const gate = await checkBf7SsmGate(code);
+  if (!gate.ok) {
+    return {
+      ok: false,
+      error: gate.reason === 'code' ? '招待コードが正しくありません' : gate.reason === 'full' ? 'SSM学生無料枠は埋まりました' : '現在SSM学生枠の受付期間外です',
+    };
+  }
+  const validated = validateBf6SsmEntry(payload);
+  if (typeof validated === 'string') return { ok: false, error: toBf7DivisionWording(validated) };
+  const created = await createBf7SsmFreeOrder(validated, gate.limit ?? 5);
+  if (!created.ok) return { ok: false, error: created.error };
+  // 無料=即確定なので、ここで確定メールを送る
+  const order = await loadBf7OrderByToken(created.editToken);
+  if (order) await sendBf7OrderEmail(order, created.editToken);
+  return { ok: true, token: created.editToken };
 }
