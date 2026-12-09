@@ -21,18 +21,19 @@ export const XMAS_PROGRAM: { title: string; body: string }[] = [
 
 /** 当日の流れ(予定)。時間は前後することがある。 */
 export const XMAS_TIMETABLE: { time: string; label: string }[] = [
-  { time: '11:00', label: '開場・受付' },
-  { time: '11:30', label: '画伯の絵を当てろ！ゲーム' },
-  { time: '12:15', label: 'DJタイム' },
-  { time: '12:35', label: 'ショーケース 第1部' },
-  { time: '12:50', label: 'プチダンスバトル大会(前半)' },
-  { time: '13:15', label: 'スマブラバトル' },
-  { time: '13:55', label: 'DJタイム' },
-  { time: '14:15', label: 'プチダンスバトル大会(後半)' },
+  { time: '11:15', label: '開場・受付(DJタイム)' },
+  { time: '11:40', label: 'オープニング' },
+  { time: '11:45', label: '画伯の絵を当てろ！ゲーム' },
+  { time: '12:25', label: 'ショーケース 第1部' },
+  { time: '12:40', label: 'DJタイム' },
+  { time: '13:00', label: 'プチダンスバトル大会(前半)' },
+  { time: '13:20', label: 'スマブラバトル' },
+  { time: '14:00', label: 'DJタイム' },
+  { time: '14:20', label: 'プチダンスバトル大会(後半)' },
   { time: '14:40', label: 'ショーケース 第2部' },
-  { time: '15:00', label: 'プレゼントぶん投げじゃんけん大会' },
-  { time: '15:30', label: 'エンディング・記念撮影' },
-  { time: '15:45', label: 'DJタイム' },
+  { time: '14:55', label: 'プレゼントぶん投げじゃんけん大会' },
+  { time: '15:35', label: '記念撮影' },
+  { time: '15:40', label: 'DJタイム' },
   { time: '16:00', label: '終了' },
 ];
 
