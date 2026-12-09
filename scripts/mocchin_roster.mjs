@@ -10,8 +10,8 @@ const EXTRA = [
   { name: 'そうま', kind: '費用なし' },
   { name: '森ゆうた', kind: '申込前・参加の見込み（12/7 TARO）', match: /森/ },
   { name: 'かなは（カナハ）', kind: '申込前・参加の見込み（12/9 TARO）', match: /松村|かなは|カナハ/ },
-  { name: '木口海', kind: '申込前・たぶん参加（12/9 TARO）', match: /木口/ },
-  { name: '浦部ここね', kind: '申込前・たぶん参加（12/9 TARO）', match: /浦部/ },
+  { name: '菊地うみ', kind: '申込前・たぶん参加（12/9 TARO）', match: /菊地|うみ/ },
+  { name: '浦邉心寧（ここね）', kind: '申込前・たぶん参加（12/9 TARO）', match: /浦[部邉辺]|心寧|ここね/ },
 ];
 for (const f of ['.env.local', '.env.production.local']) {
   if (!fs.existsSync(f)) continue;
