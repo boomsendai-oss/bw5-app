@@ -11,7 +11,7 @@ export const XMAS_PRIZE_LINE = '総額◯万円分のプレゼント配り';
 export const XMAS_ADULT_LINE = ['Amazonギフトカードなど、', '大人ももらってうれしいプレゼントもあります。', '保護者の方もぜひご参加ください！'] as const;
 
 export const XMAS_PROGRAM: { title: string; body: string }[] = [
-  { title: 'ダンスショーケース', body: '生徒同士で組んだチームのショーケース。第1部と第2部の2回に分けて、8チームほどが出演します。' },
+  { title: 'ダンスショーケース', body: '生徒同士で組んだチームのショーケース。第1部と第2部の2回に分けて、6チームが出演します。' },
   { title: '画伯の絵を当てろ！ゲーム(賞品あり)', body: 'BOOMの「画伯」が描いた絵が何なのかを当てるゲームです。' },
   { title: 'プチダンスバトル大会(賞品あり)', body: 'その場で出たい人を募って行うダンスバトル。見るだけでもOKです。' },
   { title: 'スマブラバトル(賞品あり)', body: '当日、会場で希望者を募って対戦します。' },
@@ -22,13 +22,17 @@ export const XMAS_PROGRAM: { title: string; body: string }[] = [
 /** 当日の流れ(予定)。時間は前後することがある。 */
 export const XMAS_TIMETABLE: { time: string; label: string }[] = [
   { time: '11:00', label: '開場・受付' },
-  { time: '11:30', label: 'ショーケース 第1部' },
-  { time: '12:00', label: 'DJタイム' },
-  { time: '12:30', label: '画伯の絵を当てろ！ゲーム' },
-  { time: '13:10', label: 'ショーケース 第2部' },
-  { time: '13:40', label: 'プチダンスバトル大会' },
-  { time: '14:30', label: 'スマブラバトル' },
-  { time: '15:20', label: 'プレゼントぶん投げじゃんけん大会' },
+  { time: '11:30', label: '画伯の絵を当てろ！ゲーム' },
+  { time: '12:15', label: 'DJタイム' },
+  { time: '12:35', label: 'ショーケース 第1部' },
+  { time: '12:50', label: 'プチダンスバトル大会(前半)' },
+  { time: '13:15', label: 'スマブラバトル' },
+  { time: '13:55', label: 'DJタイム' },
+  { time: '14:15', label: 'プチダンスバトル大会(後半)' },
+  { time: '14:40', label: 'ショーケース 第2部' },
+  { time: '15:00', label: 'プレゼントぶん投げじゃんけん大会' },
+  { time: '15:30', label: 'エンディング・記念撮影' },
+  { time: '15:45', label: 'DJタイム' },
   { time: '16:00', label: '終了' },
 ];
 
