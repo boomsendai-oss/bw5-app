@@ -12,6 +12,8 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'BOOMダンススクール | お申し込み・ご案内',
   description: 'BOOMダンススクール(仙台)のイベントのお申し込みと、体験レッスンのご予約はこちらから。',
+  openGraph: { title: 'BOOMダンススクール | お申し込み・ご案内', description: 'イベントのお申し込みと、体験レッスンのご予約はこちらから。' },
+  twitter: { title: 'BOOMダンススクール | お申し込み・ご案内', description: 'イベントのお申し込みと、体験レッスンのご予約はこちらから。' },
 };
 
 /** インスタのプロフィールから来た人用の公式LINE(友だち追加の経路=インスタグラム・2026-10-19) */

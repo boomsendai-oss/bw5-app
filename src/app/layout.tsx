@@ -57,7 +57,7 @@ export default function RootLayout({
                 var isDojo = p === '/dojo' || p.indexOf('/dojo/') === 0;
                 var isBw6My = p === '/bw6/my' || p.indexOf('/bw6/my/') === 0;
                 // 物販ページ(黒×黒Tシャツ等)は黒基調。BW5オレンジのバーが上下に出ると台無しになる
-                var isDark = isBf6 || p.indexOf('/merch') === 0;
+                var isDark = isBf6 || p.indexOf('/merch') === 0 || p === '/links';
                 var d = document, head = d.head;
                 // ⚠️ head のタグは消さない。rel/name を書き換えて無効にするだけにする(自分で足したタグも同じ)。
                 //    React は起動時に head にある同じ種類のタグを「自分のもの」として拾うことがあり、
