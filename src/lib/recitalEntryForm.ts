@@ -12,12 +12,26 @@ export type DraftPerson = {
   birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, 'in'>;
 };
 export type EntryDraft = {
-  contact: { lastName: string; firstName: string; lastKana: string; firstKana: string; email: string; phone: string };
+  /** emailConfirm＝確認のためにもう一度入れたメール（12/7 TARO：入力ミスを防ぐ）。送る形には入れない */
+  contact: { lastName: string; firstName: string; lastKana: string; firstKana: string; email: string; emailConfirm: string; phone: string };
   people: DraftPerson[];
 };
 
 const KANA_RE = /^[ァ-ヺー\s]+$/u;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** 確認のメールが合わない時の文（画面1・サーバの両方で使う） */
+export const EMAIL_MISMATCH_MSG = 'メールアドレスが一致しません。もう一度お確かめください。';
+
+/**
+ * メールと確認のメールが合うか（2026-12-07 TARO：2回入れてもらい、合わなければ進めない）。
+ * 前後の空白・大文字小文字・全角は normalizeEmail でそろえてから比べる。どちらか空なら合わない。
+ */
+export function emailsMatch(email: unknown, confirm: unknown): boolean {
+  const a = normalizeEmail(typeof email === 'string' ? email : '');
+  const b = normalizeEmail(typeof confirm === 'string' ? confirm : '');
+  return a !== '' && a === b;
+}
 
 /** ひらがな（U+3041〜U+3096）をカタカナに。ほかはそのまま */
 export function toKatakana(s: string): string {
@@ -54,6 +68,7 @@ export function entryStepErrors(
     needKana(e, 'lastKana', c.lastKana);
     needKana(e, 'firstKana', c.firstKana);
     if (!EMAIL_RE.test(normalizeEmail(c.email ?? ''))) e.email = 'メールアドレスの形で入力してください';
+    if (!emailsMatch(c.email, c.emailConfirm)) e.emailConfirm = EMAIL_MISMATCH_MSG;
     const phone = normalizePhone(c.phone ?? '');
     if (phone.length < 10 || phone.length > 11) e.phone = '電話番号は10〜11けたで入力してください';
     return e;

@@ -13,6 +13,7 @@ import { getRecitalSettings } from '@/lib/recitalDb';
 import { precheckEntry, submitEntry, type EntrySubmission, type SubmitResult } from '@/lib/recitalEntryDb';
 import { quoteEntry, resendMyPageUrl, type QuotePerson } from '@/lib/recitalFamilyDb';
 import type { ChargeLine } from '@/lib/recitalFee';
+import { EMAIL_MISMATCH_MSG, emailsMatch } from '@/lib/recitalEntryForm';
 import { RECITAL_MSG } from '@/lib/recitalPublic';
 import { checkPublicEventKey } from '../context';
 
@@ -93,13 +94,20 @@ export async function quoteEntryAction(
   return { ok: true, ...q };
 }
 
-/** 「送る」。受付の状態・中身・同じメール・控えのメール・照合は submitEntry の中（ここで重ねてやらない） */
-export async function submitEntryAction(s: EntrySubmission, pv: string | null): Promise<EntryActionResult> {
+/**
+ * 「送る」。受付の状態・中身・同じメール・控えのメール・照合は submitEntry の中（ここで重ねてやらない）。
+ * emailConfirm＝確認のためにもう一度入れたメール（2026-12-07 TARO）。画面を飛ばされても、合わなければここで止める。
+ * スタッフの代わりの申込（submitEntry を直接呼ぶ）には関わらない。
+ */
+export async function submitEntryAction(s: EntrySubmission, pv: string | null, emailConfirm: string): Promise<EntryActionResult> {
   if (!s || typeof s.eventKey !== 'string' || !(await checkPublicEventKey(s.eventKey, typeof pv === 'string' ? pv : null))) {
     return { ok: false, code: 'invalid', message: INVALID_PAGE };
   }
   if (!(await checkRateLimit(`bw6:submit:${await ip()}`, ...RECITAL_RATE.submit))) {
     return { ok: false, code: 'rate', message: RECITAL_MSG.rate };
+  }
+  if (!emailsMatch(s.contact?.email, emailConfirm)) {
+    return { ok: false, code: 'invalid', message: EMAIL_MISMATCH_MSG, fieldErrors: { 'contact.emailConfirm': EMAIL_MISMATCH_MSG } };
   }
   const r = await submitEntry(s);
   if (!r.ok) return r;

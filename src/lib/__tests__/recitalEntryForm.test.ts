@@ -1,13 +1,13 @@
 // src/lib/__tests__/recitalEntryForm.test.ts
 import { describe, it, expect } from 'vitest';
-import { toKatakana, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, workWeekdays, groupWorksByWeekday, prefixErrors, isBlankPerson, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
+import { toKatakana, emailsMatch, EMAIL_MISMATCH_MSG, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, workWeekdays, groupWorksByWeekday, prefixErrors, isBlankPerson, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
 
 const person = (over: Partial<DraftPerson> = {}): DraftPerson => ({
   tempId: 'p1', sameAsContact: false, lastName: '山田', firstName: '花子', lastKana: 'ヤマダ', firstKana: 'ハナコ',
   birthday: '2015-05-01', instaHandle: '', tshirtSize: null, works: { 1: 'in' }, ...over,
 });
 const draft = (people: DraftPerson[] = [person()]): EntryDraft => ({
-  contact: { lastName: '山田', firstName: '太郎', lastKana: 'ヤマダ', firstKana: 'タロウ', email: 'a@example.com', phone: '090-1234-5678' },
+  contact: { lastName: '山田', firstName: '太郎', lastKana: 'ヤマダ', firstKana: 'タロウ', email: 'a@example.com', emailConfirm: 'a@example.com', phone: '090-1234-5678' },
   people,
 });
 const ctx = { todayYmd: '2026-12-20', minSelfApplyAge: 18, maxWorks: 5 };
@@ -19,12 +19,37 @@ describe('カナ', () => {
 describe('画面1 連絡する人', () => {
   it('そろっていれば空', () => expect(entryStepErrors(1, draft(), 0, ctx)).toEqual({}));
   it('メールの形・電話のけた・カタカナ以外は止める', () => {
-    const d = draft(); d.contact.email = 'a@'; d.contact.phone = '0901'; d.contact.firstKana = 'たろう1';
+    const d = draft(); d.contact.email = 'a@'; d.contact.emailConfirm = 'a@'; d.contact.phone = '0901'; d.contact.firstKana = 'たろう1';
     expect(Object.keys(entryStepErrors(1, d, 0, ctx)).sort()).toEqual(['email', 'firstKana', 'phone']);
   });
   it('iPhone の全角の電話・メールでも通る', () => {
     const d = draft(); d.contact.phone = '０９０－１２３４－５６７８'; d.contact.email = ' Ａ@Example.com ';
     expect(entryStepErrors(1, d, 0, ctx)).toEqual({});
+  });
+  it('確認のメールが合わなければ止める（12/7 TARO）', () => {
+    const d = draft(); d.contact.emailConfirm = 'b@example.com';
+    expect(entryStepErrors(1, d, 0, ctx)).toEqual({ emailConfirm: EMAIL_MISMATCH_MSG });
+  });
+  it('確認のメールが空でも止める', () => {
+    const d = draft(); d.contact.emailConfirm = '';
+    expect(Object.keys(entryStepErrors(1, d, 0, ctx))).toEqual(['emailConfirm']);
+  });
+});
+
+describe('メールの2回入力（12/7 TARO）', () => {
+  it('前後の空白・大文字小文字・全角の違いは同じとみなす', () => {
+    expect(emailsMatch('a@example.com', '  A@Example.COM ')).toBe(true);
+    expect(emailsMatch('Ａ@example.com', 'a@example.com')).toBe(true);
+  });
+  it('1文字でも違えば合わない', () => {
+    expect(emailsMatch('a@example.com', 'a@example.co')).toBe(false);
+    expect(emailsMatch('a@example.com', 'a@exmaple.com')).toBe(false);
+  });
+  it('空・文字でない値は合わない', () => {
+    expect(emailsMatch('', '')).toBe(false);
+    expect(emailsMatch('  ', '  ')).toBe(false);
+    expect(emailsMatch('a@example.com', undefined)).toBe(false);
+    expect(emailsMatch(null, 'a@example.com')).toBe(false);
   });
 });
 
