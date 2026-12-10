@@ -1,6 +1,6 @@
 // BOOM DOJO 経費の入力と、運営メンバーに渡す収支ページのURL(スタッフ専用・/staff はproxyで保護)。
 import StaffPageHeader from '@/components/StaffPageHeader';
-import { getMoneyOverview, getShareToken, listBattleExpenses } from '@/lib/battleMoney';
+import { getMoneyOverview, getShareToken, listBattleExpenses, splitProfit } from '@/lib/battleMoney';
 import { PUBLIC_ORIGIN } from '@/lib/appOrigin';
 import { addExpenseAction, deleteExpenseAction, updateExpenseAction } from './actions';
 
@@ -26,7 +26,12 @@ export default async function BattleMoneyPage() {
           ) : (
             <p className="mt-1 text-sm text-rose-600">合言葉がまだありません（battle_share_tokens に1行入れてください）</p>
           )}
-          <p className="mt-2 text-sm">通算 売上 {yen(o.sales)} − 経費 {yen(o.cost)} ＝ <b>{yen(o.profit)}</b>（1人あたり {yen(o.perPerson)}）</p>
+          <div className="mt-2 space-y-0.5 text-sm">
+            {o.rounds.map((r) => (
+              <p key={r.eventKey}>{r.title.replace(/^BOOM DOJO\s*/, '')}：売上 {yen(r.sales)} − 経費 {yen(r.expenseTotal)} ＝ <b>{yen(r.profit)}</b>（1人あたり {yen(splitProfit(r.profit))}）</p>
+            ))}
+            <p className="text-slate-500">初期費用（スクールの持ち出し・分配に入れない）{yen(o.initialTotal)}</p>
+          </div>
         </section>
 
         <section className="rounded-lg border border-sand-200 bg-white p-4 text-slate-900">

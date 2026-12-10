@@ -1,6 +1,7 @@
 // 月1プチバトル(BOOM DOJO)の収支。売上は申込(battle_entries)から毎回計算し、経費は battle_expenses。
-// 分配の決まり(TARO 2026-11-20 運営グループ説明): 残った利益をスクール(BOOM)・HARUKI・KOSUKE で3等分。
-// 分配は「通算」(全回の売上−全回の経費−初期費用)で見る。赤字の回があっても通算で相殺する。
+// 分配の決まり(TARO 2026-11-20 運営グループ説明・12/10確認): 回ごとに、その回の売上−その回の経費の残りを
+// スクール(BOOM)・HARUKI・KOSUKE で3等分する(赤字の回は分配0)。
+// 初期費用(優勝ボード・幕など毎回使い回す物)はスクールの持ち出しで、分配の計算には入れない(表示だけする)。
 import { getAll, getOne, execute } from '@/lib/db';
 import { parseDivisionKeys, parseBattleDivisions } from '@/lib/battle';
 
