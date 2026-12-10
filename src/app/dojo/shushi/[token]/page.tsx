@@ -21,7 +21,7 @@ function ExpenseRows({ items }: { items: BattleExpense[] }) {
         <div key={x.id} className="flex items-baseline justify-between gap-3 py-1.5 text-[15px]">
           <span className="text-stone-200">
             {x.item}
-            {x.status === 'plan' && <span className="ml-2 rounded bg-stone-700 px-1.5 py-0.5 text-[11px] text-stone-300">予定</span>}
+            {x.status === 'plan' && <span className="ml-2 inline-block whitespace-nowrap rounded bg-stone-700 px-1.5 py-0.5 text-[11px] text-stone-300">予定</span>}
             {x.note && <span className="block text-xs text-stone-400">{x.note}</span>}
           </span>
           <span className="shrink-0 tabular-nums text-stone-100">{yen(x.amount)}</span>
