@@ -145,6 +145,15 @@ export default function Bf7StartedView({
               出場者一覧
             </Link>
           </div>
+          {/* オンライン配信は bf7_settings の stream_open で出す(売っていないときは出さない) */}
+          {settings.streamOpen && (
+            <Link
+              href="/bf7/stream"
+              className="flex h-12 w-full items-center justify-center rounded-2xl border-2 border-sky-500/60 bg-neutral-900 text-sm font-black text-sky-300 active:scale-[0.98]"
+            >
+              📡 オンライン配信チケット(遠方の方向け)
+            </Link>
+          )}
         </div>
         </div>
       </div>
@@ -190,6 +199,12 @@ export default function Bf7StartedView({
             大人 事前{yen(p.ticketAdultPrepaid)} / 当日{yen(p.ticketAdultOnsite)}
             <Sub>小学生{yen(p.ticketChild)}。未就学児と出場者本人は無料。</Sub>
           </Row>
+          {settings.streamOpen && (
+            <Row k="配信">
+              {yen(p.stream)}
+              <Sub>当日のライブ配信と、終了後のアーカイブ(1週間)。事前カード決済。</Sub>
+            </Row>
+          )}
           <Row k="締切">事前エントリー {formatJpDate(settings.entryDeadline)}まで</Row>
         </Card>
 

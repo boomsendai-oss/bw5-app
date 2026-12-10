@@ -1336,6 +1336,7 @@ export function getSchemaStatements(): InStatement[] {
       stream_key TEXT NOT NULL UNIQUE,
       email TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active',
+      event TEXT NOT NULL DEFAULT 'bf6',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,

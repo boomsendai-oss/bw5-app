@@ -86,3 +86,44 @@ export async function sendBf7OrderEmail(order: OwnBf7Order, editToken: string): 
     console.error('[bf7] order email failed', order.orderId, e instanceof Error ? e.message : e);
   }
 }
+
+/** 配信の視聴ページ(vol.7)。告知と同じ boomersfight.vercel.app で案内する */
+export const BF7_STREAM_WATCH_URL = `${BASE_URL}/bf7/stream/watch`;
+
+/**
+ * vol.7 オンライン配信の視聴キーのお知らせ(純関数・vitest対象)。
+ * vol.6の文面(buildStreamKeyEmail)と同じ中身で、回・日時・視聴ページだけ変える。
+ */
+export function buildBf7StreamKeyEmail(p: {
+  buyerName: string;
+  streamKey: string;
+  receiptNo: string;
+  archiveUntil: string;
+}): { subject: string; text: string } {
+  const subject = `【${TITLE}】オンライン配信視聴キーのお知らせ(${p.receiptNo})`;
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(p.archiveUntil)
+    ? `${Number(p.archiveUntil.slice(5, 7))}/${Number(p.archiveUntil.slice(8, 10))}まで`
+    : '1週間';
+  const text = [
+    `${p.buyerName} 様`,
+    '',
+    `${TITLE} オンライン配信チケットのご購入ありがとうございます。`,
+    'あなたの視聴キーはこちらです:',
+    '',
+    `■ 視聴キー: ${p.streamKey}`,
+    '',
+    '▼ 視聴ページ(当日はこちらから)',
+    BF7_STREAM_WATCH_URL,
+    '',
+    '・視聴ページでこの視聴キーを入力するだけでご覧いただけます',
+    '・ご家族など別の方に渡す場合は、この視聴キーをそのままお送りください(キーだけで視聴できます)',
+    '・1つのキーで同時に視聴できるのは1台までです(視聴をやめると約1分で別の端末から視聴できます)',
+    `・配信終了後も、同じキーでアーカイブをご覧いただけます(${until})`,
+    '・視聴者様の通信環境による視聴不良は返金対象外です',
+    '',
+    '日時: 2027年1月30日(土) 開演 13:30(予定)',
+    '',
+    'BOOM DANCE SCHOOL',
+  ].join('\n');
+  return { subject, text };
+}

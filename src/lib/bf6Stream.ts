@@ -16,9 +16,12 @@ function randomChunk(len: number): string {
   return out;
 }
 
-/** 視聴キーを生成する。例: BF6-7K2M-QWNP-83RV */
-export function generateStreamKey(): string {
-  return `BF6-${randomChunk(4)}-${randomChunk(4)}-${randomChunk(4)}`;
+/** 視聴キーの頭(どの回のキーか)。vol.7からイベントごとに分ける */
+export type StreamKeyPrefix = 'BF6' | 'BF7';
+
+/** 視聴キーを生成する。例: BF6-7K2M-QWNP-83RV / BF7-7K2M-QWNP-83RV */
+export function generateStreamKey(prefix: StreamKeyPrefix = 'BF6'): string {
+  return `${prefix}-${randomChunk(4)}-${randomChunk(4)}-${randomChunk(4)}`;
 }
 
 /** 入力ゆらぎ(小文字・全角・空白・ハイフン抜け)を吸収して正規形へ。 */
@@ -29,8 +32,8 @@ export function normalizeStreamKey(input: string): string {
     .replace(/[\s]/g, '')
     .toUpperCase();
   const compact = s.replace(/-/g, '');
-  if (/^BF6[2-9A-HJ-NP-Z]{12}$/.test(compact)) {
-    s = `BF6-${compact.slice(3, 7)}-${compact.slice(7, 11)}-${compact.slice(11, 15)}`;
+  if (/^BF[67][2-9A-HJ-NP-Z]{12}$/.test(compact)) {
+    s = `${compact.slice(0, 3)}-${compact.slice(3, 7)}-${compact.slice(7, 11)}-${compact.slice(11, 15)}`;
   }
   return s;
 }

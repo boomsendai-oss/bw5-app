@@ -16,6 +16,12 @@ const SESSION_TTL_SEC = 60;
 // 早めにログインした視聴者がイベント中に切れないよう12時間(OPEN前〜CLOSE後を余裕で覆う)
 const PLAYBACK_TOKEN_TTL_SEC = 12 * 60 * 60;
 
+/**
+ * 視聴キーがどの回のものか。Cloudflareのライブ入力は回をまたいで使い回すので、
+ * vol.6のキーでvol.7が見られないよう、ログインは必ず回を指定して照合する(2026-12-10)。
+ */
+export type StreamEvent = 'bf6' | 'bf7';
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -49,16 +55,25 @@ export async function getBf6StreamConfig(): Promise<Bf6StreamConfig> {
  * 注文に対する視聴キーを発行する(冪等: 既に必要枚数あれば再発行しない)。
  * Webhookの再送で呼ばれても増殖しない。
  */
-export async function issueBf6StreamKeys(orderId: number, email: string, qty: number): Promise<string[]> {
-  const existing = await getAll('SELECT stream_key FROM bf_stream_keys WHERE order_id = ? ORDER BY id', [orderId]);
+export async function issueBf6StreamKeys(
+  orderId: number,
+  email: string,
+  qty: number,
+  event: StreamEvent = 'bf6'
+): Promise<string[]> {
+  // order_id は回ごとの注文番号(bf6_orders / bf7_orders)なので、event とセットで見る
+  const existing = await getAll('SELECT stream_key FROM bf_stream_keys WHERE order_id = ? AND event = ? ORDER BY id', [
+    orderId,
+    event,
+  ]);
   const keys = existing.map((r) => String(r.stream_key));
   const now = nowIso();
   while (keys.length < qty) {
-    const key = generateStreamKey();
+    const key = generateStreamKey(event === 'bf7' ? 'BF7' : 'BF6');
     try {
       await execute(
-        'INSERT INTO bf_stream_keys (order_id, stream_key, email, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [orderId, key, email, 'active', now, now]
+        'INSERT INTO bf_stream_keys (order_id, stream_key, email, status, event, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [orderId, key, email, 'active', event, now, now]
       );
       keys.push(key);
     } catch {
@@ -101,13 +116,18 @@ export type StreamLoginResult =
 export async function streamLogin(
   normalizedKey: string,
   sessionId: string,
-  userAgent: string
+  userAgent: string,
+  event: StreamEvent = 'bf6',
+  /** 回ごとのライブ入力(空なら bf_settings の cf_live_input_uid)。前の回の録画が見えないよう回で分ける */
+  liveInputUidOverride = ''
 ): Promise<StreamLoginResult> {
-  const cfg = await getBf6StreamConfig();
+  const base = await getBf6StreamConfig();
+  const cfg = liveInputUidOverride ? { ...base, liveInputUid: liveInputUidOverride } : base;
   if (!cfg.liveInputUid || !cfg.customerCode) return { ok: false, reason: 'not_ready' };
 
-  const row = await getOne("SELECT * FROM bf_stream_keys WHERE stream_key = ? AND status = 'active'", [
+  const row = await getOne("SELECT * FROM bf_stream_keys WHERE stream_key = ? AND status = 'active' AND event = ?", [
     normalizedKey,
+    event,
   ]);
   if (!row) {
     console.warn('[bf6] stream login failed. key digest:', streamKeyDigest(normalizedKey));
@@ -172,9 +192,14 @@ export async function getBf6ScreenStreamSrc(): Promise<string | null> {
 export type StreamHeartbeatResult = { ok: true } | { ok: false; reason: 'taken' | 'invalid' };
 
 /** 視聴中の生存通知(20秒ごと)。別端末に乗っ取られていたら taken を返す。 */
-export async function streamHeartbeat(normalizedKey: string, sessionId: string): Promise<StreamHeartbeatResult> {
-  const row = await getOne("SELECT id FROM bf_stream_keys WHERE stream_key = ? AND status = 'active'", [
+export async function streamHeartbeat(
+  normalizedKey: string,
+  sessionId: string,
+  event: StreamEvent = 'bf6'
+): Promise<StreamHeartbeatResult> {
+  const row = await getOne("SELECT id FROM bf_stream_keys WHERE stream_key = ? AND status = 'active' AND event = ?", [
     normalizedKey,
+    event,
   ]);
   if (!row) return { ok: false, reason: 'invalid' };
   const session = await getOne('SELECT session_id FROM bf_stream_sessions WHERE key_id = ?', [Number(row.id)]);
@@ -218,14 +243,20 @@ export function deviceLabel(ua: string): string {
  * ⚠️ 数えるのは「端末」であって人数ではない。1つのキーで同時1端末なので、
  *    家族が同じ画面を4人で見ていても1と数える。
  */
-export async function listBf6StreamViewers(now: number = Date.now()): Promise<StreamViewer[]> {
+export async function listBf6StreamViewers(
+  now: number = Date.now(),
+  event: StreamEvent = 'bf6'
+): Promise<StreamViewer[]> {
+  // 購入者名は回ごとの注文表から引く(vol.6=bf_orders / vol.7=bf7_orders)
+  const ordersTable = event === 'bf7' ? 'bf7_orders' : 'bf_orders';
   const rows = await getAll(
     `SELECT k.id, k.email, o.buyer_name, s.last_seen_at, s.user_agent
        FROM bf_stream_keys k
-       LEFT JOIN bf_orders o ON o.id = k.order_id
+       LEFT JOIN ${ordersTable} o ON o.id = k.order_id
        LEFT JOIN bf_stream_sessions s ON s.key_id = k.id
-      WHERE k.status = 'active'
-      ORDER BY k.id`
+      WHERE k.status = 'active' AND k.event = ?
+      ORDER BY k.id`,
+    [event]
   ).catch(() => []);
   return rows.map((r) => {
     const seen = r.last_seen_at === null || r.last_seen_at === undefined ? null : Number(r.last_seen_at);

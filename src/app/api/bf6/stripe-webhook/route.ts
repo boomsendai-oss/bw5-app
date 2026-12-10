@@ -16,6 +16,7 @@ import { sendPartyOrderEmail } from '@/lib/partyEmail';
 import { parseBf7WebhookEvent } from '@/lib/bf7Stripe';
 import { applyBf7WebhookEvent } from '@/lib/bf7EntryDb';
 import { sendBf7OrderEmail } from '@/lib/bf7Email';
+import { handleBf7StreamPurchase } from '@/lib/bf7StreamDb';
 import { parseBf7WsWebhookEvent } from '@/lib/bf7WorkshopStripe';
 import { applyBf7WsWebhookEvent } from '@/lib/bf7WorkshopDb';
 import { buildBf7WsEmail } from '@/lib/bf7Workshop';
@@ -172,6 +173,8 @@ export async function POST(req: NextRequest) {
       if (r.status === 'paid') {
         if (r.amountMismatch) console.error('[bf7] amount mismatch on order', bf7Ev.orderId, 'stripe:', bf7Ev.amountTotal);
         await sendBf7OrderEmail(r.order, r.editToken);
+        // 配信チケットを含む注文なら視聴キーを発行して送る(冪等: 再送でも増えない)
+        await handleBf7StreamPurchase(r.order);
       } else if (r.status === 'order_not_found') {
         console.error('[bf7] webhook order not found. order:', bf7Ev.orderId);
       }
