@@ -7,7 +7,7 @@ import type { MoneySummary } from '@/lib/recital';
 
 export type MailKind = 'receipt' | 'change' | 'complete' | 'extra_complete' | 'remaining' | 'resend_url' | 'bank_guide'
   | 'pay_guide' | 'maybe_notice' | 'pay_request' | 'pay_remind' | 'bank_unconfirmed' | 'weekly_summary' | 'patrol_failed'
-  | 'instructor_weekly' | 'instructor_due';
+  | 'instructor_weekly' | 'instructor_due' | 'school_change';
 /** イントラ宛の2つ（段階2 Task 24。設計書 7-3「イントラ宛の自動メールは、その段階で作るときに足す」） */
 export type InstructorMailKind = 'instructor_weekly' | 'instructor_due';
 export type MailVia = 'card' | 'bank' | 'cash' | 'adjust';
@@ -46,6 +46,26 @@ export type RecitalMailData = {
   maybeList?: string[]; // 「（出る人の名前）：（作品の名前）」の行（1人1行・作品は「、」でつなぐ）
   passedOnLabel?: string; // 決めないと出ない扱いになる日（締切の日の次の日）'2月1日（月）'
   mocchinLine?: boolean; // MOCCHIN にも出る世帯（段階2 Task 22 の印＝生きている人に source='mocchin' の「出る」）
+  // スクールの都合の取りやめ・合同のお知らせ（school_change。12/7 TARO）
+  school?: SchoolChangeMail;
+};
+
+/**
+ * スクールの都合の取りやめ・合同のメールの材料（recitalMail.ts の buildMailData が、記録 works_drop／works_merge から作る）。
+ * works：取りやめは1つ、合同は［止めた作品, 残る作品］（見せる名前）。names：取りやめは、その作品に出る予定だった人／合同は、両方に申し込んでいた人。
+ * needChoice：合計が変わり、まだ選んでいない（選んでほしいことの段を出す）。refundAmount：返事待ちの返す分（0＝払っていない・差額なし）。
+ * canMove：今マイページで作品を足せる（締切の前）。bankLater：振込を選んでいて残りがある（ご案内は選んだあとに出す、の1行）。
+ */
+export type SchoolChangeMail = {
+  kind: 'drop' | 'merge';
+  works: string[];
+  names: string[];
+  totalBefore: number;
+  totalAfter: number;
+  needChoice: boolean;
+  refundAmount: number;
+  canMove: boolean;
+  bankLater: boolean;
 };
 
 const SUBJECT_HEAD = '【BOOM】BW6';
@@ -428,6 +448,56 @@ function maybeNoticeText(d: RecitalMailData): string[] {
   ];
 }
 
+/**
+ * スクールの都合の取りやめ・合同のお知らせ（12/7 TARO）。公式LINEの一言の代わりに、この1通に、何が変わったか・お詫び（取りやめだけ）・
+ * 変わったあとの金額・選んでほしいこと（ほかの作品へ移る／返金を受ける。払っていない世帯は「このまま続ける」）とその選び方をまとめる。
+ * 文の決まり（12/2 TARO）：取りやめ＝「（作品）での出演は、スクールの都合により、見送る形となりました。」＋お詫び。
+ * 合同＝お詫びなし「1つの作品として発表することになりました。」。合計が変わらない世帯には選ぶことの段を出さない（お知らせだけ）。
+ */
+function schoolChangeText(d: RecitalMailData): string[] {
+  const x = d.school ?? { kind: 'drop' as const, works: [], names: [], totalBefore: d.m.total, totalAfter: d.m.total, needChoice: false, refundAmount: 0, canMove: false, bankLater: false };
+  const lines = [...head(d)];
+  if (x.kind === 'drop') {
+    lines.push(`${x.works.join('と')}での出演は、スクールの都合により、見送る形となりました。`, 'ご迷惑をおかけし、誠に申し訳ございません。');
+  } else {
+    lines.push(`${x.works.join('と')}は、1つの作品として発表することになりました。`);
+    lines.push(
+      x.names.length > 0
+        ? '両方にお申し込みの方は、出演する作品が1つになります。'
+        : `お申し込みの作品は、${x.works[x.works.length - 1] ?? ''}として発表いたします。`,
+    );
+  }
+  lines.push('', `■ 整理番号　${d.refCode}`);
+  if (x.names.length > 0) lines.push(x.kind === 'drop' ? '■ 対象の方' : '■ 両方にお申し込みの方', ...x.names.map((n) => `　${n}`));
+  const changed = x.totalBefore !== x.totalAfter;
+  lines.push(changed ? `■ 金額　${yen(x.totalBefore)} → ${yen(x.totalAfter)}` : `■ 金額　${yen(x.totalAfter)}（変更はございません）`);
+  const until = x.canMove ? `${d.changeCloseLabel}までに、` : '';
+  const moveLine = x.canMove ? '・ほかの作品に出演する' : '・ほかの作品に出演する（公式LINEでお知らせください）';
+  if (x.needChoice) {
+    lines.push('■ お選びいただきたいこと');
+    if (x.refundAmount > 0) {
+      lines.push(
+        `　お支払い済みの金額のうち、${yen(x.refundAmount)}が差額となります。`,
+        `　次のどちらかを、${until}マイページからお選びください。`,
+        `　${moveLine}（差額は、追加する作品の分に充てます）`,
+        `　・差額の ${yen(x.refundAmount)}のご返金を受ける（ご返金の方法は、公式LINEでご連絡いたします）`,
+      );
+    } else {
+      lines.push(
+        `　次のどちらかを、${until}マイページからお選びください。`,
+        `　${moveLine}`,
+        `　・このまま、新しい金額（${yen(x.totalAfter)}）でお申し込みを続ける`,
+      );
+      if (x.bankLater) lines.push('　お振込みのご案内は、お選びいただいたあとに、新しい金額でお送りいたします。');
+    }
+    if (x.canMove) lines.push('　ほかの作品に出演される場合は、マイページの「出演作品の追加・取り消し」から作品を追加してください。');
+  } else if (x.kind === 'drop' && x.canMove) {
+    lines.push(`■ ほかの作品への出演をご希望の場合は、${until}マイページから追加いただけます。`);
+  }
+  lines.push(...mypageBlock(d, false), ...foot());
+  return lines;
+}
+
 /** URL の送り直し：見本どおり頭を付けず、URL の1行と最後の1行だけ（04 4-2） */
 function resendUrlText(d: RecitalMailData): string[] {
   return [`マイページは、こちらからご覧いただけます。${d.myUrl}`, LAST_LINE];
@@ -489,6 +559,10 @@ export function buildRecitalMail(kind: MailKind, d: RecitalMailData): { subject:
     case 'maybe_notice':
       subject = `${SUBJECT_HEAD} 検討中の作品について（${no}）`;
       lines = maybeNoticeText(d);
+      break;
+    case 'school_change':
+      subject = `${SUBJECT_HEAD} 出演作品の変更について（${no}）`;
+      lines = schoolChangeText(d);
       break;
     case 'patrol_failed':
       throw new Error('recital_mail:not_built');

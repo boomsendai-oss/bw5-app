@@ -14,6 +14,7 @@ import { getRecitalSettings, logChangeTx, readMoneyViewTx } from '@/lib/recitalD
 import { recomputeChargesTx } from '@/lib/recitalEntryDb';
 import { afterMoneyChanged, cancelRefund, createRefundTx, insertPaymentTx } from '@/lib/recitalMoneyDb';
 import { passedDue } from '@/lib/recitalRemind';
+import { REASON_SWAP_CHOSEN, markChoiceIfSettledTx, releaseBankGuide } from '@/lib/recitalSchoolChoice';
 
 type OpsCode = 'bad_input' | 'not_active' | 'not_todo' | 'waiting' | 'not_waiting';
 
@@ -265,7 +266,7 @@ export async function recordRefundDone(
   return { paymentId: r.paymentId };
 }
 
-export const REASON_SWAP_CHOSEN = '入れ替えを選んだ';
+export { REASON_SWAP_CHOSEN };
 
 /**
  * 家庭の返事を待っている返す分（スクールの都合の4番・R-107）に、家庭の返事を入れる（段階2 Task 21）。
@@ -273,11 +274,13 @@ export const REASON_SWAP_CHOSEN = '入れ替えを選んだ';
  * 家庭が選んだ作品はスタッフが「代わりに直す」で足す）。refund（返金）＝waiting_reply を 0 にするだけ（返したら「返金を記録」）。
  * todo で waiting_reply=1 の返す分だけ（ちがえば not_waiting。確かめは書き込みの中）。まとめた世帯は not_active。メールは送らない。
  * 返金を選んだ記録は refund_chosen（after は { refundId } だけ）。
+ * 12/7 TARO：その世帯の返事待ちがこれで無くなったら、家庭が選び終えたとして選んだ印（school_choice）を書き、書き込みのあとで
+ * afterMoneyChanged(id, 'total')（選び終わるまで止めていたお振込みのご案内を、要る世帯にだけ出す）。
  */
 export async function resolveWaitingRefund(refundId: number, choice: 'swap' | 'refund', staffName: string): Promise<void> {
   if (!isId(refundId) || (choice !== 'swap' && choice !== 'refund') || !isStaff(staffName)) fail('bad_input');
   if (choice === 'refund') {
-    await withWriteTx(async (tx) => {
+    const hid = await withWriteTx(async (tx) => {
       const [rf] = await rowsOf(tx, 'SELECT household_id, status, waiting_reply FROM recital_refunds WHERE id = ?', [refundId]);
       if (!rf) fail('bad_input');
       const h = await activeHouseholdTx(tx, Number(rf.household_id));
@@ -285,16 +288,23 @@ export async function resolveWaitingRefund(refundId: number, choice: 'swap' | 'r
       const up = await tx.execute({ sql: "UPDATE recital_refunds SET waiting_reply = 0 WHERE id = ? AND status = 'todo' AND waiting_reply = 1", args: [refundId] });
       if (up.rowsAffected !== 1) fail('not_waiting');
       await logChangeTx(tx, { eventKey: h.eventKey, householdId: Number(rf.household_id), action: 'refund_chosen', actor: staffName, after: { refundId } });
+      await markChoiceIfSettledTx(tx, Number(rf.household_id), h.eventKey, 'refund', staffName);
+      return Number(rf.household_id);
     });
+    await releaseBankGuide(hid);
     return;
   }
   // 入れ替え：段階1の取り消し（記録 refund_cancelled・afterMoneyChanged は中）。同じ書き込みの中で、まだ返事待ちかを読み直してから取り消す
+  let swapHid: number | null = null;
   await cancelRefund(refundId, REASON_SWAP_CHOSEN, staffName, {
     guardTx: async (tx, row) => {
-      await activeHouseholdTx(tx, row.householdId);
+      const h = await activeHouseholdTx(tx, row.householdId);
       if (row.waitingReply !== 1) fail('not_waiting');
+      await markChoiceIfSettledTx(tx, row.householdId, h.eventKey, 'swap', staffName, refundId);
+      swapHid = row.householdId;
     },
   });
+  if (swapHid !== null) await releaseBankGuide(swapHid);
 }
 
 /** 返す分を作る（しくみの6番・K217）。お支払いずみの分まで（こえると recital_money:over_overpaid）。メールは送らない */

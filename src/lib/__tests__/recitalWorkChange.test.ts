@@ -1,8 +1,8 @@
 // BW6 発表会（段階2 Task 21）スクールの都合の取りやめ・合同の純関数の試験。
-// 返す額は段階1の refundForDecrease を使う（同じ式をここに書かない）。家庭への一言は設計書 3486行・7-9（4549〜4555行）。
+// 返す額は段階1の refundForDecrease を使う（同じ式をここに書かない）。家庭へのお知らせはメール（12/7 TARO。文の試験は recitalEmail.test.ts）。
 import { describe, it, expect } from 'vitest';
 import { refundForDecrease } from '../recitalMoneyDb';
-import { mergeWithdrawReason, sameFeeTerms, schoolDropNotice, schoolDropReason, schoolMergeReason } from '../recitalWorkChange';
+import { SCHOOL_CHANGE_LINE_NUDGE, mergeWithdrawReason, sameFeeTerms, schoolDropReason, schoolMergeReason } from '../recitalWorkChange';
 
 describe('返す額（refundForDecrease）', () => {
   it('refundForDecrease を使った返す額：35,500 → 32,500 で 3,000（設計書 5-7 の例）', () => {
@@ -40,32 +40,8 @@ describe('合同の決まり', () => {
   });
 });
 
-describe('schoolDropNotice', () => {
-  it('合同・払う前の世帯：お詫びなし・1つの作品として発表', () => {
-    expect(schoolDropNotice({ kind: 'merge', works: ['キッズAクラス', 'キッズBクラス'], paid: false })).toBe(
-      'いつもありがとうございます。\n'
-        + 'キッズAクラスとキッズBクラスは、1つの作品として発表することになりました。\n'
-        + '両方にお申し込みの方は、出演する作品が1つになります。\n'
-        + 'ほかの作品への変更をご希望の場合は、このLINEでお知らせください。',
-    );
-  });
-  it('合同・払った世帯：返金の1行が変更の1行の前に入る', () => {
-    expect(schoolDropNotice({ kind: 'merge', works: ['キッズAクラス', 'キッズBクラス'], paid: true })).toBe(
-      'いつもありがとうございます。\n'
-        + 'キッズAクラスとキッズBクラスは、1つの作品として発表することになりました。\n'
-        + '両方にお申し込みの方は、出演する作品が1つになります。\n'
-        + '1作品分のご返金もお選びいただけます。\n'
-        + 'ほかの作品への変更をご希望の場合は、このLINEでお知らせください。',
-    );
-  });
-  it('取りやめ：出演を見送る形とお詫び。払った世帯にだけ返金の1行', () => {
-    expect(schoolDropNotice({ kind: 'drop', works: ['キッズAクラス'], paid: false })).toBe(
-      'いつもありがとうございます。\n'
-        + 'キッズAクラスでの出演は、スクールの都合により、見送る形となりました。\n'
-        + 'ご迷惑をおかけし、申し訳ありません。\n'
-        + '\n'
-        + 'ほかの作品への変更をご希望の場合は、このLINEでお知らせください。',
-    );
-    expect(schoolDropNotice({ kind: 'drop', works: ['キッズAクラス'], paid: true })).toMatch(/\n1作品分のご返金もお選びいただけます。$/);
+describe('公式LINEの声かけ（12/7 TARO）', () => {
+  it('メールを読んでいない家庭への短い文。作品の名前・金額は書かない（中身はメール）', () => {
+    expect(SCHOOL_CHANGE_LINE_NUDGE).toBe('スクールの都合による作品の変更について、メールでご案内をお送りしています。お手数ですが、ご確認ください。');
   });
 });

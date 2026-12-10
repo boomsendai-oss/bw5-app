@@ -8,6 +8,7 @@ import {
 } from '@/lib/recitalFamilyDb';
 import { isTokenShape, requireHouseholdByToken } from '@/lib/recitalGuard';
 import { setMocchinBirthday } from '@/lib/recitalMocchinDb';
+import { resolveSchoolChoice } from '@/lib/recitalSchoolChoice';
 import { parseYenInput } from '@/lib/recitalMyPage';
 import {
   BANK_TOLD_NAME_MAX, CARD_CHECKING_TEXT, RecitalPayError, chooseBankTransfer, markBankTold, startCardPayment, type BankChooseResult, type CardPayResult,
@@ -213,5 +214,32 @@ export async function setMocchinBirthdayAction(token: string, personId: number, 
   } catch (e) {
     console.error('[recital] 生年月日を入れられませんでした', e instanceof Error ? e.message.slice(0, 60) : 'unknown');
     return { ok: false };
+  }
+}
+
+// ---------- スクールの都合の変更のあと、選ぶ（12/7 TARO） ----------
+
+const SCHOOL_CHOICE_ERRORS = {
+  not_active: 'お申し込みが見つかりません',
+  not_pending: 'すでにお選びいただいております。画面を再読み込みしてください。',
+  no_refund: 'すでにお選びいただいております。画面を再読み込みしてください。',
+  has_refund: 'ご返金をお受けになるか、ほかの作品をお選びください。',
+} as const;
+
+/**
+ * 「返金を受ける」（refund）／「このまま続ける」（keep）。決まり（選ぶのを待っているか・返事待ちの返す分の有無）は resolveSchoolChoice の中。
+ * 選び終わったら、振込を選んでいて残りがある世帯にだけ、新しい金額のお振込みのご案内が出る（中の afterMoneyChanged）。
+ * 「ほかの作品へ移る」は、ここでなく作品を足す（saveWorkEditsAction）で選ぶ。
+ */
+export async function chooseSchoolAction(token: string, choice: 'refund' | 'keep'): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!isTokenShape(token) || (choice !== 'refund' && choice !== 'keep')) return { ok: false, message: SCHOOL_CHOICE_ERRORS.not_active };
+  const d = await requireHouseholdByToken(token);
+  if (!d || d.household.status !== 'active') return { ok: false, message: SCHOOL_CHOICE_ERRORS.not_active };
+  try {
+    const r = await resolveSchoolChoice(Number(d.household.id), choice, 'family');
+    return r.ok ? { ok: true } : { ok: false, message: SCHOOL_CHOICE_ERRORS[r.code] };
+  } catch (e) {
+    console.error(`[recital] スクールの都合の変更の選択を受けられませんでした household=${d.household.id}`, e instanceof Error ? e.message : String(e));
+    return { ok: false, message: '処理できませんでした。もう一度お試しください。' };
   }
 }

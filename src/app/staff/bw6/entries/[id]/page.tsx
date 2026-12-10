@@ -26,7 +26,7 @@ import {
 } from '../../labels';
 import CancelPaymentButton from './CancelPaymentButton';
 import MailBouncedButton from './MailBouncedButton';
-import CopyButtons, { SchoolNoticeCopy } from './CopyButtons';
+import CopyButtons, { SchoolKeepButton, SchoolNoticeCopy } from './CopyButtons';
 import HouseholdEditor from './HouseholdEditor';
 import type { CastValue, EditorContact, EditorPerson } from './editorModel';
 import FeeClassPanel, { type AdjustRow, type FeePanelPerson } from './FeeClassPanel';
@@ -364,16 +364,23 @@ export default async function StaffBw6HouseholdPage({ params }: { params: Promis
           )}
         </Section>
 
-        {schoolNotices.length > 0 && (
-          <Section title="スクールの都合の一言（公式LINEに貼る）">
-            <ul className="space-y-4">
-              {schoolNotices.map((n) => (
+        {schoolNotices.notices.length > 0 && (
+          <Section title="スクールの都合の作品の変更">
+            <ul className="mb-3 space-y-1 text-sm text-navy-700">
+              {schoolNotices.notices.map((n) => (
                 <li key={n.changeId}>
-                  <p className="mb-1 text-xs text-sand-700">{jstAt(n.createdAt)} の{n.kind === 'merge' ? '合同' : '取りやめ'}</p>
-                  <SchoolNoticeCopy text={n.text} />
+                  {jstAt(n.createdAt)} の{n.kind === 'merge' ? '合同' : '取りやめ'}（{n.works.join('→')}）。家庭へはメール「スクールの都合の作品の変更」で知らせています（下の「送ったメール」）。
                 </li>
               ))}
             </ul>
+            {schoolNotices.pending ? (
+              <div className="mb-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-navy-700">
+                <p className="font-bold">家庭が選ぶのを待っています。お振込みのご案内は、選び終わるまで出ません。</p>
+                {h.status === 'active' && !d.refunds.some((r) => r.status === 'todo' && Number(r.waiting_reply) === 1) && <SchoolKeepButton householdId={h.id} />}
+              </div>
+            ) : null}
+            <p className="mb-1 text-xs text-sand-700">メールを読んでいない家庭への声かけ（公式LINEに貼る）</p>
+            <SchoolNoticeCopy text={schoolNotices.notices[0].text} />
           </Section>
         )}
 
