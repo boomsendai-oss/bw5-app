@@ -106,7 +106,7 @@ describe('申込フォームの Server Actions は、画面から来た eventKey
     const countBefore = await core.getAll("SELECT id FROM recital_households WHERE event_key LIKE 't-entrypub%'");
     for (const [ev, pv] of forged) {
       const sub = seed.entryFor(ev, 'b'.repeat(32), [{ firstName: '偽子', firstKana: 'ニセコ', birthday: '2015-06-01', works: [{ workId: w.W01, status: 'in' }] }], { email: 'forged@example.com', phone: '09000000099' });
-      expect(await actions.submitEntryAction(sub, pv)).toEqual({ ok: false, code: 'invalid', message: 'このページからは送信できません。' });
+      expect(await actions.submitEntryAction(sub, pv, sub.contact.email)).toEqual({ ok: false, code: 'invalid', message: 'このページからは送信できません。' });
       expect(await actions.precheckEntryAction(ev, pv, { email: 'a@example.com', phone: '', people: [] })).toMatchObject({ ok: false, code: 'invalid' });
       expect(await actions.quoteEntryAction(ev, pv, quotePeople)).toMatchObject({ ok: false, code: 'invalid' });
     }
@@ -157,7 +157,20 @@ describe('申込フォームの Server Actions は、画面から来た eventKey
     const actions = await import('@/app/bw6/entry/actions');
     const { recitalPreviewKey } = await import('../recitalPreview');
     const sub = seed.entryFor(EV, 'c'.repeat(32), [{ firstName: '三郎', firstKana: 'サブロウ', birthday: '2013-07-07', works: [{ workId: w.W05, status: 'in' }] }], { email: 'gate@example.com', phone: '09000000077' });
-    const r = await actions.submitEntryAction(sub, recitalPreviewKey(EV));
+    const r = await actions.submitEntryAction(sub, recitalPreviewKey(EV), ' GATE@example.com ');
     expect(r.ok && r.gate).toBe('open');
+  });
+
+  it('確認のメールが合わなければ、画面を飛ばされても送らない（12/7 TARO）', async () => {
+    const actions = await import('@/app/bw6/entry/actions');
+    const { recitalPreviewKey } = await import('../recitalPreview');
+    const pv = recitalPreviewKey(EV);
+    const sub = seed.entryFor(EV, 'd'.repeat(32), [{ firstName: '四郎', firstKana: 'シロウ', birthday: '2013-08-08', works: [{ workId: w.W05, status: 'in' }] }], { email: 'mismatch@example.com', phone: '09000000066' });
+    const countBefore = (await core.getAll('SELECT id FROM recital_households WHERE event_key = ?', [EV])).length;
+    const msg = 'メールアドレスが一致しません。もう一度お確かめください。';
+    for (const confirm of ['mismatch@exmaple.com', '', undefined as unknown as string]) {
+      expect(await actions.submitEntryAction(sub, pv, confirm)).toEqual({ ok: false, code: 'invalid', message: msg, fieldErrors: { 'contact.emailConfirm': msg } });
+    }
+    expect((await core.getAll('SELECT id FROM recital_households WHERE event_key = ?', [EV])).length).toBe(countBefore);
   });
 });

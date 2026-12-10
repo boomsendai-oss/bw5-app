@@ -13,6 +13,8 @@ import { RECITAL_MSG, jpDate, slashDate, slashDateTime, yenJa } from '@/lib/reci
 import {
   doneScreen,
   draftToSubmission,
+  EMAIL_MISMATCH_MSG,
+  emailsMatch,
   entryStepErrors,
   groupWorksByWeekday,
   isBlankPerson,
@@ -76,7 +78,7 @@ function newPerson(): DraftPerson {
 }
 
 const emptyDraft = (): EntryDraft => ({
-  contact: { lastName: '', firstName: '', lastKana: '', firstKana: '', email: '', phone: '' },
+  contact: { lastName: '', firstName: '', lastKana: '', firstKana: '', email: '', emailConfirm: '', phone: '' },
   people: [],
 });
 
@@ -91,7 +93,7 @@ function personName(d: EntryDraft, p: DraftPerson): string {
 /** サーバの欄の名前 → 家庭に見せる言葉（invalid の fieldErrors を画面6 に並べる時） */
 function fieldLabel(key: string, d: EntryDraft): string {
   const map: Record<string, string> = {
-    lastName: '姓', firstName: '名', lastKana: 'セイ', firstKana: 'メイ', email: 'メールアドレス', phone: '電話番号',
+    lastName: '姓', firstName: '名', lastKana: 'セイ', firstKana: 'メイ', email: 'メールアドレス', emailConfirm: 'メールアドレス（確認）', phone: '電話番号',
     birthday: '生年月日', isContact: '「連絡先の方と同じ」', tshirtSize: 'Tシャツのサイズ', works: '作品', category: '区分',
   };
   if (key === 'consentAccepted') return '同意';
@@ -244,6 +246,18 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
 
   // ---------- 書きかえ ----------
   const setContact = (k: keyof EntryDraft['contact'], v: string) => setDraft((d) => ({ ...d, contact: { ...d.contact, [k]: v } }));
+  /** 確認のメールが合ったら、「一致しません」の文を消す（画面の文・サーバから返った文の両方） */
+  const clearConfirmErr = (email: string, confirm: string) => {
+    if (!emailsMatch(email, confirm)) return;
+    const drop = (x: Record<string, string>) => {
+      if (!('contact.emailConfirm' in x)) return x;
+      const rest = { ...x };
+      delete rest['contact.emailConfirm'];
+      return rest;
+    };
+    setErrors(drop);
+    setServerErrors(drop);
+  };
   const updatePerson = (idx: number, fn: (p: DraftPerson) => DraftPerson) =>
     setDraft((d) => ({ ...d, people: d.people.map((p, i) => (i === idx ? fn(p) : p)) }));
   const go = (s: Step, pi?: number) => {
@@ -297,6 +311,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
 
   function otherEmail() {
     setContact('email', '');
+    setContact('emailConfirm', '');
     setSameEmailStop(false);
     go(1);
   }
@@ -366,7 +381,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         ...d,
         contact: {
           lastName: '試し', firstName: '花子', lastKana: 'タメシ', firstKana: 'ハナコ',
-          email: `sample+${rnd}@example.com`, phone: `090${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
+          email: `sample+${rnd}@example.com`, emailConfirm: `sample+${rnd}@example.com`, phone: `090${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
         },
       }));
     } else if (step === 2) {
@@ -434,7 +449,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
       if (stop) return;
 
       const sub = draftToSubmission(draft, { eventKey, submitKey, confirmNotFamily, confirmSamePerson, consentAccepted: chkRefund && chkOthers, tshirtOn: hasTshirt });
-      const r = await submitEntryAction(sub, pv);
+      const r = await submitEntryAction(sub, pv, draft.contact.emailConfirm);
       if (r.ok) {
         finished = true;
         try { localStorage.removeItem(storageKey); } catch { /* 消せなくても進む */ }
@@ -580,7 +595,21 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           </Field>
         </div>
         <Field label="メールアドレス" error={err('contact.email')}>
-          <input type="email" inputMode="email" autoComplete="email" className={RECITAL_INPUT_CLS} value={c.email} onChange={(e) => { setContact('email', e.target.value); setSameEmailStop(false); }} />
+          <input type="email" inputMode="email" autoComplete="email" className={RECITAL_INPUT_CLS} value={c.email} onChange={(e) => { setContact('email', e.target.value); setSameEmailStop(false); clearConfirmErr(e.target.value, c.emailConfirm); }} />
+        </Field>
+        {/* 12/7 TARO：入力ミスを防ぐため2回入れてもらう。貼り付けは止めない（止めると使いにくい） */}
+        <Field label="メールアドレス（確認）" hint="確認のため、もう一度入力してください" error={err('contact.emailConfirm')}>
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            className={RECITAL_INPUT_CLS}
+            value={c.emailConfirm}
+            onChange={(e) => { setContact('emailConfirm', e.target.value); setSameEmailStop(false); clearConfirmErr(c.email, e.target.value); }}
+            onBlur={(e) => {
+              if (e.target.value.trim() !== '' && !emailsMatch(c.email, e.target.value)) setErrors((x) => ({ ...x, 'contact.emailConfirm': EMAIL_MISMATCH_MSG }));
+            }}
+          />
         </Field>
         <Field label="電話番号" hint="本番当日に連絡のつく番号" error={err('contact.phone')}>
           <input type="tel" inputMode="tel" autoComplete="tel" className={RECITAL_INPUT_CLS} value={c.phone} onChange={(e) => setContact('phone', e.target.value)} />
@@ -930,7 +959,10 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             <button type="button" className={btnSmall} onClick={() => go(1)}>直す</button>
           </div>
           <p className="text-sm">{c.lastName} {c.firstName}（{toKatakana(c.lastKana)} {toKatakana(c.firstKana)}）</p>
-          <p className="break-all text-xl font-bold">{c.email}</p>
+          <div className="rounded-xl bg-sand-50 px-3 py-2">
+            <p className="break-all text-2xl font-black leading-snug">{c.email}</p>
+            <p className="mt-0.5 text-sm font-bold text-navy-700/80">このアドレスに控えが届きます</p>
+          </div>
           <p className="text-sm">{c.phone}</p>
         </div>
         {draft.people.map((p, i) => (
