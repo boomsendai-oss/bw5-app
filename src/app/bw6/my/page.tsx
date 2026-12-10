@@ -18,6 +18,7 @@ import { getRecitalEvent, getRecitalSettings, listWorks, type HouseholdDetail, t
 import { listPublicWorks, markMyPageOpened } from '@/lib/recitalFamilyDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { recitalPreviewKey } from '@/lib/recitalPreview';
+import { schoolChoicePending } from '@/lib/recitalSchoolChoice';
 import { CARD_CHECKING_TEXT, CARD_PAID_RETURN_TEXT, syncCardCheckout } from '@/lib/recitalPayDb';
 import { bankProgressLines, bankRestLine, closedNotice, lastLiveBankPayment, longJpDate, myTopLines, nextTodos, payAreaText } from '@/lib/recitalMyPage';
 import { slashDate } from '@/lib/recitalPublic';
@@ -31,6 +32,7 @@ import { InstaEditor } from './InstaEditor';
 import { MocchinBirthday } from './MocchinBirthday';
 import type { BankGuideData } from './BankGuide';
 import { PaySection } from './PaySection';
+import { SchoolChoice } from './SchoolChoice';
 import { WithdrawAll } from './WithdrawAll';
 import { WorkEditor, type WorkEditorPerson } from './WorkEditor';
 
@@ -232,6 +234,11 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
   const bankView = bankViewOf(d, settings.bank_text, payDue, settings.bank_rest_from, settings.bank_rest_to);
   // ご家族を足す（段階2 Task 8）は、作品を足す・やめると同じ時だけ出す（canFamilyEdit。締切のあとは出さない。延長の世帯は延長の日まで）
   const addWorks = canEditWorks ? await listPublicWorks(h.event_key) : [];
+  // スクールの都合の取りやめ・合同のあと、まだ選んでいない世帯（12/7 TARO）。返事待ちの返す分（4番）があれば「ご返金を受ける」、無ければ「このまま続ける」
+  const schoolPending = (await schoolChoicePending(householdId)) !== null;
+  const schoolRefund = d.refunds
+    .filter((r) => r.status === 'todo' && Number(r.waiting_reply) === 1 && Number(r.reason_no) === 4)
+    .reduce((a, r) => a + Number(r.amount), 0);
   const showPaySection = payState === 'show' && !checking;
   const showChecking = checking && payState !== 'hidden';
   // 決済の画面から戻った（?paid=1）時の受付の文は、今の状態と合う時だけ（残りが無い・確認中）。
@@ -285,6 +292,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
         <p className="mt-1 text-sm text-white/80">お申し込み内容とお支払い状況をご確認いただけます。</p>
       </header>
     <main className="space-y-8 px-4 pt-5 text-navy-700">
+      {schoolPending && <SchoolChoice token={h.edit_token} refundAmount={schoolRefund} totalAfter={d.money.total} canMove={canEditWorks} />}
       <MoneyBox
         refCode={h.ref_code}
         viewLabel={householdViewLabel(d.view, d.money.remaining).replace('申込完了', 'お申し込み完了')}

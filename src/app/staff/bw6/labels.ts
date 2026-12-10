@@ -99,6 +99,7 @@ export const MAIL_KIND_LABEL: Record<string, string> = {
   remaining: 'あと◯円のお知らせ',
   resend_url: 'URLの送り直し',
   bank_guide: 'お振込みのご案内',
+  school_change: 'スクールの都合の作品の変更',
 };
 
 /** 送ったメールの状態（recital_mail_log.status） */

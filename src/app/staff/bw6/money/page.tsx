@@ -30,6 +30,7 @@ const MAIL_KIND_LABEL: Record<string, string> = {
   receipt: '受付の控え', change: '変更の控え', complete: '申込完了', extra_complete: '追加分の完了', remaining: '残りのお知らせ',
   resend_url: 'URLの送り直し', bank_guide: 'お振込みのご案内', pay_guide: 'お支払いのご案内', maybe_notice: '迷っている作品のお知らせ',
   pay_request: 'お支払いのお願い', pay_remind: 'お支払いの催促', bank_unconfirmed: 'まだ確認できていません',
+  school_change: 'スクールの都合の作品の変更',
 };
 
 function first(v: string | string[] | undefined): string | undefined {

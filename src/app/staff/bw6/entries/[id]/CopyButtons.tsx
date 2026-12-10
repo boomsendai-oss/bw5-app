@@ -9,7 +9,7 @@ import StaffNamePicker from '@/components/recital/StaffNamePicker';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { RECITAL_PUBLIC_ORIGIN } from '@/lib/recital';
 import { RECITAL_LINE_REPLIES, fillLineReply } from '@/lib/recitalLineReplies';
-import { changeEmailAction, myPageUrlAction, resendReceiptAction } from './actions';
+import { changeEmailAction, myPageUrlAction, resendReceiptAction, schoolKeepAction } from './actions';
 
 const BTN_MAIN = 'rounded-lg bg-brand-600 px-4 py-2 font-bold text-white disabled:opacity-50';
 const BTN_SUB = 'rounded-lg border border-sand-300 bg-white px-4 py-2 text-navy-700 disabled:opacity-50';
@@ -229,7 +229,8 @@ function LineReplies({ refCode, remaining, payDue }: { refCode: string; remainin
 }
 
 /**
- * スクールの都合の取りやめ・合同の一言（段階2 Task 21・schoolDropNotice）。公式LINEに貼る文を写すだけ（自動のメールは出さない）。
+ * スクールの都合の取りやめ・合同のあと、メールを読んでいない家庭への声かけ（12/7 TARO・SCHOOL_CHANGE_LINE_NUDGE）。
+ * 家庭へのお知らせ（お詫び・新しい金額・選んでほしいこと）は自動のメール（school_change）。ここは公式LINEに貼る短い文を写すだけ。
  */
 export function SchoolNoticeCopy({ text }: { text: string }) {
   const [state, setState] = useState<'' | 'copied' | 'manual'>('');
@@ -241,6 +242,55 @@ export function SchoolNoticeCopy({ text }: { text: string }) {
       </button>
       {state === 'copied' && <span className="ml-2 text-sm text-brand-700">写しました。公式LINEに貼ってください</span>}
       {state === 'manual' && <ManualCopy text={text} />}
+    </div>
+  );
+}
+
+/**
+ * 家庭が選ぶのを待っている間の「このまま続ける（家庭の返事を受けた）」（12/7 TARO）。返す分の無い世帯だけ（返す分がある世帯は返す分の行の
+ * 「入れ替えにする」「返金にする」）。選び終わると、振込を選んでいて残りがある世帯にだけ、新しい金額のお振込みのご案内が出る。名前・2段階。
+ */
+export function SchoolKeepButton({ householdId }: { householdId: number }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [pending, startTransition] = useTransition();
+  const close = () => { setOpen(false); setConfirming(false); setError(''); };
+  const toConfirm = () => {
+    if (!name) { setError('名前を選んでください'); return; }
+    setError('');
+    setConfirming(true);
+  };
+  const go = () => {
+    startTransition(async () => {
+      const r = await schoolKeepAction(householdId, name);
+      if (!r.ok) { setError(r.error); setConfirming(false); return; }
+      close();
+      router.refresh();
+    });
+  };
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className={BTN_SUB}>
+        このまま続ける（家庭の返事を受けた）
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-2 rounded-lg bg-sand-50 p-3 text-navy-700">
+      <p className="text-xs text-sand-700">家庭が「このまま続ける」を選んだとして記録します。振込を選んでいて残りがあれば、新しい金額のお振込みのご案内が出ます。</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <StaffNamePicker value={name} onChange={(v) => { setName(v); setConfirming(false); }} />
+        {!confirming ? (
+          <button type="button" onClick={toConfirm} className={BTN_MAIN}>このまま続ける</button>
+        ) : (
+          <button type="button" onClick={go} disabled={pending} className={BTN_MAIN}>はい、このまま続ける</button>
+        )}
+        <button type="button" onClick={close} disabled={pending} className={BTN_SUB}>やめる</button>
+      </div>
+      {error && <p className="text-sm font-bold text-red-700">{error}</p>}
     </div>
   );
 }

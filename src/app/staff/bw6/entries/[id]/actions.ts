@@ -19,6 +19,7 @@ import {
   createExceptionRefund, recordRefundDone, resolveWaitingRefund, setExtendUntil, setHouseholdWait, undoWithdraw, withdrawPeople,
 } from '@/lib/recitalHouseholdOps';
 import { cancelRefund, readHouseholdMoney, recordManualPayment } from '@/lib/recitalMoneyDb';
+import { resolveSchoolChoice } from '@/lib/recitalSchoolChoice';
 import { parseYenInput, reversedBankPaymentIds } from '@/lib/recitalMyPage';
 import { markBankTold } from '@/lib/recitalPayDb';
 import type { MemberLite } from '@/lib/recitalMatch';
@@ -635,6 +636,24 @@ export async function resolveWaitingRefundAction(
   } catch (e) {
     if (errMsg(e).includes('recital_money:')) return { ok: false, error: 'この返す分は、もう済んでいるか取り消してあります。画面を開き直してください' };
     return { ok: false, error: opsError(e) };
+  }
+  done(householdId);
+  return { ok: true };
+}
+
+/**
+ * スクールの都合の変更のあと、返す分の無い世帯が「このまま続ける」と公式LINEなどで返事をくれた時に、スタッフが代わりに選ぶ（12/7 TARO）。
+ * 選び終わると、振込を選んでいて残りがある世帯にだけ、新しい金額のお振込みのご案内が出る。返す分がある世帯は「入れ替えにする」「返金にする」で。
+ */
+export async function schoolKeepAction(householdId: number, staffName: string): Promise<{ ok: true } | Fail> {
+  await requireRecitalStaff();
+  if (!isId(householdId)) return { ok: false, error: '世帯が見つかりません' };
+  if (!RECITAL_STAFF_NAMES.includes(staffName)) return { ok: false, error: NAME_ERROR };
+  const r = await resolveSchoolChoice(householdId, 'keep', staffName);
+  if (!r.ok) {
+    if (r.code === 'not_active') return { ok: false, error: NOT_ACTIVE };
+    if (r.code === 'has_refund') return { ok: false, error: '返事待ちの返す分があります。「入れ替えにする」か「返金にする」を押してください' };
+    return { ok: false, error: 'もう選んであります。画面を開き直してください' };
   }
   done(householdId);
   return { ok: true };

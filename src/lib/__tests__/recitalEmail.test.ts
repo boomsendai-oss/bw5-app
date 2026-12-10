@@ -317,3 +317,85 @@ describe('buildInstructorMail', () => {
     expect(() => buildRecitalMail('instructor_due', D)).toThrow('recital_mail:use_buildInstructorMail');
   });
 });
+
+// ---------- スクールの都合の取りやめ・合同のお知らせ（12/7 TARO） ----------
+
+describe('school_change（スクールの都合の取りやめ・合同）', () => {
+  const S = (over: Partial<NonNullable<RecitalMailData['school']>>): RecitalMailData => ({
+    ...D,
+    m: { total: 32500, paid: 0, remaining: 32500, overpaid: 0 },
+    school: {
+      kind: 'drop', works: ['キッズAクラス'], names: ['ヤマダ タロウ'], totalBefore: 35500, totalAfter: 32500,
+      needChoice: true, refundAmount: 0, canMove: true, bankLater: false, ...over,
+    },
+  });
+  const HEAD = 'ヤマダ ハナコ様\n\nいつもお世話になっております。BOOMダンススクールです。\n';
+  const FOOT = '■ マイページ\n　' + D.myUrl + '\n\nご不明な点は、公式LINEまでお問い合わせください。\nBOOMダンススクール\n\n本メールにお心当たりのない場合は、お手数ですが破棄してください。\n';
+
+  it('件名', () => {
+    expect(buildRecitalMail('school_change', S({})).subject).toBe('【BOOM】BW6 出演作品の変更について（整理番号 4827）');
+  });
+
+  it('取りやめ・払った世帯：見送る形とお詫び・金額・「ほかの作品に出演する／差額のご返金を受ける」を1通に', () => {
+    expect(buildRecitalMail('school_change', S({ refundAmount: 3000 })).text).toBe(
+      HEAD
+        + 'キッズAクラスでの出演は、スクールの都合により、見送る形となりました。\n'
+        + 'ご迷惑をおかけし、誠に申し訳ございません。\n'
+        + '\n'
+        + '■ 整理番号　4827\n'
+        + '■ 対象の方\n'
+        + '　ヤマダ タロウ\n'
+        + '■ 金額　35,500円 → 32,500円\n'
+        + '■ お選びいただきたいこと\n'
+        + '　お支払い済みの金額のうち、3,000円が差額となります。\n'
+        + '　次のどちらかを、1月31日（日）23:59までに、マイページからお選びください。\n'
+        + '　・ほかの作品に出演する（差額は、追加する作品の分に充てます）\n'
+        + '　・差額の 3,000円のご返金を受ける（ご返金の方法は、公式LINEでご連絡いたします）\n'
+        + '　ほかの作品に出演される場合は、マイページの「出演作品の追加・取り消し」から作品を追加してください。\n'
+        + FOOT,
+    );
+  });
+
+  it('取りやめ・払っていない振込の世帯：「このまま続ける」と、ご案内は選んだあとの1行', () => {
+    const t = buildRecitalMail('school_change', S({ bankLater: true })).text;
+    expect(t).toContain('　・このまま、新しい金額（32,500円）でお申し込みを続ける\n');
+    expect(t).toContain('　お振込みのご案内は、お選びいただいたあとに、新しい金額でお送りいたします。\n');
+    expect(t).not.toContain('ご返金');
+    // 振込を選んでいない世帯にはご案内の1行を出さない
+    expect(buildRecitalMail('school_change', S({})).text).not.toContain('お振込みのご案内');
+  });
+
+  it('合同：お詫びなし・1つの作品として発表。両方にお申し込みの方の名前', () => {
+    const t = buildRecitalMail('school_change', S({ kind: 'merge', works: ['キッズAクラス', 'キッズBクラス'], refundAmount: 6000 })).text;
+    expect(t).toContain('キッズAクラスとキッズBクラスは、1つの作品として発表することになりました。\n両方にお申し込みの方は、出演する作品が1つになります。\n');
+    expect(t).toContain('■ 両方にお申し込みの方\n　ヤマダ タロウ\n');
+    expect(t).not.toContain('申し訳');
+    expect(t).toContain('差額の 6,000円のご返金を受ける');
+  });
+
+  it('合同で金額が変わらない世帯：お知らせだけ（選ぶことの段を出さない）', () => {
+    expect(buildRecitalMail('school_change', S({ kind: 'merge', works: ['キッズAクラス', 'キッズBクラス'], names: [], totalBefore: 26500, totalAfter: 26500, needChoice: false })).text).toBe(
+      HEAD
+        + 'キッズAクラスとキッズBクラスは、1つの作品として発表することになりました。\n'
+        + 'お申し込みの作品は、キッズBクラスとして発表いたします。\n'
+        + '\n'
+        + '■ 整理番号　4827\n'
+        + '■ 金額　26,500円（変更はございません）\n'
+        + FOOT,
+    );
+  });
+
+  it('締切のあと（マイページで作品を足せない）：ほかの作品は公式LINEで。期限は書かない', () => {
+    const t = buildRecitalMail('school_change', S({ canMove: false })).text;
+    expect(t).toContain('　次のどちらかを、マイページからお選びください。\n　・ほかの作品に出演する（公式LINEでお知らせください）\n');
+    expect(t).not.toContain('23:59までに');
+    expect(t).not.toContain('「出演作品の追加・取り消し」');
+  });
+
+  it('取りやめで金額が変わらない世帯（または選び終えた世帯）：お詫びとお知らせ。ほかの作品はマイページから足せる、の1行', () => {
+    const t = buildRecitalMail('school_change', S({ totalBefore: 26500, totalAfter: 26500, needChoice: false })).text;
+    expect(t).toContain('ご迷惑をおかけし、誠に申し訳ございません。');
+    expect(t).not.toContain('■ お選びいただきたいこと');
+    expect(t).toContain('■ ほかの作品への出演をご希望の場合は、1月31日（日）23:59までに、マイページから追加いただけます。\n');
+  });
+});

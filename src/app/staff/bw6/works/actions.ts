@@ -156,7 +156,7 @@ function changeDone(): void {
 
 /**
  * スクールの都合で作品を取りやめる。confirmCount は1回目に画面に出した申込の人数（サーバで数え直さない。数え直すと count_changed が出なくなる）。
- * dryRun なら同じ計算で「払った世帯 ◯・返す分 ◯円」を返し、何も書かない。払った世帯には返す分4番（返事待ち）ができる。家庭へのメールは出さない。
+ * dryRun なら同じ計算で「払った世帯 ◯・返す分 ◯円」を返し、何も書かない。払った世帯には返す分4番（返事待ち）ができる。関係する世帯へメール（school_change）を積む（12/7 TARO）。
  */
 export async function dropWorkAction(
   workId: number,
@@ -181,7 +181,7 @@ export async function dropWorkAction(
 
 /**
  * スクールの都合で作品を合同にする（from を止めて into へ移す）。confirmCount は from の申込の人数（1回目に出した数）。
- * dryRun なら同じ計算で、移す人数・両方に出ていた人・返す分を返し、何も書かない。メールは出さない。
+ * dryRun なら同じ計算で、移す人数・両方に出ていた人・返す分を返し、何も書かない。関係する世帯へメール（school_change）を積む（12/7 TARO）。
  */
 export async function mergeWorkAction(
   fromWorkId: number,

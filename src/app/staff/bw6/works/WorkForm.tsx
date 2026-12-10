@@ -2,7 +2,7 @@
 
 // BW6 発表会のスタッフの「作品」を足す・直す（同じ形）。W番号はサーバが登録順に付け、ここでは変えない。
 // クラスと担当は行を足せる（今ある表から選ぶか、「外部（手で入れる）」で名前を打つ）。
-// 取りやめ・合同（スクールの都合）は名前を選ぶ→確かめる（同じ計算で払った世帯・返す分を出す）→はい、の2段階。
+// 取りやめ・合同（スクールの都合）は名前を選ぶ→確かめる（同じ計算で払った世帯・返す分を出す）→はい、の2段階。家庭へは自動のメール（12/7 TARO）。
 // 1回目に画面に出した申込の人数をそのままサーバへ渡す。入力欄は文字色と下地色を両方決める（CLAUDE.md 11）。
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
@@ -365,8 +365,8 @@ function ChangeSummary({ view, kind }: { view: WorkChangeView; kind: 'drop' | 'm
 }
 
 /**
- * スクールの都合で作品を取りやめる・合同にする（段階2 Task 21）。家庭へのメールは出ない。
- * 済んだら、関係する世帯の画面の「貼る文を写す」で、公式LINEに一言を送る（自動では送らない）。
+ * スクールの都合で作品を取りやめる・合同にする（段階2 Task 21）。12/7 TARO：関係する世帯ごとにメール（school_change）を1通ずつ積む
+ * （お詫び・新しい金額・選んでほしいこと。15分おきの回で送る）。公式LINEは、メールを読んでいない家庭への声かけだけ（世帯の画面で写す）。
  */
 type ChangeDone = { kind: 'drop' | 'merge'; view: WorkChangeView };
 
@@ -375,9 +375,9 @@ function ChangeDoneBox({ done, listHref }: { done: ChangeDone; listHref: string 
   const router = useRouter();
   return (
     <div className="mt-6 space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-navy-700">
-      <p className="font-bold">{done.kind === 'drop' ? '取りやめました。' : '合同にしました。'}家庭へのメールは出ていません。</p>
+      <p className="font-bold">{done.kind === 'drop' ? '取りやめました。' : '合同にしました。'}関係する世帯へのメールを積みました（15分おきに、朝8時〜夜9時に送ります）。</p>
       <ChangeSummary view={done.view} kind={done.kind} />
-      <p>関係する世帯の画面の「スクールの都合の一言」で、貼る文を写して公式LINEで送ってください。</p>
+      <p>金額が変わった世帯には、家庭が選び終わってから、お振込みのご案内が出ます。メールを読んでいない家庭には、世帯の画面の「スクールの都合の作品の変更」で声かけの文を写して、公式LINEで送ってください。</p>
       <button type="button" onClick={() => router.push(listHref)} className="rounded-md border border-sand-300 bg-white px-3 py-1 text-brand-700">
         作品の一覧へ
       </button>
@@ -429,7 +429,7 @@ function SchoolChangePanel(props: { workId: number; applied: number; mergeTarget
           <p className="font-bold">
             {mode === 'drop' ? `この作品に申込が ${applied}人あります。スクールの都合で取りやめますか` : `この作品（申込 ${applied}人）を止めて、残る作品へ移しますか`}
           </p>
-          <p>払ったあとに合計が下がる世帯には、返す分（家庭の返事待ち）ができます。家庭へのメールは出ません。</p>
+          <p>払ったあとに合計が下がる世帯には、返す分（家庭の返事待ち）ができます。関係する世帯には、お知らせのメールが出ます。</p>
           {mode === 'merge' && (
             <label className="block text-navy-700">
               残る作品

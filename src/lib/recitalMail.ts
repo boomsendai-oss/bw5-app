@@ -13,6 +13,7 @@ import {
   MAIL_SEND_FROM,
   MAIL_SEND_UNTIL,
   RECITAL_STAFF_NAMES,
+  canFamilyEdit,
   deadlineMs,
   jstToMs,
   payGate,
@@ -23,10 +24,13 @@ import {
 import { getRecitalEvent, getRecitalSettings, loadHouseholdDetail, type HouseholdDetail } from '@/lib/recitalDb';
 import { readHouseholdMoney } from '@/lib/recitalMoneyDb';
 import { hasMocchinCast } from '@/lib/recitalMocchin';
+import { schoolChoicePending } from '@/lib/recitalSchoolChoice';
+import { schoolWorkName } from '@/lib/recitalWorkChange';
 import { isMailConfigured, sendEmail, sendEmailNoBcc } from '@/lib/email';
 import { notifyTaro } from '@/lib/notify';
 import {
   RECITAL_MAIL_DAILY_WARN, buildInstructorMail, buildRecitalMail, type InstructorMailKind, type MailKind, type MailVia, type RecitalMailData,
+  type SchoolChangeMail,
 } from '@/lib/recitalEmail';
 
 export type { MailKind, MailVia } from '@/lib/recitalEmail';
@@ -264,6 +268,48 @@ function restLineOf(s: RecitalSettings, now: Date): string | null {
   return `${w(s.bank_rest_from)}〜${w(s.bank_rest_to)}のお振込みは、${w(shiftDays(s.bank_rest_to, 1))}からじゅんに確認します。`;
 }
 
+/**
+ * スクールの都合の取りやめ・合同のメール（school_change）の材料。鍵 school_change:<記録の id>:<世帯の id> の記録（works_drop／works_merge）から作る。
+ * 金額の前と後は記録の after.affected（その操作の時の値）。返す額は今の返事待ちの返す分。選ぶことの段は、合計が変わっていて、まだ選んでいない時だけ。
+ */
+async function buildSchoolChange(detail: HouseholdDetail, s: RecitalSettings, dedupeKey: string | null, now: Date): Promise<SchoolChangeMail> {
+  const changeId = Number(String(dedupeKey ?? '').split(':')[1]);
+  const c = Number.isInteger(changeId) ? await getOne("SELECT action, after_json FROM recital_changes WHERE id = ? AND action IN ('works_drop', 'works_merge')", [changeId]) : null;
+  if (!c) throw new Error('recital_mail:no_school_change');
+  const a = parseJson(c.after_json == null ? null : String(c.after_json)) ?? {};
+  const hid = Number(detail.household.id);
+  const kind: 'drop' | 'merge' = String(c.action) === 'works_merge' ? 'merge' : 'drop';
+  const ids = (kind === 'merge' ? [a.fromWorkId, a.intoWorkId] : [a.workId]).map(Number);
+  const works: string[] = [];
+  for (const id of ids) {
+    const w = await getOne('SELECT title, class_label FROM recital_works WHERE id = ?', [id]);
+    if (w) works.push(schoolWorkName(w));
+  }
+  const people = new Map(detail.people.filter((p) => p.status === 'active').map((p) => [Number(p.id), p]));
+  let personIds: number[];
+  if (kind === 'drop') {
+    personIds = detail.casts.filter((c2) => Number(c2.work_id) === Number(a.workId) && (c2.status === 'in' || c2.status === 'maybe')).map((c2) => Number(c2.person_id));
+  } else {
+    personIds = (Array.isArray(a.doubled) ? a.doubled : []).filter((x: any) => Number(x?.householdId) === hid).map((x: any) => Number(x.personId));
+  }
+  const names = [...new Set(personIds)].filter((id) => people.has(id)).map((id) => personName(people.get(id)!));
+  const entry = (Array.isArray(a.affected) ? a.affected : []).find((x: any) => Number(x?.householdId) === hid);
+  const totalBefore = entry ? Number(entry.totalBefore) : detail.money.total;
+  const totalAfter = entry ? Number(entry.totalAfter) : detail.money.total;
+  const pending = totalBefore !== totalAfter && (await schoolChoicePending(hid)) !== null;
+  const refundAmount = detail.refunds
+    .filter((r) => r.status === 'todo' && Number(r.waiting_reply) === 1 && Number(r.reason_no) === 4)
+    .reduce((x, r) => x + Number(r.amount), 0);
+  const h = detail.household;
+  return {
+    kind, works, names, totalBefore, totalAfter,
+    needChoice: pending,
+    refundAmount: pending ? refundAmount : 0,
+    canMove: canFamilyEdit(s, now.getTime(), h.extend_until),
+    bankLater: pending && refundAmount === 0 && h.pay_method === 'bank' && detail.money.remaining > 0,
+  };
+}
+
 async function buildMailData(
   kind: MailKind, householdId: number, s: RecitalSettings, logId: number, dedupeKey: string | null, via: MailVia | undefined, now: Date,
 ): Promise<RecitalMailData> {
@@ -363,6 +409,7 @@ async function buildMailData(
     ...(kind === 'extra_complete' ? { addedWorks: buildAddedWorks(detail, works, logId) } : {}),
     ...(kind === 'change' ? { change: buildChange(detail, works, s, logId, now, mergedInto) } : {}),
     ...(guide ? { guide } : {}),
+    ...(kind === 'school_change' ? { school: await buildSchoolChange(detail, s, dedupeKey, now) } : {}),
     ...(remind ? { remind } : {}),
     ...(told ? { told } : {}),
     ...(passedWorks ? { passedWorks } : {}),
@@ -477,8 +524,10 @@ async function deliverHousehold(
       await execute("UPDATE recital_mail_log SET status = 'cancelled', error = 'not_due', sent_at = NULL WHERE id = ? AND status = 'waiting'", [row.logId]);
       return 'cancelled';
     }
-    const h = await getOne('SELECT event_key, email FROM recital_households WHERE id = ?', [row.householdId]);
+    const h = await getOne('SELECT event_key, email, status FROM recital_households WHERE id = ?', [row.householdId]);
     if (!h) { await markFailed(row.logId, '世帯が無い'); return 'failed'; }
+    // スクールの都合の変更のお知らせ（12/7 TARO）は、待ちの間にまとめた世帯には出さない（まとめ先の世帯に変更の控えが出ている）
+    if (row.kind === 'school_change' && String(h.status) !== 'active') return cancelLog(row.logId, 'not_active');
     const event = await getRecitalEvent(String(h.event_key));
     if (!event) { await markFailed(row.logId, '発表会が無い'); return 'failed'; }
     // メールの無い世帯（スタッフが代わりに申し込んだ世帯など）には、家庭宛はどれも送らない。失敗ではなく取りやめ（届かなかったメールの一覧に出さない）。
@@ -620,11 +669,13 @@ export async function countRecitalMailsToday(now: Date = new Date()): Promise<{ 
 /**
  * 今その世帯にお振込みのご案内を出してよいなら、その金額（出せなければ null）。出す時（maybeResendBankGuide）と
  * 送る直前（deliverHousehold。待ちの間に払い終わった・カードに替えた・まとめた世帯に出さない）の両方がここだけを使う。
- * 条件：有効な世帯・振込を選んでいる・bank_text あり・返す分 todo＜残り・ご案内の金額＞0。
+ * 条件：有効な世帯・振込を選んでいる・bank_text あり・返す分 todo＜残り・ご案内の金額＞0・
+ * スクールの都合の変更のあと選ぶのを待っていない（12/7 TARO：振込のご案内は家庭が選んだあとに出す。schoolChoicePending）。
  */
 async function bankGuideAmountNow(householdId: number): Promise<number | null> {
   const h = await getOne('SELECT event_key, status FROM recital_households WHERE id = ?', [householdId]);
   if (!h || String(h.status) !== 'active') return null;
+  if ((await schoolChoicePending(householdId)) !== null) return null;
   const money = await readHouseholdMoney(householdId);
   if (money.payMethod !== 'bank') return null;
   const s = await getRecitalSettings(String(h.event_key));

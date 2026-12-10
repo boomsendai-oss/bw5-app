@@ -32,7 +32,8 @@ import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { normalizeTshirtSize } from '@/lib/recitalTshirt';
 import { sendRecitalMail } from '@/lib/recitalMail';
 import { afterMoneyChanged, createRefundTx, readHouseholdMoneyTx, refundForDecrease } from '@/lib/recitalMoneyDb';
-import { mergeWithdrawReason, sameFeeTerms, schoolDropNotice, schoolDropReason, schoolMergeReason } from '@/lib/recitalWorkChange';
+import { SCHOOL_CHANGE_LINE_NUDGE, mergeWithdrawReason, schoolWorkName, sameFeeTerms, schoolDropReason, schoolMergeReason } from '@/lib/recitalWorkChange';
+import { schoolChoicePending, swapWaitingRefundsTx, type SchoolAffected } from '@/lib/recitalSchoolChoice';
 
 // ---------- 型（split.md ③） ----------
 
@@ -753,7 +754,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
   }
   let addIdx = 0;
   const added: { personId: number; person: NewPersonInput }[] = [];
-  let out: { totalBefore: number; totalAfter: number; changed: Set<string> };
+  let out: { totalBefore: number; totalAfter: number; changed: Set<string>; choiceResolved: boolean };
   try {
     out = await withWriteTx(async (tx) => {
       const [h] = await rowsOf(tx, 'SELECT status, extend_until FROM recital_households WHERE id = ?', [householdId]);
@@ -794,6 +795,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
         logChangeTx(tx, { eventKey, householdId, ...x, actor: ctx.actor, reason, receivedAt: ctx.receivedAt ?? null, isException });
 
       const changed = new Set<string>();
+      let castAdded = false;
       for (const e of edits) {
         if (e?.type === 'cast_set') {
           const personId = Number(e.personId);
@@ -836,6 +838,7 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
           }
           await log({ action, personId, workId, ...(before === null ? {} : { before: { status: before } }), after: { status: next } });
           changed.add('cast');
+          if (action === 'cast_add') castAdded = true;
         } else if (e?.type === 'person') {
           const personId = Number(e.personId);
           const p = people.get(personId);
@@ -911,14 +914,20 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
       }
 
       if (ctx.alsoLog) await log({ action: ctx.alsoLog.action, after: ctx.alsoLog.after });
+      // 12/7 TARO：スクールの都合の変更のあと選ぶのを待っている世帯で、家庭が作品を足した＝「ほかの作品へ移る」を選んだ。
+      // 返事待ちの返す分を取り消し（その額は足した作品に当たる）、選んだ印を書く（金額を見る dryRun でも同じ計算にして巻き戻す）
+      const swap = ctx.by === 'family' && castAdded
+        ? await swapWaitingRefundsTx(tx, householdId, eventKey, ctx.actor)
+        : { resolved: false, cancelled: 0 };
+      const paidAfter = paid + swap.cancelled;
       const r = await recomputeChargesTx(tx, householdId, ctx.actor);
       if (ctx.dryRun) {
         throw new DryRunDone({
           ok: true, totalBefore: r.totalBefore, totalAfter: r.totalAfter,
-          remainingBefore: Math.max(0, r.totalBefore - paid), remainingAfter: Math.max(0, r.totalAfter - paid),
+          remainingBefore: Math.max(0, r.totalBefore - paid), remainingAfter: Math.max(0, r.totalAfter - paidAfter),
         });
       }
-      return { totalBefore: r.totalBefore, totalAfter: r.totalAfter, changed };
+      return { totalBefore: r.totalBefore, totalAfter: r.totalAfter, changed, choiceResolved: swap.resolved };
     });
   } catch (e) {
     if (e instanceof EditFail) return fail(e.code, e.fieldErrors);
@@ -939,8 +948,8 @@ export async function applyHouseholdEdits(householdId: number, edits: HouseholdE
     }
   }
 
-  // 書き込みのあと（失敗しても直しは成り立っている）
-  if (out.totalAfter !== out.totalBefore) {
+  // 書き込みのあと（失敗しても直しは成り立っている）。選び終えた世帯は、合計が同じでも、止めていたお振込みのご案内を見直す
+  if (out.totalAfter !== out.totalBefore || out.choiceResolved) {
     try {
       await afterMoneyChanged(householdId, 'total');
     } catch (e) {
@@ -1178,45 +1187,60 @@ async function recomputeAndRefundTx(
   before: Map<number, { total: number; paid: number }>,
   reason: string,
   staffName: string,
-): Promise<SchoolRefund[]> {
+): Promise<{ refunds: SchoolRefund[]; affected: SchoolAffected[] }> {
   const refunds: SchoolRefund[] = [];
+  const affected: SchoolAffected[] = [];
   for (const [hid, b] of before) {
     await recomputeChargesTx(tx, hid, staffName);
     const after = (await readHouseholdMoneyTx(tx, hid)).m;
+    affected.push({ householdId: hid, totalBefore: b.total, totalAfter: after.total });
     const amount = refundForDecrease({ totalBefore: b.total, paid: b.paid, totalAfter: after.total });
     if (amount > 0) {
       await createRefundTx(tx, { householdId: hid, amount, reasonNo: 4, reason, waitingReply: true, createdBy: 'system' });
       refunds.push({ householdId: hid, amount });
     }
   }
-  return refunds;
+  return { refunds, affected };
 }
 
 /**
- * 書き込みのあと、合計が変わったかもしれない世帯ごとに afterMoneyChanged（失敗はログだけ）。
- * 世帯の数に上限が無いので、振込のご案内はその場で送らず待ちに積む（forceWait。出すのは15分おきの回。最後の見直し I-1）
+ * 書き込みのあと、関係する世帯ごとに afterMoneyChanged（失敗はログだけ）と、スクールの都合の変更のメール（school_change）1通。
+ * 世帯の数に上限が無いので、メールはその場で送らず待ちに積む（forceWait。出すのは15分おきの回。最後の見直し I-1）。
+ * 12/7 TARO：合計が変わった世帯は、家庭が選び終えるまでお振込みのご案内を出さない（bankGuideAmountNow が schoolChoicePending を見る。
+ * ここの afterMoneyChanged ではカードの決済の画面の作り直しだけが効く）。鍵は school_change:<記録の id>:<世帯の id>（同じ変更で2通出さない）。
  */
-async function afterWorkChange(householdIds: number[]): Promise<void> {
+async function afterWorkChange(householdIds: number[], changeId: number): Promise<void> {
   for (const hid of householdIds) {
     try {
       await afterMoneyChanged(hid, 'total', { forceWait: true });
     } catch (e) {
       console.error(`[recital] afterMoneyChanged に失敗しました household=${hid}`, errText(e));
     }
+    try {
+      await sendRecitalMail({ kind: 'school_change', householdId: hid, dedupeKey: `school_change:${changeId}:${hid}`, forceWait: true });
+    } catch (e) {
+      console.error(`[recital] スクールの都合の変更のメールを積めませんでした household=${hid}`, errText(e));
+    }
   }
+}
+
+/** 同じ書き込みの中で、いま入れた記録の id（logChangeTx は id を返さないため） */
+async function lastChangeIdTx(tx: Transaction): Promise<number> {
+  const [r] = await rowsOf(tx, 'SELECT last_insert_rowid() AS id', []);
+  return Number(r.id);
 }
 
 /**
  * スクールの都合で作品を取りやめる（status を dropped にする）。confirmCount は画面に出した「申込の人数」
  * （in＋maybe・人 active・世帯 active）。今の数とちがえば count_changed（古い画面から押した）。
  * 1回の書き込みで：作品を dropped → その作品に in／maybe で出る世帯の請求を作り直す → 合計が下がった払った世帯に
- * 返す分4番（waitingReply）→ 記録 works_drop（after に { workId, households: 世帯の id, refunds }）。取りやめ済みの作品は not_found。
- * 書き込みのあとで afterMoneyChanged。家庭へのメールは出さない（一言は世帯の画面の貼る文。schoolDropNotice）。
+ * 返す分4番（waitingReply）→ 記録 works_drop（after に { workId, households: 世帯の id, refunds, affected: 世帯ごとの合計の前と後 }）。
+ * 取りやめ済みの作品は not_found。書き込みのあとで afterMoneyChanged と、世帯ごとのメール（school_change。12/7 TARO）。
  * dryRun は同じ計算をして巻き戻す（確かめの「払った世帯 ◯・返す分 ◯円」）。
  */
 export async function dropWork(workId: number, confirmCount: number, staffName: string, opts?: { dryRun?: boolean }): Promise<DropWorkResult> {
   if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_works:staff_name');
-  type Out = DropWorkResult & { householdIds?: number[] };
+  type Out = DropWorkResult & { householdIds?: number[]; changeId?: number };
   let out: Out;
   try {
     out = await withWriteTx(async (tx): Promise<Out> => {
@@ -1228,21 +1252,21 @@ export async function dropWork(workId: number, confirmCount: number, staffName: 
       const householdIds = [...new Set(casts.map((c) => c.householdId))];
       const before = await moneyBeforeTx(tx, householdIds);
       await tx.execute({ sql: "UPDATE recital_works SET status = 'dropped' WHERE id = ?", args: [workId] });
-      const refunds = await recomputeAndRefundTx(tx, before, schoolDropReason(String(w.work_code)), staffName);
+      const { refunds, affected } = await recomputeAndRefundTx(tx, before, schoolDropReason(String(w.work_code)), staffName);
       const result: DropWorkResult = { ok: true, households: householdIds.length, refunds };
       if (opts?.dryRun) throw new WorkChangeDryRun(result);
       await logChangeTx(tx, {
         eventKey: String(w.event_key), workId, action: 'works_drop', actor: staffName,
-        after: { workId, households: householdIds, refunds },
+        after: { workId, households: householdIds, refunds, affected },
       });
-      return { ...result, householdIds };
+      return { ...result, householdIds, changeId: await lastChangeIdTx(tx) };
     });
   } catch (e) {
     if (e instanceof WorkChangeDryRun) return e.result as DropWorkResult;
     throw e;
   }
   if (!out.ok) return out;
-  await afterWorkChange(out.householdIds ?? []);
+  await afterWorkChange(out.householdIds ?? [], out.changeId ?? 0);
   return { ok: true, households: out.households, refunds: out.refunds };
 }
 
@@ -1252,7 +1276,7 @@ export async function dropWork(workId: number, confirmCount: number, staffName: 
  * 両方に出ていた人は1作品へる。into に out などの行があればその行を from の状態にして from を out。どちらも無ければ行を into へ付けかえる）
  * → from を dropped・merged_into=into → 請求を作り直し、合計が下がった払った世帯に返す分4番（waitingReply）→ 記録 works_merge。
  * 止める作品で in・残る作品で maybe の人は、残る作品を in に上げる。out にした行の withdraw_reason は「合同（W02→W01）」。
- * 書き込みのあとで afterMoneyChanged。メールは出さない。同じ作品どうしは same、無い・取りやめた・ちがう発表会の作品は not_found、
+ * 書き込みのあとで afterMoneyChanged と、世帯ごとのメール（school_change。12/7 TARO）。同じ作品どうしは same、無い・取りやめた・ちがう発表会の作品は not_found、
  * 料金の扱い（fee_type・別料金の額）がちがう作品どうしは fee_differs。
  */
 export async function mergeWork(
@@ -1264,7 +1288,7 @@ export async function mergeWork(
 ): Promise<MergeWorkResult> {
   if (typeof staffName !== 'string' || !RECITAL_STAFF_NAMES.includes(staffName)) throw new Error('recital_works:staff_name');
   if (fromWorkId === intoWorkId) return { ok: false, code: 'same' };
-  type Out = MergeWorkResult & { householdIds?: number[] };
+  type Out = MergeWorkResult & { householdIds?: number[]; changeId?: number };
   let out: Out;
   try {
     out = await withWriteTx(async (tx): Promise<Out> => {
@@ -1310,32 +1334,32 @@ export async function mergeWork(
         moved++;
       }
       await tx.execute({ sql: "UPDATE recital_works SET status = 'dropped', merged_into = ? WHERE id = ?", args: [intoWorkId, fromWorkId] });
-      const refunds = await recomputeAndRefundTx(tx, before, schoolMergeReason(String(from.work_code), String(into.work_code)), staffName);
+      const { refunds, affected } = await recomputeAndRefundTx(tx, before, schoolMergeReason(String(from.work_code), String(into.work_code)), staffName);
       const result: MergeWorkResult = { ok: true, moved, doubled, refunds };
       if (opts?.dryRun) throw new WorkChangeDryRun(result);
       await logChangeTx(tx, {
         eventKey: String(from.event_key), workId: fromWorkId, action: 'works_merge', actor: staffName,
-        after: { fromWorkId, intoWorkId, households: householdIds, moved, doubled, refunds },
+        after: { fromWorkId, intoWorkId, households: householdIds, moved, doubled, refunds, affected },
       });
-      return { ...result, householdIds };
+      return { ...result, householdIds, changeId: await lastChangeIdTx(tx) };
     });
   } catch (e) {
     if (e instanceof WorkChangeDryRun) return e.result as MergeWorkResult;
     throw e;
   }
   if (!out.ok) return out;
-  await afterWorkChange(out.householdIds ?? []);
+  await afterWorkChange(out.householdIds ?? [], out.changeId ?? 0);
   return { ok: true, moved: out.moved, doubled: out.doubled, refunds: out.refunds };
 }
 
-export type SchoolNotice = { changeId: number; createdAt: string; kind: 'drop' | 'merge'; text: string };
+export type SchoolNotice = { changeId: number; createdAt: string; kind: 'drop' | 'merge'; works: string[]; text: string };
 
 /**
- * 世帯の画面の「貼る文を写す」（スクールの都合の取りやめ・合同の一言。schoolDropNotice）。記録 works_drop／works_merge の
- * after.households にこの世帯が入っている物を、新しい順に。作品の見せる名前はクラスの名前（空なら作品の名前）。
- * 払った世帯（その操作で返す分ができた世帯＝after.refunds に入っている）には返金の1行が付く。
+ * 世帯の画面の「スクールの都合の変更」（記録 works_drop／works_merge の after.households にこの世帯が入っている物を、新しい順に）。
+ * 12/7 TARO：家庭へのお知らせはメール（school_change）。text は、メールを読んでいない家庭に公式LINEで送る声かけ（どの変更でも同じ短い文）。
+ * pending は、この世帯がまだ選んでいないか（お振込みのご案内を止めている間）。
  */
-export async function listSchoolNotices(householdId: number): Promise<SchoolNotice[]> {
+export async function listSchoolNotices(householdId: number): Promise<{ notices: SchoolNotice[]; pending: boolean }> {
   const rows = await getAll(
     `SELECT c.id, c.action, c.after_json, c.created_at FROM recital_changes c
      WHERE c.action IN ('works_drop', 'works_merge') AND c.event_key = (SELECT event_key FROM recital_households WHERE id = ?)
@@ -1343,9 +1367,9 @@ export async function listSchoolNotices(householdId: number): Promise<SchoolNoti
      ORDER BY c.id DESC`,
     [householdId, householdId],
   );
-  const out: SchoolNotice[] = [];
+  const notices: SchoolNotice[] = [];
   for (const r of rows) {
-    let a: { workId?: unknown; fromWorkId?: unknown; intoWorkId?: unknown; refunds?: unknown };
+    let a: { workId?: unknown; fromWorkId?: unknown; intoWorkId?: unknown };
     try { a = JSON.parse(String(r.after_json)); } catch { continue; }
     const kind = String(r.action) === 'works_merge' ? 'merge' : 'drop';
     const ids = (kind === 'merge' ? [a.fromWorkId, a.intoWorkId] : [a.workId]).map(Number);
@@ -1353,13 +1377,11 @@ export async function listSchoolNotices(householdId: number): Promise<SchoolNoti
     const works: string[] = [];
     for (const id of ids) {
       const w = await getOne('SELECT title, class_label FROM recital_works WHERE id = ?', [id]);
-      if (!w) continue;
-      const cls = w.class_label == null ? '' : String(w.class_label).trim();
-      works.push(cls !== '' ? cls : String(w.title));
+      if (w) works.push(schoolWorkName(w));
     }
     if (works.length !== ids.length) continue;
-    const paid = Array.isArray(a.refunds) && a.refunds.some((x) => Number((x as { householdId?: unknown })?.householdId) === householdId);
-    out.push({ changeId: Number(r.id), createdAt: String(r.created_at), kind, text: schoolDropNotice({ kind, works, paid }) });
+    notices.push({ changeId: Number(r.id), createdAt: String(r.created_at), kind, works, text: SCHOOL_CHANGE_LINE_NUDGE });
   }
-  return out;
+  const pending = notices.length > 0 && (await schoolChoicePending(householdId)) !== null;
+  return { notices, pending };
 }

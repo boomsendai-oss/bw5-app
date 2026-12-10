@@ -1,11 +1,12 @@
 // BW6 発表会（段階1）の作品の画面（Task 17）の DB の試験（実 DB・試験用のファイル DB ./data/test_recital_works_staff.db）。
 // 段階2 Task 21：取りやめの返す分4番・合同（mergeWork）・返事待ちの返す分（resolveWaitingRefund）。
+// 12/7 TARO：取りやめ・合同のお知らせはメール（school_change）。選び終わるまでお振込みのご案内を出さない（recitalSchoolChoice）。
 // 選び肢（listWorkPickOptions）・取りやめ（dropWork）・作品ごとの数（listWorkCounts を1回の SQL にした分）・クラスと担当の読み出し（listWorkLinks）。
 // 試験ごとに自分の発表会のキー（t-works-…）の行だけを見る。名前は「試験」などの仮の字だけ。
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { RECITAL_STAFF_NAMES } from '../recital';
-import { schoolDropNotice } from '../recitalWorkChange';
+import { SCHOOL_CHANGE_LINE_NUDGE } from '../recitalWorkChange';
 import { seedEvent, seedRules, seedWork, seedHousehold } from './recitalStaffSeed';
 
 const TEST_DB = './data/test_recital_works_staff.db';
@@ -18,10 +19,17 @@ let db: typeof import('../recitalDb');
 let entry: typeof import('../recitalEntryDb');
 let money: typeof import('../recitalMoneyDb');
 let ops: typeof import('../recitalHouseholdOps');
+let choice: typeof import('../recitalSchoolChoice');
+let family: typeof import('../recitalFamilyDb');
+let mail: typeof import('../recitalMail');
 
 // 合計が変わったあとの振込のご案内の出し直しは本物の送信を呼ばない（送る口だけ mock）
-const sendEmailNoBcc = vi.fn(async () => {});
-const emailMock = () => ({ isMailConfigured: () => true, sendEmailNoBcc: () => sendEmailNoBcc(), sendEmail: () => sendEmailNoBcc() });
+const sendEmailNoBcc = vi.fn<(x: { to: string; subject: string; text: string }) => Promise<void>>(async () => {});
+const emailMock = () => ({
+  isMailConfigured: () => true,
+  sendEmailNoBcc: (x: { to: string; subject: string; text: string }) => sendEmailNoBcc(x),
+  sendEmail: (x: { to: string; subject: string; text: string }) => sendEmailNoBcc(x),
+});
 vi.mock('@/lib/email', () => emailMock());
 vi.mock('@/lib/email.ts', () => emailMock());
 
@@ -32,6 +40,9 @@ beforeAll(async () => {
   entry = await import('../recitalEntryDb');
   money = await import('../recitalMoneyDb');
   ops = await import('../recitalHouseholdOps');
+  choice = await import('../recitalSchoolChoice');
+  family = await import('../recitalFamilyDb');
+  mail = await import('../recitalMail');
   await core.initDb();
   const dir = 'scripts/migrations';
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
@@ -89,6 +100,10 @@ describe('dropWork（段階2 Task 21：払った世帯には返す分4番）', (
     expect(Number(log?.work_id)).toBe(w1);
     expect(JSON.parse(String(log?.after_json))).toEqual({
       workId: w1, households: [paid.householdId, unpaid.householdId], refunds: [{ householdId: paid.householdId, amount: 26500 }],
+      affected: [
+        { householdId: paid.householdId, totalBefore: 26500, totalAfter: 0 },
+        { householdId: unpaid.householdId, totalBefore: 32500, totalAfter: 26500 },
+      ],
     });
   });
   it('dryRun：同じ計算で返す分を見せ、何も書かない', async () => {
@@ -198,6 +213,12 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
         { householdId: upgraded.householdId, personId: upgraded.personIds[0] },
       ],
       refunds: [{ householdId: both.householdId, amount: 6000 }],
+      affected: [
+        { householdId: both.householdId, totalBefore: 32500, totalAfter: 26500 },
+        { householdId: moved.householdId, totalBefore: 26500, totalAfter: 26500 },
+        { householdId: revived.householdId, totalBefore: 0, totalAfter: 0 },
+        { householdId: upgraded.householdId, totalBefore: 26500, totalAfter: 26500 },
+      ],
     });
   });
   it('mergeWork：同じ作品どうしは same・人数がちがえば count_changed', async () => {
@@ -248,37 +269,152 @@ describe('mergeWork（段階2 Task 21：合同）', () => {
   });
 });
 
-describe('作品の取りやめ・合同のあとの「お振込みのご案内」（最後の見直し I-1）', () => {
+describe('作品の取りやめ・合同のあとのメール（12/7 TARO：お知らせはメール・ご案内は選んだあと）', () => {
   const bankSetup = async (ev: string) => {
-    await seedEvent(ev, { settings: { bank_text: 'TEST-BANK-TEXT' } }); await seedRules(ev);
+    // 家庭がマイページで作品を足せる時（受付中・止めていない）にする
+    await seedEvent(ev, { settings: { bank_text: 'TEST-BANK-TEXT', suspended: '0', entry_open_at: '2026-01-01 00:00' } }); await seedRules(ev);
   };
-  const guides = async (hid: number) =>
-    (await core.getAll("SELECT dedupe_key, status FROM recital_mail_log WHERE household_id = ? AND mail_kind = 'bank_guide' ORDER BY id", [hid]))
+  const mailsOf = async (hid: number, kind: string) =>
+    (await core.getAll('SELECT dedupe_key, status FROM recital_mail_log WHERE household_id = ? AND mail_kind = ? ORDER BY id', [hid, kind]))
       .map((r) => [String(r.dedupe_key), String(r.status)]);
-  it('dropWork：振込を選んで残りがある世帯のご案内は待ちに積むだけ（その場では送らない）', async () => {
+  const changeIdOf = async (ev: string, action: string) =>
+    Number((await core.getOne('SELECT id FROM recital_changes WHERE event_key = ? AND action = ? ORDER BY id DESC LIMIT 1', [ev, action]))?.id);
+  // JST の昼（送ってよい時間）
+  const NOON = new Date('2026-12-20T03:00:00Z');
+
+  it('dropWork：関係する世帯ごとにお知らせのメールを待ちに積む。振込の世帯でも、お振込みのご案内は出さない（選ぶのを待つ）', async () => {
     const ev = 't-works-bg1'; await bankSetup(ev);
     const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
     const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
     await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
     const sent0 = sendEmailNoBcc.mock.calls.length;
     expect(await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0])).toMatchObject({ ok: true, households: 1 });
-    expect(await guides(h.householdId)).toEqual([[`bank_guide:${h.householdId}:26500:1`, 'waiting']]);
+    const cid = await changeIdOf(ev, 'works_drop');
+    expect(await mailsOf(h.householdId, 'school_change')).toEqual([[`school_change:${cid}:${h.householdId}`, 'waiting']]);
+    expect(await mailsOf(h.householdId, 'bank_guide')).toEqual([]);
     expect(sendEmailNoBcc.mock.calls.length).toBe(sent0);
+    expect(await choice.schoolChoicePending(h.householdId)).toEqual({ changeId: cid });
   });
-  it('mergeWork：合計が下がった振込の世帯のご案内も待ちに積むだけ', async () => {
+
+  it('待ちのメールを出すと、お詫び・新しい金額・「このまま続ける」とご案内はあとの1行が入る。出したあとも、ご案内は出ない', async () => {
+    const ev = 't-works-bg1b'; await bankSetup(ev);
+    const w1 = await seedWork(ev, 'W01', { title: '作品いち' }); const w2 = await seedWork(ev, 'W02', { title: '作品に' });
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
+    await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
+    await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0]);
+    sendEmailNoBcc.mockClear();
+    expect(await mail.flushWaitingMails(ev, NOON)).toEqual({ sent: 1, failed: 0 });
+    const m = sendEmailNoBcc.mock.calls[0][0];
+    expect(m.subject).toBe('【BOOM】BW6 出演作品の変更について（整理番号 ' + (await core.getOne('SELECT ref_code FROM recital_households WHERE id = ?', [h.householdId]))?.ref_code + '）');
+    expect(m.text).toContain('作品にでの出演は、スクールの都合により、見送る形となりました。\nご迷惑をおかけし、誠に申し訳ございません。');
+    expect(m.text).toContain('■ 対象の方\n　試験 人1\n');
+    expect(m.text).toContain('■ 金額　32,500円 → 26,500円');
+    expect(m.text).toContain('・このまま、新しい金額（26,500円）でお申し込みを続ける');
+    expect(m.text).toContain('お振込みのご案内は、お選びいただいたあとに、新しい金額でお送りいたします。');
+    expect(await mailsOf(h.householdId, 'bank_guide')).toEqual([]);
+  });
+
+  it('「このまま続ける」を選ぶと、そのときに新しい金額のお振込みのご案内が出る（金額が変わって振込が残る世帯だけ）', async () => {
+    const ev = 't-works-bg1c'; await bankSetup(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }] });
+    await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
+    await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0]);
+    expect(await choice.resolveSchoolChoice(h.householdId, 'refund', 'family')).toEqual({ ok: false, code: 'no_refund' });
+    expect(await choice.resolveSchoolChoice(h.householdId, 'keep', 'family')).toEqual({ ok: true });
+    expect(await choice.schoolChoicePending(h.householdId)).toBeNull();
+    expect((await mailsOf(h.householdId, 'bank_guide')).map((x) => x[0])).toEqual([`bank_guide:${h.householdId}:26500:1`]);
+    const log = await core.getOne("SELECT actor, after_json FROM recital_changes WHERE household_id = ? AND action = 'school_choice'", [h.householdId]);
+    expect(log).toMatchObject({ actor: 'family' });
+    expect(JSON.parse(String(log?.after_json))).toEqual({ choice: 'keep' });
+    // 2回目は選べない
+    expect(await choice.resolveSchoolChoice(h.householdId, 'keep', 'family')).toEqual({ ok: false, code: 'not_pending' });
+  });
+
+  it('合同で金額が変わらない世帯：お知らせのメールだけ。選ぶのを待たない（ご案内も止めない）', async () => {
     const ev = 't-works-bg2'; await bankSetup(ev);
     const into = await seedWork(ev, 'W01'); const from = await seedWork(ev, 'W02');
-    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }] });
+    const both = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in'], [from, 'in']] }] });
+    const moved = await seedHousehold(ev, { recompute: true, people: [{ casts: [[from, 'in']] }] });
+    await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id IN (?, ?)", [both.householdId, moved.householdId]);
+    expect(await entry.mergeWork(from, into, 2, RECITAL_STAFF_NAMES[0])).toMatchObject({ ok: true });
+    const cid = await changeIdOf(ev, 'works_merge');
+    expect(await mailsOf(moved.householdId, 'school_change')).toEqual([[`school_change:${cid}:${moved.householdId}`, 'waiting']]);
+    expect(await mailsOf(both.householdId, 'school_change')).toEqual([[`school_change:${cid}:${both.householdId}`, 'waiting']]);
+    expect(await choice.schoolChoicePending(moved.householdId)).toBeNull();
+    expect(await choice.schoolChoicePending(both.householdId)).toEqual({ changeId: cid });
+    expect(await mailsOf(both.householdId, 'bank_guide')).toEqual([]);
+    sendEmailNoBcc.mockClear();
+    await mail.flushWaitingMails(ev, NOON);
+    const texts = sendEmailNoBcc.mock.calls.map((c) => c[0]).filter((x) => x.subject.includes('出演作品の変更について')).map((x) => x.text);
+    expect(texts).toHaveLength(2);
+    const movedText = texts.find((t) => !t.includes('両方にお申し込みの方'))!;
+    expect(movedText).toContain('W02の作品とW01の作品は、1つの作品として発表することになりました。\nお申し込みの作品は、W01の作品として発表いたします。');
+    expect(movedText).toContain('■ 金額　26,500円（変更はございません）');
+    expect(movedText).not.toContain('お選びいただきたいこと');
+    const bothText = texts.find((t) => t.includes('両方にお申し込みの方'))!;
+    expect(bothText).toContain('■ 金額　32,500円 → 26,500円');
+    expect(bothText).toContain('■ お選びいただきたいこと');
+  });
+
+  it('払った世帯がマイページで作品を足す＝「ほかの作品へ移る」：返す分を取り消して当て、選んだ印。金額を見るでも追加のお支払いは出ない', async () => {
+    const ev = 't-works-bg3'; await bankSetup(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02'); const w3 = await seedWork(ev, 'W03');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }], payments: [32500] });
     await core.execute("UPDATE recital_households SET pay_method = 'bank' WHERE id = ?", [h.householdId]);
-    const sent0 = sendEmailNoBcc.mock.calls.length;
-    expect(await entry.mergeWork(from, into, 1, RECITAL_STAFF_NAMES[0])).toMatchObject({ ok: true });
-    expect(await guides(h.householdId)).toEqual([[`bank_guide:${h.householdId}:26500:1`, 'waiting']]);
-    expect(sendEmailNoBcc.mock.calls.length).toBe(sent0);
+    await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0]);
+    const rf = await core.getOne('SELECT id, amount, waiting_reply FROM recital_refunds WHERE household_id = ?', [h.householdId]);
+    expect(rf).toMatchObject({ amount: 6000, waiting_reply: 1 });
+    const edits = [{ personId: h.personIds[0], workId: w3, status: 'in' as const }];
+    const pv = await family.previewHouseholdEdits(h.householdId, edits);
+    expect(pv).toEqual({ ok: true, totalBefore: 26500, totalAfter: 32500, remainingBefore: 0, remainingAfter: 0 });
+    // 金額を見るは何も書かない
+    expect((await core.getOne('SELECT status FROM recital_refunds WHERE id = ?', [Number(rf?.id)]))?.status).toBe('todo');
+    expect(await choice.schoolChoicePending(h.householdId)).not.toBeNull();
+    expect(await family.applyFamilyWorkEdits(h.token, edits)).toEqual({ ok: true, totalBefore: 26500, totalAfter: 32500 });
+    expect((await core.getOne('SELECT status FROM recital_refunds WHERE id = ?', [Number(rf?.id)]))?.status).toBe('cancelled');
+    const m = (await money.readHouseholdMoney(h.householdId)).m;
+    expect(m).toMatchObject({ total: 32500, paid: 32500, remaining: 0 });
+    expect(await choice.schoolChoicePending(h.householdId)).toBeNull();
+    const logs = await core.getAll("SELECT action, reason, after_json FROM recital_changes WHERE household_id = ? AND action IN ('refund_cancelled', 'school_choice') ORDER BY id", [h.householdId]);
+    expect(logs.map((l) => [l.action, l.reason ?? null])).toEqual([['refund_cancelled', '入れ替えを選んだ'], ['school_choice', null]]);
+    expect(JSON.parse(String(logs[1].after_json))).toEqual({ choice: 'swap' });
+    // 残りが無いので、お振込みのご案内は出ない
+    expect(await mailsOf(h.householdId, 'bank_guide')).toEqual([]);
+  });
+
+  it('払った世帯の「ご返金を受ける」：返事待ちを外し（refund_chosen）、選んだ印。ご案内は出ない', async () => {
+    const ev = 't-works-bg4'; await bankSetup(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const h = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }], payments: [32500] });
+    await entry.dropWork(w2, 1, RECITAL_STAFF_NAMES[0]);
+    expect(await choice.resolveSchoolChoice(h.householdId, 'keep', 'family')).toEqual({ ok: false, code: 'has_refund' });
+    expect(await choice.resolveSchoolChoice(h.householdId, 'refund', 'family')).toEqual({ ok: true });
+    expect(await core.getOne('SELECT status, waiting_reply FROM recital_refunds WHERE household_id = ?', [h.householdId])).toMatchObject({ status: 'todo', waiting_reply: 0 });
+    expect(await core.getAll("SELECT id FROM recital_changes WHERE household_id = ? AND action = 'refund_chosen'", [h.householdId])).toHaveLength(1);
+    expect(await choice.schoolChoicePending(h.householdId)).toBeNull();
+  });
+
+  it('スタッフの「返金にする」「入れ替えにする」でも、返事待ちが無くなれば選んだ印が付く', async () => {
+    const ev = 't-works-bg5'; await bankSetup(ev);
+    const w1 = await seedWork(ev, 'W01'); const w2 = await seedWork(ev, 'W02');
+    const a = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }], payments: [32500] });
+    const b = await seedHousehold(ev, { recompute: true, people: [{ casts: [[w1, 'in'], [w2, 'in']] }], payments: [32500] });
+    await entry.dropWork(w2, 2, RECITAL_STAFF_NAMES[0]);
+    const rfOf = async (hid: number) => Number((await core.getOne('SELECT id FROM recital_refunds WHERE household_id = ?', [hid]))?.id);
+    await ops.resolveWaitingRefund(await rfOf(a.householdId), 'refund', RECITAL_STAFF_NAMES[0]);
+    await ops.resolveWaitingRefund(await rfOf(b.householdId), 'swap', RECITAL_STAFF_NAMES[0]);
+    expect(await choice.schoolChoicePending(a.householdId)).toBeNull();
+    expect(await choice.schoolChoicePending(b.householdId)).toBeNull();
+    const choiceOf = async (hid: number) =>
+      JSON.parse(String((await core.getOne("SELECT after_json FROM recital_changes WHERE household_id = ? AND action = 'school_choice'", [hid]))?.after_json));
+    expect(await choiceOf(a.householdId)).toEqual({ choice: 'refund' });
+    expect(await choiceOf(b.householdId)).toEqual({ choice: 'swap' });
   });
 });
 
-describe('listSchoolNotices（世帯の画面の貼る文）', () => {
-  it('合同：払った世帯には返金の1行、払っていない世帯には無い。名前はクラスの名前（空なら作品の名前）。関係ない世帯は空', async () => {
+describe('listSchoolNotices（世帯の画面のスクールの都合の作品の変更）', () => {
+  it('公式LINEの声かけはどの世帯も同じ短い文。作品はクラスの名前（空なら作品の名前）。選ぶのを待っているか。関係ない世帯は空', async () => {
     const ev = 't-works-n1'; await seedEvent(ev); await seedRules(ev);
     const into = await seedWork(ev, 'W01', { title: '残る作品' }); const from = await seedWork(ev, 'W02', { title: '止める作品' });
     await core.execute("UPDATE recital_works SET class_label = 'キッズBクラス' WHERE id = ?", [into]);
@@ -287,11 +423,13 @@ describe('listSchoolNotices（世帯の画面の貼る文）', () => {
     const other = await seedHousehold(ev, { recompute: true, people: [{ casts: [[into, 'in']] }] });
     await entry.mergeWork(from, into, 2, RECITAL_STAFF_NAMES[0]);
     const a = await entry.listSchoolNotices(both.householdId);
-    expect(a).toHaveLength(1);
-    expect(a[0].kind).toBe('merge');
-    expect(a[0].text).toBe(schoolDropNotice({ kind: 'merge', works: ['止める作品', 'キッズBクラス'], paid: true }));
-    expect((await entry.listSchoolNotices(moved.householdId))[0].text).toBe(schoolDropNotice({ kind: 'merge', works: ['止める作品', 'キッズBクラス'], paid: false }));
-    expect(await entry.listSchoolNotices(other.householdId)).toEqual([]);
+    expect(a.notices).toHaveLength(1);
+    expect(a.notices[0]).toMatchObject({ kind: 'merge', works: ['止める作品', 'キッズBクラス'], text: SCHOOL_CHANGE_LINE_NUDGE });
+    expect(a.pending).toBe(true);
+    const b = await entry.listSchoolNotices(moved.householdId);
+    expect(b.notices[0].text).toBe(SCHOOL_CHANGE_LINE_NUDGE);
+    expect(b.pending).toBe(false);
+    expect(await entry.listSchoolNotices(other.householdId)).toEqual({ notices: [], pending: false });
   });
 });
 
