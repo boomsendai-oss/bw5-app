@@ -52,6 +52,9 @@ export default async function StaffBattlePage({
         description={`${ev.title} / ${formatJpDateLong(ev.eventDate)} / ${accepting ? '受付中' : '受付していません'}${ev.entryDeadline ? `(締切 ${formatJpDateTime(ev.entryDeadline)})` : ''}`}
         rightExtra={
           <div className="flex gap-2">
+            <Link href="/staff/battle/money" className="rounded-lg border border-sand-300 px-3 py-1.5 text-xs font-bold text-navy-700 hover:bg-sand-50">
+              収支
+            </Link>
             <a href={`/api/staff/battle/csv?e=${encodeURIComponent(ev.eventKey)}`} className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-700">
               CSV書き出し
             </a>
