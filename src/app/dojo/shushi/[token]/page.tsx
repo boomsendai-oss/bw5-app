@@ -135,7 +135,7 @@ export default async function DojoMoneyPage({ params, searchParams }: Props) {
             <h2 className="text-base font-black">初期費用（スクールの持ち出し）</h2>
             <span className="text-lg font-bold tabular-nums">{yen(o.initialTotal)}</span>
           </div>
-          <p className="mt-1 text-xs text-stone-400">毎回使い回す物。スクールが払うので、上の山分けの計算には入れていません。でも、イベントにはこういうお金もかかっています。</p>
+          <p className="mt-1 text-xs text-stone-400">毎回使い回す物。スクール（BOOM）が負担するので、上の山分けの計算には入れていません。</p>
           <div className="mt-2">{o.initial.length ? <ExpenseRows items={o.initial} /> : <p className="text-sm text-stone-500">まだ入っていません</p>}</div>
         </section>
 
