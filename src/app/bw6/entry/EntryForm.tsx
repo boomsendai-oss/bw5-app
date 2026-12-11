@@ -500,8 +500,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   );
 
   const backBtn = (onClick: () => void) => (
+    // 12/12 TARO：前の入力画面に戻れることが、ひと目でわかるように
     <button type="button" onClick={onClick} className={btnSecondary}>
-      戻る
+      ← 前の画面に戻る
     </button>
   );
 
