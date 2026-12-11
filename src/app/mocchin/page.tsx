@@ -47,14 +47,14 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
         BOOM WOP vol.6(2027年4月11日・若林区文化センター)で、D&apos;OAMのMOCCHINさんが振付するスペシャルナンバーです。
       </p>
 
-      {/* 12/12 TARO：締切のあとも、どうしても出たい方は相談を受ける（受け入れられる場合がある） */}
+      {/* 12/12 TARO：締切のあとも、出たい方の問い合わせは受ける（公式の言い方にとどめる） */}
       {gate === 'closed' && (
         <Notice>
           お申し込みの受付は終了しました。
           <span className="mt-2 block">
-            どうしても出演したい方は、遠慮なく
+            受付終了後のお申し込みをご希望の方は、
             <a href="https://lin.ee/4EYB9zZ" target="_blank" rel="noopener noreferrer" className="mx-1 underline text-[#19F2D6]">BOOMの公式LINE</a>
-            からご相談ください。お受けできる場合があります。
+            までお問い合わせください。
           </span>
         </Notice>
       )}
