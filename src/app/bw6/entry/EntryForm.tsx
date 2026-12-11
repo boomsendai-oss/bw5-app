@@ -16,7 +16,6 @@ import {
   EMAIL_MISMATCH_MSG,
   emailsMatch,
   entryStepErrors,
-  groupWorksByWeekday,
   isBlankPerson,
   laterAddLine,
   prefixErrors,
@@ -31,7 +30,6 @@ import { CoopNet } from '@/components/recital/CoopNet';
 import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6IconRow, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
-import { WorkCard } from '@/components/recital/WorkCard';
 import { MarkedText } from '@/components/recital/MarkedText';
 import { precheckEntryAction, quoteEntryAction, submitEntryAction } from './actions';
 
@@ -162,7 +160,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const [quoteFailed, setQuoteFailed] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [fDay, setFDay] = useState('');
-  const [fInst, setFInst] = useState('');
+  /** 作品を追加するパネルを開いているか（12/11 TARO：＋→曜日→一覧→追加） */
+  const [picking, setPicking] = useState(false);
 
   // ---------- 下書き（読めなくても動く） ----------
   const restored = useRef(false);
@@ -265,6 +264,8 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const go = (s: Step, pi?: number) => {
     setErrors({});
     setMsg(null);
+    setPicking(false);
+    setFDay('');
     if (s < 6) {
       // 中身を直しに戻ったら、「もうあります」の知らせと選んだ答えは消す（「送る」の前にもう一度確かめる）
       setSameEmailStop(false);
@@ -482,7 +483,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const personLines = (i: number) => (quote?.lines ?? []).filter((l) => l.personId === i + 1);
   const householdLines = (quote?.lines ?? []).filter((l) => l.personId == null);
   const coopLine = householdLines.find((l) => l.itemCode === 'coop_ticket');
-  const instructorNames = useMemo(() => [...new Set(works.flatMap((w) => w.instructors))], [works]);
   const weekdaysOf = useMemo(() => new Map(works.map((w) => [w.id, workWeekdays(w.slotLabel)])), [works]);
   /** 作品がある曜日と、その数（曜日のボタンに出す） */
   const dayCounts = useMemo(() => {
@@ -493,7 +493,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   }, [works, weekdaysOf]);
   const shownWorks = works.filter((w) => {
     if (fDay && !(weekdaysOf.get(w.id) ?? []).includes(fDay)) return false;
-    if (fInst && !w.instructors.includes(fInst)) return false;
     return true;
   });
 
@@ -756,15 +755,16 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const notice = workCountNotice(p);
     const many = draft.people.length > 1;
     const isLast = personIdx === draft.people.length - 1;
-    const chosenTitles = Object.entries(p.works)
+    const chosenIds = Object.entries(p.works)
       .filter(([, v]) => v === 'in')
-      .map(([k]) => worksById.get(Number(k))?.title ?? '作品');
-    const card = (w: PublicWork) => {
-      const v = p.works[w.id] === 'in' ? 'in' : 'out';
-      return <WorkCard key={w.id} work={w} value={v} onChange={(x) => setWork(w.id, x)} disabled={limit && v === 'out'} />;
-    };
-    // 「すべて」で曜日が取れる時は、曜日ごとの見出しで分ける。曜日を押した時は、その曜日の作品だけ（見出しなし）
-    const grouped = !fDay && dayCounts.length > 0 ? groupWorksByWeekday(shownWorks) : null;
+      .map(([k]) => Number(k));
+    const otherCount = works.filter((w) => (weekdaysOf.get(w.id) ?? []).length === 0).length;
+    const OTHER = 'other';
+    const dayWorks = fDay === OTHER ? works.filter((w) => (weekdaysOf.get(w.id) ?? []).length === 0) : shownWorks;
+    const subOf = (w: PublicWork) =>
+      [w.slotLabel, w.instructors.length > 0 ? `担当：${w.instructors.join('・')}` : ''].filter(Boolean).join('　');
+    const closePicker = () => { setPicking(false); setFDay(''); };
+    const addWork = (id: number) => { setWork(id, 'in'); closePicker(); };
     body = (
       <section className="space-y-4">
         {many && (
@@ -791,51 +791,98 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             <p>人数の少ないクラスは、他のクラスと合同で作品を制作する場合があります。</p>
           </Bw6More>
         </div>
-        {chosenTitles.length > 0 && (
-          <p className="rounded-xl bg-brand-50 px-3 py-2 text-sm font-bold text-navy-700">選んだ作品：{chosenTitles.join('・')}</p>
-        )}
-        {/* 12/3 TARO「月火水木金土とかってやると一覧で出てこないのかな」→ 曜日を押して選ぶ。会場・担当の先生の検索は開いて使う形で残す */}
-        <div className={`${boxCls} space-y-2`}>
-          {dayCounts.length > 0 && (
-            <>
-              <p className="text-base font-black">何曜日のクラスですか？</p>
-              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="何曜日のクラスですか">
-                <button type="button" role="radio" aria-checked={fDay === ''} className={chipCls(fDay === '')} onClick={() => setFDay('')}>
-                  すべて
-                </button>
-                {dayCounts.map(([d, n]) => (
-                  <button key={d} type="button" role="radio" aria-checked={fDay === d} className={chipCls(fDay === d)} onClick={() => setFDay(d)}>
-                    {d}
-                    <span className="ml-0.5 text-xs font-bold opacity-80">{n}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {/* 12/11 TARO：会場（スタジオ名）は出さない → 会場の検索はなくし、担当の先生だけ残す */}
-          <Bw6More label="担当の先生で探す">
-            <div className="space-y-2 pt-1">
-              {instructorNames.length > 0 && (
-                <select aria-label="担当の先生" className={RECITAL_INPUT_CLS} value={fInst} onChange={(e) => setFInst(e.target.value)}>
-                  <option value="">担当の先生（すべて）</option>
-                  {instructorNames.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              )}
-            </div>
-          </Bw6More>
-        </div>
-        <p className="text-sm font-bold">出演したい作品だけを押してください（もう一度押すと外れます）。</p>
+        {/* 12/11 TARO：＋を押す → 何曜日？ → その曜日の一覧 → 押すと「○作品目」に入る */}
         <div className="space-y-2">
-          {shownWorks.length === 0 && <p className="text-center text-sm">該当する作品がありません</p>}
-          {grouped
-            ? grouped.map((g) => (
-                <div key={g.day || 'other'} className="space-y-2">
-                  <p className="pt-2 text-base font-black">{g.day ? `${g.day}曜日` : 'そのほか'}</p>
-                  {g.works.map(card)}
+          {chosenIds.map((id, i) => {
+            const w = worksById.get(id);
+            return (
+              <div key={id} className="flex items-center gap-3 rounded-2xl border-2 border-brand-600 bg-brand-50 px-4 py-3 text-navy-700">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-black text-brand-700">{i + 1}作品目</p>
+                  <p className="text-base font-black leading-snug">{w?.title ?? '作品'}</p>
+                  {w && subOf(w) && <p className="mt-0.5 text-sm leading-snug text-navy-700/80">{subOf(w)}</p>}
                 </div>
-              ))
-            : shownWorks.map(card)}
+                <button type="button" className={btnSmall} onClick={() => setWork(id, 'out')}>外す</button>
+              </div>
+            );
+          })}
+          {chosenIds.length === 0 && !picking && (
+            <p className="rounded-xl bg-sand-50 px-4 py-3 text-sm">まだ作品が選ばれていません。下の「＋」から追加してください。</p>
+          )}
         </div>
+
+        {picking ? (
+          <div className={`${boxCls} space-y-3 border-2 border-brand-600`}>
+            {fDay === '' ? (
+              <>
+                <p className="text-lg font-black">何曜日のクラスですか？</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {dayCounts.map(([d]) => (
+                    <button key={d} type="button" className={chipCls(false)} onClick={() => setFDay(d)}>
+                      {d}
+                    </button>
+                  ))}
+                  {otherCount > 0 && (
+                    <button type="button" className={`${chipCls(false)} col-span-2 text-base`} onClick={() => setFDay(OTHER)}>
+                      そのほか
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-lg font-black">{fDay === OTHER ? 'そのほかの作品' : `${fDay}曜日のクラス`}</p>
+                  <button type="button" className="text-sm font-bold text-navy-700 underline" onClick={() => setFDay('')}>
+                    ← 曜日を選び直す
+                  </button>
+                </div>
+                <p className="text-sm">出演する作品を押してください。</p>
+                <div className="space-y-2">
+                  {dayWorks.length === 0 && <p className="text-center text-sm">該当する作品がありません</p>}
+                  {dayWorks.map((w) => {
+                    const added = p.works[w.id] === 'in';
+                    const isDraft = w.status === 'draft';
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        disabled={added || isDraft}
+                        onClick={() => addWork(w.id)}
+                        className={`block w-full rounded-2xl border-2 px-4 py-3 text-left text-navy-700 ${added || isDraft ? 'border-sand-200 bg-sand-50 opacity-50' : 'border-sand-300 bg-white active:bg-brand-50'}`}
+                      >
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="text-base font-black leading-snug">{w.title}</span>
+                          {added && <span className="shrink-0 text-xs font-black text-brand-700">追加済み</span>}
+                          {!added && w.feeType === 'extra' && w.extraFee != null && (
+                            <span className="shrink-0 rounded-md bg-sand-100 px-2 py-0.5 text-xs font-bold">別料金 {yenJa(w.extraFee)}</span>
+                          )}
+                        </span>
+                        {subOf(w) && <span className="mt-0.5 block text-sm leading-snug text-navy-700/80">{subOf(w)}</span>}
+                        {w.publicNote && <span className="mt-1 block text-xs leading-snug text-navy-700/80">{w.publicNote}</span>}
+                        {isDraft && <span className="mt-1 block text-xs font-bold">準備中（決まり次第、マイページから追加いただけます）</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            <button type="button" className={btnSecondary} onClick={closePicker}>
+              やめる
+            </button>
+          </div>
+        ) : limit ? (
+          <p className="rounded-xl bg-sand-50 px-4 py-3 text-center text-sm font-bold">お1人{st.maxWorks}作品までです。</p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-600 bg-white px-4 py-4 text-lg font-black text-brand-700"
+          >
+            <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-2xl leading-none text-white">＋</span>
+            {chosenIds.length === 0 ? '出演する作品を追加する' : `${chosenIds.length + 1}作品目を追加する`}
+          </button>
+        )}
         <p className="text-sm">
           MOCCHINナンバーのお申し込みは、別のページから承ります
           <Link href="/mocchin" className="ml-2 font-bold text-navy-700 underline">こちら</Link>
