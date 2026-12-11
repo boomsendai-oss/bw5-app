@@ -234,7 +234,7 @@ describe('saveInstructorAnswer：衣装の案（a04・作品ごと）', () => {
   });
 });
 
-describe('loadWorksBoard（イントラが見る、みんなの作品の曲と衣装）', () => {
+describe('loadWorksBoard（イントラが見る、全作品の曲と衣装）', () => {
   it('発表会の作品を全部（担当なしも・取りやめは除く）番号の順に。担当は振付の人の名前・同じ曲に印・自分の作品に印', async () => {
     const ev = 't-insa-works';
     const { w1, w2, w3, a, b } = await seedBase(ev);

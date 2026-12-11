@@ -193,12 +193,12 @@ export function costumeBoard(rows: CostumeRow[]): CostumeRow[] {
     .sort((a, b) => a.workCode.localeCompare(b.workCode) || a.instructor.localeCompare(b.instructor, 'ja'));
 }
 
-// ---------- イントラが見る：みんなの作品（曲と衣装） ----------
+// ---------- イントラが見る：全作品の曲と衣装 ----------
 
 /** 作品1つの行。担当がいなければ instructors は []。曲・衣装がまだなら '' */
 export type WorkBoardRow = { workId: number; workCode: string; title: string; instructors: string[]; song: string; costume: string };
 
-/** みんなの作品の一覧（作品の番号の順）。同じ曲（songKey が同じ）が2つ以上の作品にあれば songDup。mineIds の作品は mine */
+/** 全作品の曲と衣装の一覧（作品の番号の順）。同じ曲（songKey が同じ）が2つ以上の作品にあれば songDup。mineIds の作品は mine */
 export function worksBoard(rows: WorkBoardRow[], mineIds: readonly number[]): (WorkBoardRow & { songDup: boolean; mine: boolean })[] {
   const works = new Map<string, Set<number>>();
   for (const r of rows) {

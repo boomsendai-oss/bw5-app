@@ -66,7 +66,7 @@ function SongBox({ token, songs }: { token: string; songs: NonNullable<Instructo
   return (
     <div className={boxCls}>
       <h3 className="text-lg font-black">使う曲（決まっている人だけ）</h3>
-      <p className="text-sm leading-relaxed">イントラ同士で曲がかぶらないかを見るためです。パンフには載せません。曲名とアーティストを書いてください。ほかの作品の曲は、下の「みんなの作品（曲と衣装）」で見られます。</p>
+      <p className="text-sm leading-relaxed">イントラ同士で曲がかぶらないかを見るためです。パンフには載せません。曲名とアーティストを書いてください。ほかの作品の曲は、下の「全作品の曲と衣装」で見られます。</p>
       {songs.map((s) => <SongLine key={s.workId} token={token} song={s} />)}
     </div>
   );

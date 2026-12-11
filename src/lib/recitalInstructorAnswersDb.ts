@@ -3,7 +3,7 @@
 // 鍵は必ず isTokenShape と revoked_at IS NULL で確かめる（止めた鍵・作り直した古い鍵では読めない・書けない）。
 // 作品ごとの答えは、その鍵の人の担当の作品（取りやめた作品を除く）だけに書ける。イントラごとの答えは、その鍵の行にだけ書ける。
 // 鍵の文字・名前・答えの中身は記録・ログ・エラー文に入れない。期限を直した記録 ask_due には頼みごとの鍵（a01 など）と期限だけ。
-// 12/11 TARO：a04 衣装の案（作品ごと）もここで書く。イントラが見る「みんなの作品（曲と衣装）」（loadWorksBoard）も、生きている鍵の時だけ読む。
+// 12/11 TARO：a04 衣装の案（作品ごと）もここで書く。イントラが見る「全作品の曲と衣装」（loadWorksBoard）も、生きている鍵の時だけ読む。
 import { getAll, getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES } from '@/lib/recital';
@@ -166,7 +166,7 @@ function workAnswerText(answers: AskAnswerView[], askId: number | null, workId: 
 }
 
 /**
- * イントラが見る「みんなの作品（曲と衣装）」（12/11 TARO）。かぶりたくない人が、ほかの作品の使う曲と衣装の案を自分で見て決めるため。
+ * イントラが見る「全作品の曲と衣装」（12/11 TARO）。かぶりたくない人が、ほかの作品の使う曲と衣装の案を自分で見て決めるため。
  * 生きている鍵（形が合って revoked_at IS NULL）の時だけ。ちがえば null（何も出さない）。その鍵の発表会の作品を全部（取りやめた作品は除く。
  * 担当の無い作品・外部の作品も出す）。担当は振付（role='choreo'）の人の名前。出すのは作品名・担当の名前・使う曲・衣装の案だけ（名簿・連絡先は読まない）。
  */
