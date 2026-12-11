@@ -32,6 +32,7 @@ import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6IconRow, Bw6Illust, Bw6
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
 import { WorkCard } from '@/components/recital/WorkCard';
+import { MarkedText } from '@/components/recital/MarkedText';
 import { precheckEntryAction, quoteEntryAction, submitEntryAction } from './actions';
 
 type Settings = {
@@ -161,7 +162,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   const [quoteFailed, setQuoteFailed] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [fDay, setFDay] = useState('');
-  const [fPlace, setFPlace] = useState('');
   const [fInst, setFInst] = useState('');
 
   // ---------- 下書き（読めなくても動く） ----------
@@ -493,7 +493,6 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
   }, [works, weekdaysOf]);
   const shownWorks = works.filter((w) => {
     if (fDay && !(weekdaysOf.get(w.id) ?? []).includes(fDay)) return false;
-    if (fPlace.trim() && !w.slotLabel.includes(fPlace.trim())) return false;
     if (fInst && !w.instructors.includes(fInst)) return false;
     return true;
   });
@@ -813,9 +812,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
               </div>
             </>
           )}
-          <Bw6More label="会場・担当の先生で探す">
+          {/* 12/11 TARO：会場（スタジオ名）は出さない → 会場の検索はなくし、担当の先生だけ残す */}
+          <Bw6More label="担当の先生で探す">
             <div className="space-y-2 pt-1">
-              <input type="text" aria-label="会場" placeholder="会場（例：長町）" className={RECITAL_INPUT_CLS} value={fPlace} onChange={(e) => setFPlace(e.target.value)} />
               {instructorNames.length > 0 && (
                 <select aria-label="担当の先生" className={RECITAL_INPUT_CLS} value={fInst} onChange={(e) => setFInst(e.target.value)}>
                   <option value="">担当の先生（すべて）</option>
@@ -825,11 +824,12 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             </div>
           </Bw6More>
         </div>
-        <div className="space-y-3">
+        <p className="text-sm font-bold">出演したい作品だけを押してください（もう一度押すと外れます）。</p>
+        <div className="space-y-2">
           {shownWorks.length === 0 && <p className="text-center text-sm">該当する作品がありません</p>}
           {grouped
             ? grouped.map((g) => (
-                <div key={g.day || 'other'} className="space-y-3">
+                <div key={g.day || 'other'} className="space-y-2">
                   <p className="pt-2 text-base font-black">{g.day ? `${g.day}曜日` : 'そのほか'}</p>
                   {g.works.map(card)}
                 </div>
@@ -994,17 +994,30 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
           <p className="text-3xl font-black text-brand-700">{totalText}</p>
         </div>
 
+        {/* 12/11 TARO：見づらい → 字を大きく・1項目ずつ区切り・**大事な所** は太字＋マーカー（MarkedText） */}
         {st.privacyText.trim() !== '' && (
-          <div className={boxCls}>
-            <p className="text-sm font-bold">個人情報の取り扱い</p>
-            <p className="mt-2 whitespace-pre-line text-sm leading-relaxed">{st.privacyText}</p>
+          <div className={`${boxCls} space-y-3`}>
+            <p className="text-lg font-black">個人情報の取り扱い</p>
+            <ul className="space-y-2.5">
+              {st.privacyText.split('\n').map((x) => x.trim().replace(/^・\s*/, '')).filter((x) => x !== '').map((x, i) => (
+                <li key={i} className="flex gap-2 text-[15px] leading-relaxed">
+                  <span aria-hidden className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" />
+                  <span><MarkedText text={x} /></span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         {consentItems.length > 0 && (
-          <div className={boxCls}>
-            <p className="text-sm font-bold">同意事項</p>
-            <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-relaxed">
-              {consentItems.map((s, i) => <li key={i}>{s}</li>)}
+          <div className={`${boxCls} space-y-3`}>
+            <p className="text-lg font-black">同意事項</p>
+            <ol className="space-y-3">
+              {consentItems.map((x, i) => (
+                <li key={i} className="flex gap-3 border-t border-sand-200 pt-3 text-[15px] leading-relaxed first:border-t-0 first:pt-0">
+                  <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-navy-700 text-xs font-black text-white">{i + 1}</span>
+                  <span><MarkedText text={x} /></span>
+                </li>
+              ))}
             </ol>
           </div>
         )}

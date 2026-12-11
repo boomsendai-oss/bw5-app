@@ -1,18 +1,15 @@
 'use client';
 
 // BW6 申込フォーム 画面3 の作品のカード（04 4-2 画面3の決まり）。
-// 名前・クラス・曜日と時間と会場・担当イントラ・対象（太字）・注意書き（あれば1行）・別料金なら横に金額。
-// えらぶのは「出演する」「出演しない」の2つだけ（初めは「出演しない」。12/3 TARO で「検討中」をなくした）。準備中（draft）はえらべない。
-// disabled＝1人の上限に達した時。「出演する」だけを押せなくする（「出演しない」には戻せる）。
+// 12/11 TARO「全部に『出演する・出演しない』が並ぶのはめんどくさい。出たいものだけ選べる形に」
+// → カード全体を押すと選ぶ／もう一度押すと外す（チェックの丸）。「出演しない」のボタンはなくした。
+// 出すのは 名前・曜日と時間・担当イントラ・注意書き（あれば）・別料金なら金額。
+// 対象（幼児・小学生など）は出さない（12/11 TARO：クラス名でわかる。情報のノイズ）。準備中（draft）は選べない。
+// disabled＝1人の上限に達した時。選んでいないカードだけ押せなくする（選んだものは外せる）。
 import type { PublicWork } from '@/lib/recitalFamilyDb';
 import { yenJa } from '@/lib/recitalPublic';
 
 type Choice = 'in' | 'out';
-
-const CHOICES: { v: Choice; label: string }[] = [
-  { v: 'in', label: '出演する' },
-  { v: 'out', label: '出演しない' },
-];
 
 export function WorkCard({
   work,
@@ -26,52 +23,43 @@ export function WorkCard({
   disabled: boolean;
 }) {
   const isDraft = work.status === 'draft';
-  const selected = value !== 'out';
+  const on = value === 'in';
+  const off = isDraft || (disabled && !on);
+  const sub = [work.classLabel, work.slotLabel, work.instructors.length > 0 ? `担当：${work.instructors.join('・')}` : '']
+    .filter(Boolean)
+    .join('　');
   return (
-    <div className={`rounded-2xl border-2 bg-white p-4 text-navy-700 shadow-[0_2px_12px_rgba(16,16,64,0.06)] ${selected ? 'border-brand-600' : 'border-transparent'}`}>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-lg font-black leading-snug">{work.title}</p>
-        {work.feeType === 'extra' && work.extraFee != null && (
-          <span className="shrink-0 rounded-md bg-sand-100 px-2 py-1 text-xs font-bold text-navy-700">別料金 {yenJa(work.extraFee)}</span>
-        )}
-      </div>
-      <dl className="mt-2 space-y-1 text-sm">
-        {work.classLabel && <div><dt className="sr-only">クラス</dt><dd>{work.classLabel}</dd></div>}
-        {work.slotLabel && <div><dt className="sr-only">曜日と時間と会場</dt><dd>{work.slotLabel}</dd></div>}
-        {work.instructors.length > 0 && (
-          <div><dt className="sr-only">担当イントラ</dt><dd>担当：{work.instructors.join('・')}</dd></div>
-        )}
-        {work.targetLabel && (
-          <div><dt className="sr-only">対象</dt><dd className="font-bold">対象：{work.targetLabel}</dd></div>
-        )}
-      </dl>
-      {work.publicNote && <p className="mt-2 rounded-md bg-sand-50 px-2 py-1 text-sm">{work.publicNote}</p>}
-
-      {isDraft ? (
-        <p className="mt-3 rounded-lg bg-sand-100 px-3 py-2 text-center text-sm font-bold text-navy-700">準備中（決まり次第、マイページから追加いただけます）</p>
-      ) : (
-        <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label={`${work.title}への出演`}>
-          {CHOICES.map((c) => {
-            const on = value === c.v;
-            const off = disabled && c.v !== 'out' && !on;
-            return (
-              <button
-                key={c.v}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                disabled={off}
-                onClick={() => onChange(c.v)}
-                className={`min-h-12 rounded-xl border-2 px-1 py-2 text-sm font-bold ${
-                  on ? (c.v === 'in' ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-400 bg-slate-100 text-navy-700') : 'border-slate-300 bg-white text-navy-700'
-                } ${off ? 'opacity-40' : ''}`}
-              >
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      aria-label={`${work.title}に出演する`}
+      disabled={off}
+      onClick={() => onChange(on ? 'out' : 'in')}
+      className={`flex w-full items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-navy-700 transition-colors ${
+        on ? 'border-brand-600 bg-brand-50 shadow-[0_2px_12px_rgba(16,16,64,0.10)]' : 'border-sand-200 bg-white'
+      } ${off ? 'opacity-40' : ''}`}
+    >
+      <span
+        aria-hidden
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-base font-black ${
+          on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-transparent'
+        }`}
+      >
+        ✓
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-base font-black leading-snug">{work.title}</span>
+          {work.feeType === 'extra' && work.extraFee != null && (
+            <span className="shrink-0 rounded-md bg-sand-100 px-2 py-0.5 text-xs font-bold">別料金 {yenJa(work.extraFee)}</span>
+          )}
+        </span>
+        {sub && <span className="mt-0.5 block text-sm leading-snug text-navy-700/80">{sub}</span>}
+        {work.publicNote && <span className="mt-1 block text-xs leading-snug text-navy-700/80">{work.publicNote}</span>}
+        {isDraft && <span className="mt-1 block text-xs font-bold">準備中（決まり次第、マイページから追加いただけます）</span>}
+        {on && <span className="mt-1 block text-xs font-black text-brand-700">出演する</span>}
+      </span>
+    </button>
   );
 }

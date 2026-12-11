@@ -241,14 +241,14 @@ export default function StaffEntryForm({ ev, works, settings }: { ev: string; wo
         {settings.privacyText.trim() !== '' && (
           <div>
             <p className="text-sm font-bold">お名前・連絡先などの使い道</p>
-            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed">{settings.privacyText}</p>
+            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed">{settings.privacyText.replace(/\*\*/g, '')}</p>
           </div>
         )}
         {consentItems.length > 0 && (
           <div>
             <p className="text-sm font-bold">同意のお願い</p>
             <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed">
-              {consentItems.map((s, i) => <li key={i}>{s}</li>)}
+              {consentItems.map((s, i) => <li key={i}>{s.replace(/\*\*/g, '')}</li>)}
             </ol>
           </div>
         )}
