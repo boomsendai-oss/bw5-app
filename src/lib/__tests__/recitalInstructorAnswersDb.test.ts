@@ -171,6 +171,7 @@ describe('loadInstructorForms', () => {
     const f = await db.loadInstructorForms(a.token);
     expect(f).toEqual({
       songs: [{ workId: w1, workCode: 'W01', title: 'はじまり', song: '' }, { workId: w2, workCode: 'W02', title: 'まんなか', song: '架空の曲' }],
+      costumes: [{ workId: w1, workCode: 'W01', title: 'はじまり', costume: '' }, { workId: w2, workCode: 'W02', title: 'まんなか', costume: '' }],
       tshirt: { sizes: ['S', 'M', 'L'], size: 'S' },
       rehearsal: { dates: ['2027-02-28', '2027-03-07'], days: [] },
     });
@@ -178,11 +179,80 @@ describe('loadInstructorForms', () => {
     expect(await db.loadInstructorForms(a.token)).toBeNull();
   });
 
-  it('頼みごとの無い発表会では3つとも null', async () => {
+  it('頼みごとの無い発表会では4つとも null', async () => {
     const ev = 't-insa-forms-none';
     await seedEvent(ev, { isTest: true });
     const a = await ins.issueInstructorLink(ev, { instructorId: 84, displayName: '試験先生', linkKind: 'instructor' }, NAME);
-    expect(await db.loadInstructorForms(a.token)).toEqual({ songs: null, tshirt: null, rehearsal: null });
+    expect(await db.loadInstructorForms(a.token)).toEqual({ songs: null, costumes: null, tshirt: null, rehearsal: null });
+  });
+});
+
+describe('saveInstructorAnswer：衣装の案（a04・作品ごと）', () => {
+  it('入れると submitted・answer_json に costume・直せる・空でまだに戻る・ページの欄に出る', async () => {
+    const ev = 't-insa-costume';
+    const { w1, w2, a } = await seedBase(ev);
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: ' 寒色のシャツ ' })).toEqual({ ok: true });
+    let r = await answerOf(ev, 'a04', w1, null);
+    expect(r?.status).toBe('submitted');
+    expect(JSON.parse(String(r?.answer_json))).toEqual({ costume: '寒色のシャツ' });
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: '暖色のパーカー' })).toEqual({ ok: true });
+    expect((await db.loadInstructorForms(a.token))?.costumes).toEqual([
+      { workId: w1, workCode: 'W01', title: 'はじまり', costume: '暖色のパーカー' }, { workId: w2, workCode: 'W02', title: 'まんなか', costume: '' },
+    ]);
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: ' ' })).toEqual({ ok: true });
+    r = await answerOf(ev, 'a04', w1, null);
+    expect([r?.status, r?.answer_json, r?.submitted_at]).toEqual(['todo', null, null]);
+  });
+
+  it('ほかのイントラの作品には書けない・長すぎる文は書かない', async () => {
+    const ev = 't-insa-costume-other';
+    const { w1, w3, a } = await seedBase(ev);
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w3, text: '赤' })).toEqual({ ok: false, error: 'not_mine' });
+    const long = await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: 'あ'.repeat(201) });
+    expect(long.ok).toBe(false);
+    expect(await answerOf(ev, 'a04', w3, null)).toBeNull();
+    expect(await answerOf(ev, 'a04', w1, null)).toBeNull();
+  });
+});
+
+describe('loadWorksBoard（イントラが見る、みんなの作品の曲と衣装）', () => {
+  it('発表会の作品を全部（担当なしも・取りやめは除く）番号の順に。担当は振付の人の名前・同じ曲に印・自分の作品に印', async () => {
+    const ev = 't-insa-works';
+    const { w1, w2, w3, a, b } = await seedBase(ev);
+    const w5 = await seedWork(ev, 'W05', { title: '担当のない作品' });
+    const wDropped = await seedWork(ev, 'W04', { title: 'やめた作品', status: 'dropped' });
+    await assign(ev, wDropped, 82, 'ほかの先生');
+    await assign(ev, w3, 85, '二人目の先生');
+    await core.execute(
+      `INSERT INTO recital_work_instructors (event_key, work_id, instructor_id, display_name, role, sort_order, created_at) VALUES (?, ?, 86, '手伝いの先生', 'assist', 1, ?)`,
+      [ev, w3, NOW],
+    );
+    // ほかの発表会の作品は出さない
+    const other = 't-insa-works-other';
+    await seedEvent(other, { isTest: true });
+    await seedWork(other, 'W01', { title: 'ほかの発表会' });
+
+    await db.saveInstructorAnswer(a.token, { kind: 'song', workId: w1, text: 'Song A' });
+    await db.saveInstructorAnswer(b.token, { kind: 'song', workId: w3, text: ' ｓｏｎｇ ａ ' });
+    await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w2, text: '暖色' });
+
+    const board = await db.loadWorksBoard(a.token);
+    expect(board).toEqual([
+      { workId: w1, workCode: 'W01', title: 'はじまり', instructors: ['試験先生'], song: 'Song A', costume: '', songDup: true, mine: true },
+      { workId: w2, workCode: 'W02', title: 'まんなか', instructors: ['試験先生'], song: '', costume: '暖色', songDup: false, mine: true },
+      { workId: w3, workCode: 'W03', title: 'ほかの作品', instructors: ['ほかの先生', '二人目の先生'], song: 'ｓｏｎｇ ａ', costume: '', songDup: true, mine: false },
+      { workId: w5, workCode: 'W05', title: '担当のない作品', instructors: [], song: '', costume: '', songDup: false, mine: false },
+    ]);
+    expect((await db.loadWorksBoard(b.token))?.map((w) => w.mine)).toEqual([false, false, true, false]);
+  });
+
+  it('形のちがう鍵・無い鍵・止めた鍵では null（何も出さない）', async () => {
+    const ev = 't-insa-works-key';
+    const { a } = await seedBase(ev);
+    expect(await db.loadWorksBoard('abc')).toBeNull();
+    expect(await db.loadWorksBoard('0'.repeat(48))).toBeNull();
+    await ins.revokeInstructorLink(a.linkId, NAME);
+    expect(await db.loadWorksBoard(a.token)).toBeNull();
   });
 });
 
@@ -248,6 +318,13 @@ describe('loadAnswerBoard（スタッフが見る答え）', () => {
     const board = await db.loadAnswerBoard(ev);
     expect(board.songs.map((s) => [s.workCode, s.instructor, s.song, s.dup])).toEqual([
       ['W01', '試験先生', 'Song A', true], ['W02', '試験先生', 'ほかの曲', false], ['W03', 'ほかの先生', 'ｓｏｎｇ ａ', true],
+    ]);
+    expect(board.costumes).toEqual([]);
+    await db.saveInstructorAnswer(b.token, { kind: 'costume', workId: w3, text: '青いシャツ' });
+    await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: '赤いシャツ' });
+    expect((await db.loadAnswerBoard(ev)).costumes).toEqual([
+      { workId: w1, workCode: 'W01', workTitle: 'はじまり', instructor: '試験先生', costume: '赤いシャツ' },
+      { workId: w3, workCode: 'W03', workTitle: 'ほかの作品', instructor: 'ほかの先生', costume: '青いシャツ' },
     ]);
     expect(board.tshirt).toEqual({ counts: [{ size: 'S', n: 0 }, { size: 'M', n: 1 }, { size: 'L', n: 0 }], missing: ['ほかの先生'] });
     expect(board.rehearsal.dates).toEqual(['2027-02-28', '2027-03-07']);

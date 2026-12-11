@@ -4,15 +4,18 @@
 // 電話・メール・金額・入金・お支払いの状態・整理番号は出さない（読まない）。名簿の確かめのボタンは置かない。名簿の並べ直しは段階3。
 // 段階2 Task 24 の「初めて開いた時のメールアドレスの欄」は、12/3 TARO でイントラへの自動メールをやめたので出さない。
 // 11/22 TARO の答え：使う曲（作品ごと）・Tシャツのサイズ・リハに出られる日は、このページで入れる（AnswerForms。鍵の確かめは Server Action の中）。
+// 12/11 TARO：衣装の案（作品ごと）も入れる。「みんなの作品（曲と衣装）」＝発表会の作品すべての作品名・担当の名前・使う曲・衣装の案を、
+// 鍵の確かめを通ったイントラにだけ出す（かぶりたくない人が自分で見て決めるため。名簿・連絡先は出さない）。
 // 外へのリンクに元の URL（鍵）を渡さないよう Referrer-Policy は no-referrer。検索にも出さない。
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { todayJst } from '@/lib/dateJst';
 import { askNowCount, dueLabel, isLinkPreviewAgent, type InstructorPage } from '@/lib/recitalInstructor';
 import { loadInstructorPage } from '@/lib/recitalInstructorDb';
-import { loadInstructorForms } from '@/lib/recitalInstructorAnswersDb';
+import { loadInstructorForms, loadWorksBoard } from '@/lib/recitalInstructorAnswersDb';
 import { Bw6Band, Bw6Heading, Bw6Marker, Bw6Notice, Bw6Page } from '@/components/recital/Bw6Look';
 import { AnswerForms } from './AnswerForms';
+import { WorksBoard } from './WorksBoard';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +85,8 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
     );
   }
 
-  const forms = await loadInstructorForms(token);
+  // 鍵が生きている時だけ中身が返る（止めた直後などは null で出さない）
+  const [forms, works] = await Promise.all([loadInstructorForms(token), loadWorksBoard(token)]);
   const nowCount = askNowCount(page.asks, todayJst(now));
 
   return (
@@ -138,6 +142,8 @@ export default async function Bw6InstructorPage({ searchParams }: { searchParams
       </section>
 
       {forms && <AnswerForms token={token} forms={forms} />}
+
+      {works && <WorksBoard works={works} />}
 
       <section className="space-y-3">
         <Bw6Heading>出す物と期限</Bw6Heading>

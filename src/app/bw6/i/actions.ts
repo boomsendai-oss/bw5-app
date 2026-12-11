@@ -4,7 +4,7 @@
 // 届け先のメールを入れる（入れなくても使える）。鍵の形が合って、止めていない鍵の時だけ書く（recitalInstructorDb.setInstructorEmail）。
 // 回数は段階1の URL の送り直しと同じ形：IP ごと（RECITAL_RATE.resendIp）と、鍵ごと（RECITAL_RATE.resendEmail。キーは鍵の sha256 先頭16けた＝生の鍵を入れない）。
 // 返すのは ok だけ（鍵が生きているかどうかの中身は返さない）。鍵・メールはログに出さない。
-// 11/22 TARO の答え：使う曲・Tシャツのサイズ・リハに出られる日も、ここから入れる（saveAnswerAction）。
+// 11/22 TARO の答え：使う曲・Tシャツのサイズ・リハに出られる日も、ここから入れる（saveAnswerAction）。12/11 TARO：衣装の案（作品ごと）も。
 // 鍵の確かめ（形・止めていない鍵）と「自分の作品か」は recitalInstructorAnswersDb.saveInstructorAnswer の中で毎回する。答えの中身はログに出さない。
 import { createHash } from 'node:crypto';
 import { headers } from 'next/headers';

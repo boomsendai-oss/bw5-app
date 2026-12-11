@@ -4,13 +4,18 @@
 // スタッフの画面の「使う曲の一覧（同じ曲に印）」「Tシャツのサイズの数」「リハに出られる日の表」の形もここで作る。
 import { isIsoDate } from '@/lib/dateJst';
 
+// 12/11 TARO：a04 衣装の案（作品ごと・自由な文1つ）も、このページで入れる。answer_json は { costume }。
+// イントラどうしで「ほかの作品の使う曲と衣装の案」を見られる一覧（worksBoard）もここで作る（かぶりたくない人が自分で見て決めるため）。
+
 export const ASK_KEY_SONG = 'a02';
+export const ASK_KEY_COSTUME = 'a04';
 export const ASK_KEY_TSHIRT = 'a08';
 export const ASK_KEY_REHEARSAL = 'a09';
 /** イントラがページで入れる頼みごと（スタッフの「すんだ」ボタンは出さない） */
-export const INSTRUCTOR_INPUT_ASK_KEYS: readonly string[] = [ASK_KEY_SONG, ASK_KEY_TSHIRT, ASK_KEY_REHEARSAL];
+export const INSTRUCTOR_INPUT_ASK_KEYS: readonly string[] = [ASK_KEY_SONG, ASK_KEY_COSTUME, ASK_KEY_TSHIRT, ASK_KEY_REHEARSAL];
 
 export const SONG_MAX = 200;
+export const COSTUME_MAX = 200;
 export const REHEARSAL_TIME_MAX = 100;
 
 export type RehearsalCan = 'yes' | 'maybe' | 'no';
@@ -36,6 +41,15 @@ export function checkSong(text: unknown): Checked<string | null> {
   const t = text.trim();
   if (t === '') return { ok: true, value: null };
   if ([...t].length > SONG_MAX) return { ok: false, error: `${SONG_MAX}字までにしてください` };
+  return { ok: true, value: t };
+}
+
+/** 衣装の案の文の確かめ。空（空白だけ）は null＝「まだ」に戻す（使う曲と同じ扱い） */
+export function checkCostume(text: unknown): Checked<string | null> {
+  if (typeof text !== 'string') return { ok: false, error: '入れ直してください' };
+  const t = text.trim();
+  if (t === '') return { ok: true, value: null };
+  if ([...t].length > COSTUME_MAX) return { ok: false, error: `${COSTUME_MAX}字までにしてください` };
   return { ok: true, value: t };
 }
 
@@ -164,6 +178,37 @@ export function songBoard(rows: SongRow[]): (SongRow & { dup: boolean })[] {
     .filter((r) => songKey(r.song) !== '')
     .map((r) => ({ ...r, dup: (works.get(songKey(r.song))?.size ?? 0) >= 2 }))
     .sort((a, b) => a.workCode.localeCompare(b.workCode) || a.instructor.localeCompare(b.instructor, 'ja'));
+}
+
+export type CostumeRow = { workId: number; workCode: string; workTitle: string; instructor: string; costume: string };
+
+/** スタッフが見る衣装の案の一覧（作品の番号の順・空は出さない） */
+export function costumeBoard(rows: CostumeRow[]): CostumeRow[] {
+  return rows
+    .filter((r) => r.costume.trim() !== '')
+    .sort((a, b) => a.workCode.localeCompare(b.workCode) || a.instructor.localeCompare(b.instructor, 'ja'));
+}
+
+// ---------- イントラが見る：みんなの作品（曲と衣装） ----------
+
+/** 作品1つの行。担当がいなければ instructors は []。曲・衣装がまだなら '' */
+export type WorkBoardRow = { workId: number; workCode: string; title: string; instructors: string[]; song: string; costume: string };
+
+/** みんなの作品の一覧（作品の番号の順）。同じ曲（songKey が同じ）が2つ以上の作品にあれば songDup。mineIds の作品は mine */
+export function worksBoard(rows: WorkBoardRow[], mineIds: readonly number[]): (WorkBoardRow & { songDup: boolean; mine: boolean })[] {
+  const works = new Map<string, Set<number>>();
+  for (const r of rows) {
+    const k = songKey(r.song);
+    if (k === '') continue;
+    if (!works.has(k)) works.set(k, new Set());
+    (works.get(k) as Set<number>).add(r.workId);
+  }
+  return [...rows]
+    .sort((a, b) => a.workCode.localeCompare(b.workCode) || a.workId - b.workId)
+    .map((r) => {
+      const k = songKey(r.song);
+      return { ...r, songDup: k !== '' && (works.get(k)?.size ?? 0) >= 2, mine: mineIds.includes(r.workId) };
+    });
 }
 
 /** Tシャツのサイズの数（設定の並び。0人のサイズも出す）。設定に無いサイズは後ろに足す。まだの人は名前の一覧 */

@@ -1,7 +1,7 @@
 // BW6 発表会：イントラがページで入れる3つ（使う曲・Tシャツ・リハに出られる日）の純関数の試験。名前・曲名は架空の字だけ。
 import { describe, it, expect } from 'vitest';
 import {
-  checkRehearsalAnswer, checkSong, mergeRehearsalAnswer, rehearsalCovers, checkTshirtSize, readRehearsalDays, rehearsalCellText, rehearsalTable, songBoard, songKey, tshirtTally,
+  checkCostume, checkRehearsalAnswer, checkSong, COSTUME_MAX, worksBoard, mergeRehearsalAnswer, rehearsalCovers, checkTshirtSize, readRehearsalDays, rehearsalCellText, rehearsalTable, songBoard, songKey, tshirtTally,
 } from '../recitalInstructorAnswers';
 
 describe('songKey・songBoard（同じ曲の見分け）', () => {
@@ -115,5 +115,28 @@ describe('リハの日が変わったとき（直しの回1）', () => {
     expect(mergeRehearsalAnswer([{ date: D1, can: 'no' }, { date: D1, can: 'no' }], [D1, D2], []).ok).toBe(false);
     expect(mergeRehearsalAnswer('x', [D1], []).ok).toBe(false);
     expect(mergeRehearsalAnswer([], [], []).ok).toBe(false);
+  });
+});
+
+describe('衣装の案（a04）・みんなの作品の一覧', () => {
+  it('checkCostume：前後の空白を取る・空は null（まだに戻す）・上限の字数まで', () => {
+    expect(checkCostume('  寒色のシャツ ')).toEqual({ ok: true, value: '寒色のシャツ' });
+    expect(checkCostume('　 ')).toEqual({ ok: true, value: null });
+    expect(checkCostume('あ'.repeat(COSTUME_MAX)).ok).toBe(true);
+    expect(checkCostume('あ'.repeat(COSTUME_MAX + 1)).ok).toBe(false);
+    expect(checkCostume(null).ok).toBe(false);
+  });
+  it('worksBoard：作品の番号の順・同じ曲は2つ以上の作品で印・空の曲は印にしない・自分の作品に印', () => {
+    const rows = worksBoard([
+      { workId: 3, workCode: 'W03', title: 'みっつ', instructors: ['先生C'], song: 'Ｓｏｎｇ Ａ', costume: '' },
+      { workId: 1, workCode: 'W01', title: 'ひとつ', instructors: ['先生A', '先生B'], song: 'song a ', costume: '赤' },
+      { workId: 2, workCode: 'W02', title: 'ふたつ', instructors: [], song: '', costume: '' },
+      { workId: 5, workCode: 'W05', title: 'いつつ', instructors: [], song: '', costume: '' },
+      { workId: 4, workCode: 'W04', title: 'よっつ', instructors: ['先生D'], song: '', costume: '青' },
+    ], [2, 4]);
+    expect(rows.map((r) => [r.workCode, r.songDup, r.mine])).toEqual([
+      ['W01', true, false], ['W02', false, true], ['W03', true, false], ['W04', false, true], ['W05', false, false],
+    ]);
+    expect(rows[0]).toMatchObject({ title: 'ひとつ', instructors: ['先生A', '先生B'], song: 'song a ', costume: '赤' });
   });
 });

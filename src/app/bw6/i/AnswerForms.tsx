@@ -1,7 +1,8 @@
 'use client';
 
 // BW6 イントラのページで入れる3つ（11/22 TARO の答え）：使う曲（作品ごと）・Tシャツのサイズ・リハに出られる日。
-// どれも何度でも直せる。使う曲は空にして入れると「まだ」に戻る。リハの日（設定 rehearsal_dates）が空のあいだは欄を出さない。
+// 12/11 TARO：衣装の案（作品ごと・a04）も足した（使う曲と同じ作り）。
+// どれも何度でも直せる。使う曲・衣装の案は空にして入れると「まだ」に戻る。リハの日（設定 rehearsal_dates）が空のあいだは欄を出さない。
 // 鍵の確かめは Server Action の中でする（saveAnswerAction）。入力欄は文字色と下地色を両方決める（CLAUDE.md 11）。
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { BW6_BTN_PRIMARY, Bw6Heading } from '@/components/recital/Bw6Look';
 import { weekdayJst } from '@/lib/dateJst';
 import {
-  REHEARSAL_CAN_LABEL, REHEARSAL_STAY_LABEL, REHEARSAL_TIME_MAX, SONG_MAX, type RehearsalCan, type RehearsalDay, type RehearsalStay,
+  COSTUME_MAX, REHEARSAL_CAN_LABEL, REHEARSAL_STAY_LABEL, REHEARSAL_TIME_MAX, SONG_MAX, type RehearsalCan, type RehearsalDay, type RehearsalStay,
 } from '@/lib/recitalInstructorAnswers';
 import type { InstructorForms } from '@/lib/recitalInstructorAnswersDb';
 import { saveAnswerAction } from './actions';
@@ -49,11 +50,12 @@ function Message({ m }: { m: { ok: boolean; text: string } | null }) {
 }
 
 export function AnswerForms({ token, forms }: { token: string; forms: InstructorForms }) {
-  if (!forms.songs && !forms.tshirt && !forms.rehearsal) return null;
+  if (!forms.songs && !forms.costumes && !forms.tshirt && !forms.rehearsal) return null;
   return (
     <section className="space-y-3">
       <Bw6Heading sub="あとから何度でも直せます。">ここで入れるもの</Bw6Heading>
       {forms.songs && forms.songs.length > 0 && <SongBox token={token} songs={forms.songs} />}
+      {forms.costumes && forms.costumes.length > 0 && <CostumeBox token={token} costumes={forms.costumes} />}
       {forms.tshirt && <TshirtBox token={token} tshirt={forms.tshirt} />}
       {forms.rehearsal && <RehearsalBox token={token} rehearsal={forms.rehearsal} />}
     </section>
@@ -64,7 +66,7 @@ function SongBox({ token, songs }: { token: string; songs: NonNullable<Instructo
   return (
     <div className={boxCls}>
       <h3 className="text-lg font-black">使う曲（決まっている人だけ）</h3>
-      <p className="text-sm leading-relaxed">イントラ同士で曲がかぶらないかを見るためです。パンフには載せません。曲名とアーティストを書いてください。</p>
+      <p className="text-sm leading-relaxed">イントラ同士で曲がかぶらないかを見るためです。パンフには載せません。曲名とアーティストを書いてください。ほかの作品の曲は、下の「みんなの作品（曲と衣装）」で見られます。</p>
       {songs.map((s) => <SongLine key={s.workId} token={token} song={s} />)}
     </div>
   );
@@ -82,6 +84,35 @@ function SongLine({ token, song }: { token: string; song: NonNullable<Instructor
       </label>
       <button type="button" className={btnCls} disabled={pending || text.trim() === song.song}
         onClick={() => save({ kind: 'song', workId: song.workId, text }, text.trim() === '' ? '空にしました。' : '入れました。')}>
+        入れる
+      </button>
+      <Message m={message} />
+    </div>
+  );
+}
+
+function CostumeBox({ token, costumes }: { token: string; costumes: NonNullable<InstructorForms['costumes']> }) {
+  return (
+    <div className={boxCls}>
+      <h3 className="text-lg font-black">衣装の案</h3>
+      <p className="text-sm leading-relaxed">色・雰囲気・アイテムなど。決まっていなくても今の案で大丈夫です。何度でも直せます。パンフには載せません。</p>
+      {costumes.map((c) => <CostumeLine key={c.workId} token={token} costume={c} />)}
+    </div>
+  );
+}
+
+function CostumeLine({ token, costume }: { token: string; costume: NonNullable<InstructorForms['costumes']>[number] }) {
+  const [text, setText] = useState(costume.costume);
+  const { save, pending, message } = useSave(token);
+  return (
+    <div className="space-y-2 border-t border-slate-200 pt-4">
+      <label className="block space-y-1">
+        <span className="block text-base font-bold">{costume.title}（{costume.workCode}）</span>
+        <input type="text" className={RECITAL_INPUT_CLS} value={text} maxLength={COSTUME_MAX} placeholder="例：青系のシャツ・黒のパンツ・キャップ"
+          onChange={(e) => setText(e.target.value)} disabled={pending} />
+      </label>
+      <button type="button" className={btnCls} disabled={pending || text.trim() === costume.costume}
+        onClick={() => save({ kind: 'costume', workId: costume.workId, text }, text.trim() === '' ? '空にしました。' : '入れました。')}>
         入れる
       </button>
       <Message m={message} />

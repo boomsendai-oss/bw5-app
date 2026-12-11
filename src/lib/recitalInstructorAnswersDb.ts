@@ -3,19 +3,22 @@
 // 鍵は必ず isTokenShape と revoked_at IS NULL で確かめる（止めた鍵・作り直した古い鍵では読めない・書けない）。
 // 作品ごとの答えは、その鍵の人の担当の作品（取りやめた作品を除く）だけに書ける。イントラごとの答えは、その鍵の行にだけ書ける。
 // 鍵の文字・名前・答えの中身は記録・ログ・エラー文に入れない。期限を直した記録 ask_due には頼みごとの鍵（a01 など）と期限だけ。
-import { getOne, withWriteTx } from '@/lib/db';
+// 12/11 TARO：a04 衣装の案（作品ごと）もここで書く。イントラが見る「みんなの作品（曲と衣装）」（loadWorksBoard）も、生きている鍵の時だけ読む。
+import { getAll, getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso } from '@/lib/dateJst';
 import { RECITAL_STAFF_NAMES } from '@/lib/recital';
 import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { isTokenShape } from '@/lib/recitalGuard';
 import {
-  ASK_KEY_REHEARSAL, ASK_KEY_SONG, ASK_KEY_TSHIRT, checkSong, mergeRehearsalAnswer, checkTshirtSize, readRehearsalDays, rehearsalTable, songBoard, tshirtTally,
-  type RehearsalDay, type SongRow,
+  ASK_KEY_COSTUME, ASK_KEY_REHEARSAL, ASK_KEY_SONG, ASK_KEY_TSHIRT, checkCostume, checkSong, costumeBoard, mergeRehearsalAnswer, checkTshirtSize, readRehearsalDays,
+  rehearsalTable, songBoard, tshirtTally, worksBoard,
+  type CostumeRow, type RehearsalDay, type SongRow, type WorkBoardRow,
 } from '@/lib/recitalInstructorAnswers';
-import { linkWorks, listAskAnswers, listInstructorRows } from '@/lib/recitalInstructorDb';
+import { linkWorks, listAskAnswers, listInstructorRows, type AskAnswerView } from '@/lib/recitalInstructorDb';
 
 export type InstructorAnswerInput =
   | { kind: 'song'; workId: number; text: string }
+  | { kind: 'costume'; workId: number; text: string }
   | { kind: 'tshirt'; size: string }
   | { kind: 'rehearsal'; days: unknown };
 
@@ -53,14 +56,16 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
   let answer: Record<string, unknown> | null;
   let status: 'todo' | 'submitted' | null = null;
   let staleMessage: string | null = null;
-  if (input.kind === 'song') {
-    askKey = ASK_KEY_SONG;
+  if (input.kind === 'song' || input.kind === 'costume') {
+    // 使う曲（a02）・衣装の案（a04）：作品ごと。自分の担当の作品だけ。空は「まだ」に戻す
+    const isSong = input.kind === 'song';
+    askKey = isSong ? ASK_KEY_SONG : ASK_KEY_COSTUME;
     const mine = await linkWorks(link.eventKey, link.instructorId, link.displayName);
     if (!Number.isInteger(input.workId) || !mine.some((w) => w.workId === input.workId)) return { ok: false, error: 'not_mine' };
     workId = input.workId;
-    const c = checkSong(input.text);
+    const c = isSong ? checkSong(input.text) : checkCostume(input.text);
     if (!c.ok) return { ok: false, error: 'bad_input', message: c.error };
-    answer = c.value === null ? null : { song: c.value };
+    answer = c.value === null ? null : isSong ? { song: c.value } : { costume: c.value };
   } else if (input.kind === 'tshirt') {
     askKey = ASK_KEY_TSHIRT;
     const c = checkTshirtSize(input.size, (await getRecitalSettings(link.eventKey)).tshirt_sizes);
@@ -117,28 +122,75 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
 export type InstructorForms = {
   /** 自分の作品ごとの使う曲（まだの作品は ''）。頼みごと a02 が無ければ null */
   songs: { workId: number; workCode: string; title: string; song: string }[] | null;
+  /** 自分の作品ごとの衣装の案（まだの作品は ''）。頼みごと a04 が無ければ null */
+  costumes: { workId: number; workCode: string; title: string; costume: string }[] | null;
   /** 設定のサイズと今の答え（まだは ''）。a08 が無ければ null */
   tshirt: { sizes: string[]; size: string } | null;
   /** リハの日（設定。空のあいだは []）と今の答え。a09 が無ければ null */
   rehearsal: { dates: string[]; days: RehearsalDay[] } | null;
 };
 
+/** 作品ごとの頼みごと（a02・a04）の答えの文。まだ（todo）・無い・形のちがう答えは '' */
+function workAnswerText(answers: AskAnswerView[], askId: number | null, workId: number, field: 'song' | 'costume'): string {
+  if (askId == null) return '';
+  const v = answers.find((a) => a.askId === askId && a.workId === workId && a.status !== 'todo')?.answer?.[field];
+  return typeof v === 'string' ? v : '';
+}
+
+/**
+ * イントラが見る「みんなの作品（曲と衣装）」（12/11 TARO）。かぶりたくない人が、ほかの作品の使う曲と衣装の案を自分で見て決めるため。
+ * 生きている鍵（形が合って revoked_at IS NULL）の時だけ。ちがえば null（何も出さない）。その鍵の発表会の作品を全部（取りやめた作品は除く。
+ * 担当の無い作品・外部の作品も出す）。担当は振付（role='choreo'）の人の名前。出すのは作品名・担当の名前・使う曲・衣装の案だけ（名簿・連絡先は読まない）。
+ */
+export async function loadWorksBoard(token: string): Promise<(WorkBoardRow & { songDup: boolean; mine: boolean })[] | null> {
+  const link = await liveLink(token);
+  if (!link) return null;
+  const [works, assigns, mine, answers, songAsk, costumeAsk] = await Promise.all([
+    getAll(`SELECT id, work_code, title FROM recital_works WHERE event_key = ? AND status <> 'dropped'`, [link.eventKey]),
+    getAll(
+      `SELECT wi.work_id, wi.display_name FROM recital_work_instructors wi JOIN recital_works w ON w.id = wi.work_id
+       WHERE wi.event_key = ? AND w.event_key = ? AND wi.role = 'choreo' ORDER BY wi.sort_order, wi.id`,
+      [link.eventKey, link.eventKey],
+    ),
+    linkWorks(link.eventKey, link.instructorId, link.displayName),
+    listAskAnswers(link.eventKey),
+    askIdOf(link.eventKey, ASK_KEY_SONG), askIdOf(link.eventKey, ASK_KEY_COSTUME),
+  ]);
+  const names = new Map<number, string[]>();
+  for (const a of assigns) {
+    const workId = Number(a.work_id);
+    const name = String(a.display_name ?? '').trim();
+    if (name === '') continue;
+    const list = names.get(workId) ?? [];
+    if (!list.includes(name)) list.push(name);
+    names.set(workId, list);
+  }
+  const rows: WorkBoardRow[] = works.map((w) => {
+    const workId = Number(w.id);
+    return {
+      workId, workCode: String(w.work_code), title: String(w.title ?? ''), instructors: names.get(workId) ?? [],
+      song: workAnswerText(answers, songAsk, workId, 'song'), costume: workAnswerText(answers, costumeAsk, workId, 'costume'),
+    };
+  });
+  return worksBoard(rows, mine.map((w) => w.workId));
+}
+
 /** イントラのページの入れる欄の中身。止めた鍵・形のちがう鍵は null。開いた記録（last_opened_at）は付けない（loadInstructorPage が付ける） */
 export async function loadInstructorForms(token: string): Promise<InstructorForms | null> {
   const link = await liveLink(token);
   if (!link) return null;
-  const [settings, works, answers, songAsk, tshirtAsk, rehAsk] = await Promise.all([
+  const [settings, works, answers, songAsk, costumeAsk, tshirtAsk, rehAsk] = await Promise.all([
     getRecitalSettings(link.eventKey),
     linkWorks(link.eventKey, link.instructorId, link.displayName),
     listAskAnswers(link.eventKey),
-    askIdOf(link.eventKey, ASK_KEY_SONG), askIdOf(link.eventKey, ASK_KEY_TSHIRT), askIdOf(link.eventKey, ASK_KEY_REHEARSAL),
+    askIdOf(link.eventKey, ASK_KEY_SONG), askIdOf(link.eventKey, ASK_KEY_COSTUME), askIdOf(link.eventKey, ASK_KEY_TSHIRT), askIdOf(link.eventKey, ASK_KEY_REHEARSAL),
   ]);
   const mineOf = (askId: number) => answers.find((a) => a.askId === askId && a.instructorLinkId === link.id && a.status !== 'todo')?.answer ?? null;
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const sorted = [...works].sort((a, b) => a.workCode.localeCompare(b.workCode) || a.workId - b.workId);
   return {
-    songs: songAsk == null ? null : [...works].sort((a, b) => a.workCode.localeCompare(b.workCode) || a.workId - b.workId).map((w) => ({
-      ...w, song: str(answers.find((a) => a.askId === songAsk && a.workId === w.workId && a.status !== 'todo')?.answer?.song),
-    })),
+    songs: songAsk == null ? null : sorted.map((w) => ({ ...w, song: workAnswerText(answers, songAsk, w.workId, 'song') })),
+    costumes: costumeAsk == null ? null : sorted.map((w) => ({ ...w, costume: workAnswerText(answers, costumeAsk, w.workId, 'costume') })),
     tshirt: tshirtAsk == null ? null : { sizes: settings.tshirt_sizes, size: str(mineOf(tshirtAsk)?.size) },
     // リハは途中まで（todo）の答えも出す。今のリハの日に無い日の答えは出さない（新しい日は空のまま聞く）
     rehearsal: rehAsk == null ? null : {
@@ -186,6 +238,8 @@ export async function updateAskDue(
 
 export type AnswerBoard = {
   songs: (SongRow & { dup: boolean })[];
+  /** 衣装の案（入っている作品だけ・作品の番号の順） */
+  costumes: CostumeRow[];
   tshirt: { counts: { size: string; n: number }[]; missing: string[] };
   rehearsal: { dates: string[]; rows: { name: string; cells: (RehearsalDay | null)[] }[] };
 };
@@ -195,9 +249,9 @@ export type AnswerBoard = {
  * 使う曲は作品ごと（担当の名前は「・」でつなぐ）。Tシャツ・リハは今の鍵の答え。
  */
 export async function loadAnswerBoard(eventKey: string): Promise<AnswerBoard> {
-  const [settings, rows, answers, songAsk, tshirtAsk, rehAsk] = await Promise.all([
+  const [settings, rows, answers, songAsk, costumeAsk, tshirtAsk, rehAsk] = await Promise.all([
     getRecitalSettings(eventKey), listInstructorRows(eventKey), listAskAnswers(eventKey),
-    askIdOf(eventKey, ASK_KEY_SONG), askIdOf(eventKey, ASK_KEY_TSHIRT), askIdOf(eventKey, ASK_KEY_REHEARSAL),
+    askIdOf(eventKey, ASK_KEY_SONG), askIdOf(eventKey, ASK_KEY_COSTUME), askIdOf(eventKey, ASK_KEY_TSHIRT), askIdOf(eventKey, ASK_KEY_REHEARSAL),
   ]);
   const works = new Map<number, { workCode: string; title: string; names: string[] }>();
   for (const r of rows) {
@@ -217,11 +271,17 @@ export async function loadAnswerBoard(eventKey: string): Promise<AnswerBoard> {
       songRows.push({ workId: a.workId, workCode: w.workCode, workTitle: w.title, instructor: w.names.join('・'), song });
     }
   }
+  const costumeRows: CostumeRow[] = [];
+  for (const [workId, w] of works) {
+    const costume = workAnswerText(answers, costumeAsk, workId, 'costume');
+    if (costume !== '') costumeRows.push({ workId, workCode: w.workCode, workTitle: w.title, instructor: w.names.join('・'), costume });
+  }
   const mine = (askId: number | null, linkId: number | null) =>
     askId == null || linkId == null ? null : answers.find((a) => a.askId === askId && a.instructorLinkId === linkId && a.status !== 'todo')?.answer ?? null;
   const sizeOf = (linkId: number | null) => { const s = mine(tshirtAsk, linkId)?.size; return typeof s === 'string' ? s : null; };
   return {
     songs: songBoard(songRows),
+    costumes: costumeBoard(costumeRows),
     tshirt: tshirtTally(settings.tshirt_sizes, rows.map((r) => ({ name: r.displayName, size: sizeOf(r.linkId) }))),
     rehearsal: {
       dates: settings.rehearsal_dates,

@@ -1,5 +1,5 @@
 // BW6 発表会のスタッフ画面：イントラが自分のページで入れた答え（11/22 TARO の答え）を見るだけの所。
-// 使う曲の一覧（同じ曲が2つ以上の作品にあれば印）・Tシャツのサイズの数とまだの人・リハに出られる日の表（イントラ × 日）。
+// 使う曲の一覧（同じ曲が2つ以上の作品にあれば印）・衣装の案の一覧（12/11）・Tシャツのサイズの数とまだの人・リハに出られる日の表（イントラ × 日）。
 import { weekdayJst } from '@/lib/dateJst';
 import { rehearsalCellText } from '@/lib/recitalInstructorAnswers';
 import type { AnswerBoard } from '@/lib/recitalInstructorAnswersDb';
@@ -30,6 +30,23 @@ export default function AnswerBoardView({ board }: { board: AnswerBoard }) {
                 <span className="font-mono font-bold text-brand-700">{s.workCode}</span>
                 <span className="min-w-0 flex-1 break-words">{s.workTitle}<span className="ml-2 text-xs text-sand-800">{s.instructor}</span></span>
                 <span className="break-words">{s.dup && <span className="mr-1 rounded bg-red-100 px-1.5 text-xs font-bold text-red-700">同じ曲</span>}{s.song}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className={box}>
+        <h3 className="font-bold text-navy-800">衣装の案 {board.costumes.length}作品</h3>
+        {board.costumes.length === 0 ? (
+          <p className="mt-1 text-sm text-sand-800">まだ入っていません。</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-sand-100 text-sm">
+            {board.costumes.map((c) => (
+              <li key={c.workId} className="flex flex-wrap gap-x-3 py-1.5">
+                <span className="font-mono font-bold text-brand-700">{c.workCode}</span>
+                <span className="min-w-0 flex-1 break-words">{c.workTitle}<span className="ml-2 text-xs text-sand-800">{c.instructor}</span></span>
+                <span className="break-words">{c.costume}</span>
               </li>
             ))}
           </ul>
