@@ -188,20 +188,39 @@ describe('loadInstructorForms', () => {
 });
 
 describe('saveInstructorAnswer：衣装の案（a04・作品ごと）', () => {
-  it('入れると submitted・answer_json に costume・直せる・空でまだに戻る・ページの欄に出る', async () => {
+  it('案は answer_json の costume に入るが、a04 は「すんだ」にしない（todo のまま）・直せる・空で消える・ページの欄に出る', async () => {
     const ev = 't-insa-costume';
     const { w1, w2, a } = await seedBase(ev);
     expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: ' 寒色のシャツ ' })).toEqual({ ok: true });
     let r = await answerOf(ev, 'a04', w1, null);
-    expect(r?.status).toBe('submitted');
+    expect([r?.status, r?.submitted_at]).toEqual(['todo', null]);
     expect(JSON.parse(String(r?.answer_json))).toEqual({ costume: '寒色のシャツ' });
     expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: '暖色のパーカー' })).toEqual({ ok: true });
     expect((await db.loadInstructorForms(a.token))?.costumes).toEqual([
       { workId: w1, workCode: 'W01', title: 'はじまり', costume: '暖色のパーカー' }, { workId: w2, workCode: 'W02', title: 'まんなか', costume: '' },
     ]);
+    // ページの「衣装」は、すんでいないまま
+    const page = await ins.loadInstructorPage(a.token, new Date('2026-12-28T03:00:00.000Z'), { record: false });
+    expect(page?.asks.find((x) => x.title === '衣装')).toMatchObject({ done: false });
     expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: ' ' })).toEqual({ ok: true });
     r = await answerOf(ev, 'a04', w1, null);
     expect([r?.status, r?.answer_json, r?.submitted_at]).toEqual(['todo', null, null]);
+  });
+
+  it('スタッフの「すんだ」（checked）は案を入れ直しても消えない・スタッフが戻しても案は残る', async () => {
+    const ev = 't-insa-costume-staff';
+    const { w1, a } = await seedBase(ev);
+    const a04 = await askId(ev, 'a04');
+    await ins.setAskAnswer({ askId: a04, workId: w1, instructorLinkId: null, status: 'checked' }, NAME);
+    expect(await db.saveInstructorAnswer(a.token, { kind: 'costume', workId: w1, text: '黒のパーカー' })).toEqual({ ok: true });
+    let r = await answerOf(ev, 'a04', w1, null);
+    expect(r?.status).toBe('checked');
+    expect(JSON.parse(String(r?.answer_json))).toEqual({ costume: '黒のパーカー' });
+    await ins.setAskAnswer({ askId: a04, workId: w1, instructorLinkId: null, status: 'todo' }, NAME);
+    r = await answerOf(ev, 'a04', w1, null);
+    expect(r?.status).toBe('todo');
+    expect((await db.loadInstructorForms(a.token))?.costumes?.[0].costume).toBe('黒のパーカー');
+    expect((await db.loadAnswerBoard(ev)).costumes.map((c) => c.costume)).toEqual(['黒のパーカー']);
   });
 
   it('ほかのイントラの作品には書けない・長すぎる文は書かない', async () => {

@@ -5,14 +5,18 @@
 import { isIsoDate } from '@/lib/dateJst';
 
 // 12/11 TARO：a04 衣装の案（作品ごと・自由な文1つ）も、このページで入れる。answer_json は { costume }。
+// 案と確定は分ける：案を入れても a04 の status（すんだの判定）は変えない。すんだはスタッフの画面のボタンで決める。
 // イントラどうしで「ほかの作品の使う曲と衣装の案」を見られる一覧（worksBoard）もここで作る（かぶりたくない人が自分で見て決めるため）。
 
 export const ASK_KEY_SONG = 'a02';
 export const ASK_KEY_COSTUME = 'a04';
 export const ASK_KEY_TSHIRT = 'a08';
 export const ASK_KEY_REHEARSAL = 'a09';
-/** イントラがページで入れる頼みごと（スタッフの「すんだ」ボタンは出さない） */
-export const INSTRUCTOR_INPUT_ASK_KEYS: readonly string[] = [ASK_KEY_SONG, ASK_KEY_COSTUME, ASK_KEY_TSHIRT, ASK_KEY_REHEARSAL];
+/**
+ * イントラがページで入れる頼みごと（スタッフの「すんだ」ボタンは出さない）。
+ * a04 衣装は入れない：ページで入れるのは「案」で、確定（すんだ）はスタッフが決める（12/11 案と確定は分ける）。
+ */
+export const INSTRUCTOR_INPUT_ASK_KEYS: readonly string[] = [ASK_KEY_SONG, ASK_KEY_TSHIRT, ASK_KEY_REHEARSAL];
 
 export const SONG_MAX = 200;
 export const COSTUME_MAX = 200;

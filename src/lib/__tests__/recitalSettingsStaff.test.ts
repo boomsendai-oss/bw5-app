@@ -3,7 +3,7 @@
 // 試験ごとに自分の発表会のキー（t-set-…）の行だけを見る。名前は「試験」などの仮の字だけ。
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
-import { RECITAL_EVENT, RECITAL_STAFF_NAMES, checkSettingValue } from '../recital';
+import { RECITAL_EVENT, RECITAL_SETTING_DEFAULTS, RECITAL_STAFF_NAMES, checkSettingValue } from '../recital';
 import { feeCheck } from '../recitalFee';
 import { seedEvent, seedRules, seedHousehold, seedMember } from './recitalStaffSeed';
 
@@ -189,7 +189,19 @@ describe('支払いを開ける（openPayAction）：本番の発表会でカー
   const payOkAt = async (ev: string) => (await db.getRecitalSettings(ev)).pay_ok_at;
 
   it('本番（is_test=0）で stripe_mode=test は拒む・pay_ok_at は空のまま', async () => {
-    await seedEvent(RECITAL_EVENT.live, { settings: { stripe_mode: 'test', bank_text: '（試しの振込先）' } });
+    // 本番の発表会 bw6 の行は、種のマイグレーション（20261210_recital_seed_bw6.sql）が作る。無ければ作り、ある行（is_test=0）をそのまま使って設定だけ重ねる
+    const now = new Date().toISOString();
+    await core.execute(
+      `INSERT OR IGNORE INTO recital_events (event_key, title, show_date, rehearsal_date, venue, is_test, created_at) VALUES (?, '試し', '2027-04-11', '2027-04-10', '試しの会場', 0, ?)`,
+      [RECITAL_EVENT.live, now],
+    );
+    expect(Number((await core.getOne('SELECT is_test FROM recital_events WHERE event_key = ?', [RECITAL_EVENT.live]))?.is_test)).toBe(0);
+    for (const [key, value] of Object.entries({ ...RECITAL_SETTING_DEFAULTS, stripe_mode: 'test', bank_text: '（試しの振込先）', pay_ok_at: '' })) {
+      await core.execute(
+        `INSERT INTO recital_settings (event_key, key, value, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(event_key, key) DO UPDATE SET value = excluded.value`,
+        [RECITAL_EVENT.live, key, value, now],
+      );
+    }
     const act = await import('../../app/staff/bw6/settings/actions');
     expect(await act.openPayAction(RECITAL_EVENT.live, answers, NAME)).toEqual({
       ok: false, error: '本番の発表会なのに、カードが試しのモードです。開けられません。',

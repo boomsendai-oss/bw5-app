@@ -44,6 +44,7 @@ async function askIdOf(eventKey: string, askKey: string): Promise<number | null>
 /**
  * イントラがページで答えを入れる（何度でも直せる）。入れたら status='submitted'・submitted_at を今に・checked_by は空。
  * 使う曲を空にした時は status='todo'・answer_json と submitted_at を空に戻す（未入力に戻す）。
+ * 衣装の案（a04）だけは別：answer_json の costume だけを書き、status には触れない（案と確定は分ける・すんだはスタッフが決める）。
  * 書く直前にも、同じ書き込みの中で鍵が生きているかをもう一度見る（止めた直後の書き込みを通さない）。
  */
 export async function saveInstructorAnswer(token: string, input: InstructorAnswerInput): Promise<SaveAnswerResult> {
@@ -56,6 +57,7 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
   let answer: Record<string, unknown> | null;
   let status: 'todo' | 'submitted' | null = null;
   let staleMessage: string | null = null;
+  const draftOnly = input.kind === 'costume';
   if (input.kind === 'song' || input.kind === 'costume') {
     // 使う曲（a02）・衣装の案（a04）：作品ごと。自分の担当の作品だけ。空は「まだ」に戻す
     const isSong = input.kind === 'song';
@@ -103,6 +105,29 @@ export async function saveInstructorAnswer(token: string, input: InstructorAnswe
       args: [askId, workId ?? 0, linkId ?? 0],
     });
     const cur = found.rows[0];
+    if (draftOnly) {
+      // 衣装の案（a04）：案と確定は分ける。answer_json の costume だけを書き、status・submitted_at・checked_by（すんだの判定）には触れない。
+      // スタッフが入れた answer_json のほかの鍵は残す。新しい行は todo で作る。空にしたら costume を消し、何も残らなければ answer_json を空に
+      if (cur) {
+        const prevRaw = (await tx.execute({ sql: 'SELECT answer_json FROM recital_ask_answers WHERE id = ?', args: [Number(cur.id)] })).rows[0]?.answer_json;
+        let merged: Record<string, unknown> = {};
+        try {
+          const v: unknown = prevRaw == null ? null : JSON.parse(String(prevRaw));
+          if (v != null && typeof v === 'object' && !Array.isArray(v)) merged = { ...(v as Record<string, unknown>) };
+        } catch { merged = {}; }
+        if (answer === null) delete merged.costume;
+        else merged.costume = answer.costume;
+        const json = Object.keys(merged).length === 0 ? null : JSON.stringify(merged);
+        await tx.execute({ sql: 'UPDATE recital_ask_answers SET answer_json = ? WHERE id = ?', args: [json, Number(cur.id)] });
+      } else if (answer !== null) {
+        await tx.execute({
+          sql: `INSERT INTO recital_ask_answers (event_key, ask_id, work_id, instructor_link_id, status, submitted_at, checked_by, answer_json, created_at)
+                VALUES (?, ?, ?, ?, 'todo', NULL, NULL, ?, ?)`,
+          args: [link.eventKey, askId, workId, linkId, answerJson, now],
+        });
+      }
+      return { ok: true };
+    }
     if (cur) {
       await tx.execute({
         sql: 'UPDATE recital_ask_answers SET status = ?, submitted_at = ?, checked_by = NULL, answer_json = ? WHERE id = ?',
@@ -130,10 +155,13 @@ export type InstructorForms = {
   rehearsal: { dates: string[]; days: RehearsalDay[] } | null;
 };
 
-/** 作品ごとの頼みごと（a02・a04）の答えの文。まだ（todo）・無い・形のちがう答えは '' */
+/**
+ * 作品ごとの頼みごと（a02・a04）の答えの文。無い・形のちがう答えは ''。
+ * 使う曲はまだ（todo）の行も ''。衣装の案は status と別に持つ（すんでいない todo の行にも案がある）ので status を見ない。
+ */
 function workAnswerText(answers: AskAnswerView[], askId: number | null, workId: number, field: 'song' | 'costume'): string {
   if (askId == null) return '';
-  const v = answers.find((a) => a.askId === askId && a.workId === workId && a.status !== 'todo')?.answer?.[field];
+  const v = answers.find((a) => a.askId === askId && a.workId === workId && (field === 'costume' || a.status !== 'todo'))?.answer?.[field];
   return typeof v === 'string' ? v : '';
 }
 
