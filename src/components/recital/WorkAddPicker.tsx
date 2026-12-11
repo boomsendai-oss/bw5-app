@@ -8,14 +8,29 @@ import { useMemo, useState } from 'react';
 import type { PublicWork } from '@/lib/recitalFamilyDb';
 import { WEEKDAY_CHARS, workWeekdays } from '@/lib/recitalEntryForm';
 import { yenJa } from '@/lib/recitalPublic';
+import { ArrowLeft, List, Plus, Trash2, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { BW6_BTN_SECONDARY } from './Bw6Look';
+
+/** 12/12 TARO「文字を読まなくてもわかるように」：ボタンの頭に付ける色付きの丸いアイコン */
+export function IconDot({ children, tone }: { children: ReactNode; tone: 'teal' | 'navy' | 'gray' | 'red' }) {
+  const bg = { teal: 'bg-brand-600', navy: 'bg-navy-700', gray: 'bg-slate-400', red: 'bg-red-600' }[tone];
+  return (
+    <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white ${bg}`}>
+      {children}
+    </span>
+  );
+}
+const ic = { size: 17, strokeWidth: 3 } as const;
+export const BackIcon = () => <IconDot tone="navy"><ArrowLeft {...ic} /></IconDot>;
+export const CloseIcon = () => <IconDot tone="gray"><X {...ic} /></IconDot>;
 
 const OTHER = 'other';
 const ALL = 'all';
 const DRAFT_TEXT = '準備中（決まり次第、マイページから追加いただけます）';
 const panelCls = 'space-y-3 rounded-2xl border-2 border-brand-600 bg-white p-4 shadow-[0_2px_12px_rgba(16,16,64,0.08)]';
 const dayBtnCls = 'min-h-12 min-w-12 flex-1 whitespace-nowrap rounded-xl border-2 border-sand-300 bg-white px-2 text-lg font-black text-navy-700';
-const backBtnCls = 'self-start rounded-xl border-2 border-navy-700 bg-white px-3 py-1.5 text-sm font-bold text-navy-700';
+const backBtnCls = 'inline-flex items-center gap-2 rounded-xl border-2 border-navy-700 bg-white py-1.5 pl-1.5 pr-3 text-sm font-bold text-navy-700';
 const removeBtnCls = 'flex min-h-11 shrink-0 items-center gap-1 rounded-xl border-2 border-red-700 bg-white px-3 py-1.5 text-sm font-bold text-red-700 disabled:opacity-40';
 
 /** 時間帯と担当（一覧とカードの2行目） */
@@ -41,7 +56,7 @@ export function ChosenWorkCard({ label, work, title, onRemove, removeLabel = '�
         {sub && <p className="mt-0.5 text-sm leading-snug text-navy-700/80">{sub}</p>}
       </div>
       <button type="button" className={removeBtnCls} disabled={disabled} onClick={onRemove} aria-label={`${work?.title ?? title ?? '作品'}を${removeLabel}`}>
-        <span aria-hidden className="text-base leading-none">✕</span>
+        <Trash2 aria-hidden size={16} strokeWidth={2.5} />
         {removeLabel}
       </button>
     </div>
@@ -96,7 +111,7 @@ export function WorkAddPicker({ works, isAdded, onAdd, addLabel, limitText, disa
         onClick={() => setPicking(true)}
         className="flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-600 bg-white px-4 py-4 text-lg font-black text-brand-700 disabled:opacity-40"
       >
-        <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-2xl leading-none text-white">＋</span>
+        <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-white"><Plus size={22} strokeWidth={3.2} /></span>
         {addLabel}
       </button>
     );
@@ -130,16 +145,19 @@ export function WorkAddPicker({ works, isAdded, onAdd, addLabel, limitText, disa
   /** 一覧の画面の上の「戻る」（長い一覧でも上で戻れるように） */
   const backTop = (
     <button type="button" className={backBtnCls} onClick={() => setDay('')}>
-      ← 曜日の選択に戻る
+      <BackIcon />
+      曜日の選択に戻る
     </button>
   );
   /** 一覧の画面の下：戻る・やめるを並べる */
   const bottomTwo = (
     <div className="grid grid-cols-2 gap-2">
-      <button type="button" className={BW6_BTN_SECONDARY} onClick={() => setDay('')}>
-        ← 戻る
+      <button type="button" className={`${BW6_BTN_SECONDARY} gap-2`} onClick={() => setDay('')}>
+        <BackIcon />
+        戻る
       </button>
-      <button type="button" className={BW6_BTN_SECONDARY} onClick={close}>
+      <button type="button" className={`${BW6_BTN_SECONDARY} gap-2`} onClick={close}>
+        <CloseIcon />
         やめる
       </button>
     </div>
@@ -149,7 +167,8 @@ export function WorkAddPicker({ works, isAdded, onAdd, addLabel, limitText, disa
     <div className="space-y-1.5 border-t border-sand-200 pt-3">
       <p className="text-center text-sm text-navy-700">{lead}</p>
       <button type="button" className={`${BW6_BTN_SECONDARY} gap-2`} onClick={() => setDay(ALL)}>
-        <span aria-hidden>☰</span>すべての作品から探す
+        <IconDot tone="teal"><List {...ic} /></IconDot>
+        すべての作品から探す
       </button>
     </div>
   );
@@ -172,7 +191,8 @@ export function WorkAddPicker({ works, isAdded, onAdd, addLabel, limitText, disa
             )}
           </div>
           {allBtn('曜日がわからないときは')}
-          <button type="button" className={BW6_BTN_SECONDARY} onClick={close}>
+          <button type="button" className={`${BW6_BTN_SECONDARY} gap-2`} onClick={close}>
+            <CloseIcon />
             やめる
           </button>
         </>

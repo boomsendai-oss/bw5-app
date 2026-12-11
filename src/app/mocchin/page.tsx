@@ -36,12 +36,28 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
         BW6
         <br />
         <span className="text-[#19F2D6] [text-shadow:0_0_14px_rgba(25,242,214,0.6)]">MOCCHIN</span> SPナンバー
-        <br />
-        募集スタート
+        {gate !== 'closed' && (
+          <>
+            <br />
+            募集スタート
+          </>
+        )}
       </h1>
       <p className="mt-2 text-sm font-bold text-white/85">
         BOOM WOP vol.6(2027年4月11日・若林区文化センター)で、D&apos;OAMのMOCCHINさんが振付するスペシャルナンバーです。
       </p>
+
+      {/* 12/12 TARO：締切のあとも、どうしても出たい方は相談を受ける（受け入れられる場合がある） */}
+      {gate === 'closed' && (
+        <Notice>
+          お申し込みの受付は終了しました。
+          <span className="mt-2 block">
+            どうしても出演したい方は、遠慮なく
+            <a href="https://lin.ee/4EYB9zZ" target="_blank" rel="noopener noreferrer" className="mx-1 underline text-[#19F2D6]">BOOMの公式LINE</a>
+            からご相談ください。お受けできる場合があります。
+          </span>
+        </Notice>
+      )}
 
       <Panel title="料金">
         <dl className="space-y-2 text-sm font-bold">
@@ -101,7 +117,6 @@ export default async function MocchinPage({ searchParams }: { searchParams: Prom
           {formatJpDate(addDays(MOCCHIN_OPEN_START, -1))}はBOOM会員の方の先行申込期間です。
         </Notice>
       )}
-      {gate === 'closed' && <Notice>申込の受付は終了しました。</Notice>}
       {(gate === 'member' || gate === 'open') && (
         <>
           <Notice>

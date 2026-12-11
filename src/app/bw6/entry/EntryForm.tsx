@@ -25,7 +25,7 @@ import {
   type EntryDraft,
 } from '@/lib/recitalEntryForm';
 import { CoopNet } from '@/components/recital/CoopNet';
-import { ChosenWorkCard, WorkAddPicker } from '@/components/recital/WorkAddPicker';
+import { BackIcon, ChosenWorkCard, WorkAddPicker } from '@/components/recital/WorkAddPicker';
 import { BW6_BTN_PRIMARY, BW6_BTN_SECONDARY, Bw6Band, Bw6IconRow, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, Bw6Progress } from '@/components/recital/Bw6Look';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
@@ -501,8 +501,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
 
   const backBtn = (onClick: () => void) => (
     // 12/12 TARO：前の入力画面に戻れることが、ひと目でわかるように
-    <button type="button" onClick={onClick} className={btnSecondary}>
-      ← 前の画面に戻る
+    <button type="button" onClick={onClick} className={`${btnSecondary} gap-2`}>
+      <BackIcon />
+      前の画面に戻る
     </button>
   );
 
