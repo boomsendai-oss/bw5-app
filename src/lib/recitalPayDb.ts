@@ -6,7 +6,7 @@
 import type { Transaction } from '@libsql/client';
 import { execute, getAll, getOne, withWriteTx } from '@/lib/db';
 import { isIsoDate, nowUtcIso, todayJst } from '@/lib/dateJst';
-import { payableAmount, payButtonState, payGate, recitalMyUrl } from '@/lib/recital';
+import { cardPayOn, payableAmount, payButtonState, payGate, recitalMyUrl } from '@/lib/recital';
 import { getRecitalSettings, logChangeTx } from '@/lib/recitalDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
 import { maybeResendBankGuide, sendPaidMail } from '@/lib/recitalMail';
@@ -40,13 +40,16 @@ export type CardPayResult = { url: string } | { blocked: CardPayBlocked };
 
 /** 家庭の画面に出してよい文を持つ失敗（Server Action はこの文だけを返す） */
 export class RecitalPayError extends Error {
-  constructor(public readonly code: 'not_found' | 'busy', message: string) {
+  constructor(public readonly code: 'not_found' | 'busy' | 'card_off', message: string) {
     super(message);
     this.name = 'RecitalPayError';
   }
 }
 const notFound = () => new RecitalPayError('not_found', 'お申し込みが見つかりません');
 const busy = () => new RecitalPayError('busy', 'もう一度押してください');
+/** 設定 pay_methods が 'bank'（銀行振込だけ）の時に「カードで払う」を断る文（12/11） */
+export const CARD_OFF_TEXT = 'お支払いは、銀行振込でお願いいたします。';
+const cardOff = () => new RecitalPayError('card_off', CARD_OFF_TEXT);
 
 type OpenRow = { id: number; eventKey: string; amount: number; sessionId: string | null; createdAt: string };
 
@@ -313,13 +316,16 @@ export async function startCardPayment(
   if (!d || d.household.status !== 'active') throw notFound();
   const h = d.household;
   const householdId = Number(h.id);
+  const s = await getRecitalSettings(h.event_key);
+  // 1b. 銀行振込だけ（pay_methods=bank）の間は、新しいカードの決済を始めない（画面で隠すだけにしない。12/11）。
+  //     すでに始まっている決済の知らせ（webhook）・拾い直し・マイページを開いた時の確かめは、これまでどおり動く
+  if (!cardPayOn(s)) throw cardOff();
 
   // 2. 開いている行があれば先に聞く（throw はそのまま上へ）
   let stillOpen: { row: OpenRow; state: RecitalCheckoutState } | null = null;
   if (await readOpenRow(householdId)) stillOpen = await syncOpenCheckout(householdId);
 
-  // 3. 読み直して、払えるか
-  const s = await getRecitalSettings(h.event_key);
+  // 3. 読み直して、払えるか（設定は 1b で読んだ物）
   const hm = await readHouseholdMoney(householdId);
   const state = payButtonState({ gate: payGate(s, Date.now()), view: hm.view, m: hm.m, refundTodo: hm.refundTodo });
   if (state === 'before' || state === 'preparing') return { blocked: 'not_open' };

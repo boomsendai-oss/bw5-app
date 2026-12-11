@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { FeeQuick } from './FeeQuick';
 import { FeeTable } from '@/components/recital/FeeTable';
 import { Bw6ApplyBar, Bw6Band, Bw6Card, Bw6FeeSteps, Bw6Heading, Bw6More, Bw6Page } from '@/components/recital/Bw6Look';
+import { cardPayOn } from '@/lib/recital';
 import { listFeeRules } from '@/lib/recitalDb';
 import { coopIncludedLine, coopTicketYen, feeFamilyStepLead, feeStepLead, feeStepsFromRules, feeTableFromRules } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from '../context';
@@ -61,7 +62,7 @@ export default async function Bw6FeePage({ searchParams }: { searchParams: Promi
             )}
             <p className="pt-1 text-sm text-navy-700/80">お申し込みの画面でも、合計の金額が自動で表示されます。</p>
             <Bw6More label="くわしい料金表">
-              <FeeTable table={table} payDue={s.pay_due} extraCostsText={s.extra_costs_text} />
+              <FeeTable table={table} payDue={s.pay_due} extraCostsText={s.extra_costs_text} cardOn={cardPayOn(s)} />
             </Bw6More>
           </Bw6Card>
         </section>

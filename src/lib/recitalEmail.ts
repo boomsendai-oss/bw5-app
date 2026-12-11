@@ -28,6 +28,8 @@ export type RecitalMailData = {
   payNotice: 'open' | 'before' | 'preparing'; payOpenLabel: string; // payGate の結果と '12月15日（火）'
   changeCloseLabel: string; mypageItems: string; // '1月31日（日）23:59'／マイページに今出ている物だけ（K221）
   nextContact: string; // '2月ごろ'
+  /** 銀行振込だけ（設定 pay_methods=bank。12/11）。カードに触れる文を振込だけの言い方にする。無い・false は今のまま */
+  bankOnly?: boolean;
   via?: MailVia;
   paid?: { amount: number; dateLabel: string }; // その入金（振込は bank_date）
   paidTotal?: number; // 完了の「■ お支払い」の額（調整の入金を除いた和）
@@ -154,7 +156,9 @@ function receiptText(d: RecitalMailData): string[] {
         ? `お支払いは、${d.payOpenLabel}から、マイページでお手続きいただけます。`
         : d.payNotice === 'preparing'
           ? 'お支払いは、準備が整い次第、マイページでお手続きいただけます。'
-          : 'マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
+          : d.bankOnly
+            ? 'マイページの「お支払いへ進む」から、銀行振込でお支払いいただけます。'
+            : 'マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
     lines.push(
       `■ 金額　${yen(d.m.total)}`,
       ...d.chargeLines.map((c) => `　${c.label}　${yen(c.amount)}`),
@@ -281,7 +285,7 @@ function bankGuideText(d: RecitalMailData): string[] {
     '・振込手数料は、ご負担をお願いいたします。',
     '・夜間や休日のお振込みは、翌営業日の扱いとなる場合があります。',
     '・現金でのお振込みは、銀行の店舗の ATM または窓口からとなります。',
-    '・マイページから、クレジットカードでもお支払いいただけます。',
+    ...(d.bankOnly ? [] : ['・マイページから、クレジットカードでもお支払いいただけます。']),
     '',
     'ご入金の確認には、通常1〜2日、土日祝日をはさむ場合は数日かかることがあります。',
     '確認でき次第、メールでお知らせいたします。',
@@ -336,7 +340,9 @@ function remainingText(d: RecitalMailData): string[] {
     '',
     `■ 整理番号　${d.refCode}`,
     `■ 残りのお支払い　${yen(d.m.remaining)}`,
-    '　マイページの「お支払いへ進む」からお願いいたします。銀行振込・クレジットカードのどちらでもお支払いいただけます。',
+    d.bankOnly
+      ? '　マイページの「お支払いへ進む」から、銀行振込でお願いいたします。'
+      : '　マイページの「お支払いへ進む」からお願いいたします。銀行振込・クレジットカードのどちらでもお支払いいただけます。',
     `　お支払い期限は ${d.payDue}です。`,
     ...mypageBlock(d, false),
     ...foot(),
@@ -346,7 +352,9 @@ function remainingText(d: RecitalMailData): string[] {
 // ---------- 段階2 Task 17：催促の4つ（設計書 7-8。振込先は書かない。「払う」への道だけ） ----------
 
 const PAID_SKIP = '行き違いでお支払いがお済みの場合は、本メールは破棄してください。';
-const PAY_HOW = '■ お支払い方法　マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
+const PAY_HOW_BOTH = '■ お支払い方法　マイページの「お支払いへ進む」から、クレジットカードまたは銀行振込でお支払いいただけます。';
+const PAY_HOW_BANK = '■ お支払い方法　マイページの「お支払いへ進む」から、銀行振込でお支払いいただけます。';
+const payHow = (d: RecitalMailData) => (d.bankOnly ? PAY_HOW_BANK : PAY_HOW_BOTH);
 const MOCCHIN_LINE = '　MOCCHIN のレッスン代とは別のお支払いです。';
 
 /** '1月31日（日）23:59' → '1月31日（日）' */
@@ -360,7 +368,7 @@ function payGuideText(d: RecitalMailData): string[] {
     '',
     `■ 整理番号　${d.refCode}`,
     `■ 金額　${yen(d.m.remaining)}`,
-    PAY_HOW,
+    payHow(d),
     `　${d.myUrl}`,
     '',
     PAID_SKIP,
@@ -381,7 +389,7 @@ function payRequestText(d: RecitalMailData): string[] {
     ...(passed.length > 0 ? [`　${passed.join('、')}は、期限までにご出演が確定しなかったため、含まれていません。`] : []),
     `■ 金額　${yen(d.m.remaining)}`,
     ...(d.mocchinLine ? [MOCCHIN_LINE] : []),
-    PAY_HOW,
+    payHow(d),
     `　${d.myUrl}`,
     `　${NO_RETURN}`,
     '',
@@ -402,7 +410,7 @@ function payRemindText(d: RecitalMailData): string[] {
     `■ 整理番号　${d.refCode}`,
     `■ 金額　${yen(d.m.remaining)}`,
     ...(d.mocchinLine ? [MOCCHIN_LINE] : []),
-    PAY_HOW,
+    payHow(d),
     `　${d.myUrl}`,
     '',
     PAID_SKIP,
@@ -423,7 +431,9 @@ function bankUnconfirmedText(d: RecitalMailData): string[] {
     '　・お振込み先（マイページの「お振込みのご案内」に記載しています）',
     '　・お振込み日',
     '■ お手元の控え（お振込み完了の画面や明細）を、公式LINEでお送りください。こちらで確認いたします。',
-    '■ クレジットカードでのお支払いのやり直しはお控えください。二重のお支払いとなります。',
+    d.bankOnly
+      ? '■ 改めてのお振込みはお控えください。二重のお支払いとなります。'
+      : '■ クレジットカードでのお支払いのやり直しはお控えください。二重のお支払いとなります。',
     ...mypageBlock(d, false),
     ...foot(),
   ];

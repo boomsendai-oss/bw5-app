@@ -2,7 +2,7 @@
 // 表示の言葉（金額・日付）・短い5行（R-35）・料金の早見の数・表示用の受付の状態・決まった文。
 // 曜日は日付から出す（暗算しない）。金額は料金の規則から expectedCharges で出す（式を書き写さない）。
 
-import { jstToMs, type EntryPhase, type RecitalSettings } from './recital';
+import { cardPayOn, jstToMs, type EntryPhase, type RecitalSettings } from './recital';
 import { expectedCharges, quoteTry, type FeePerson, type FeeRule } from './recitalFee';
 import { todayJst as todayJstDate, weekdayJst } from './dateJst';
 
@@ -48,7 +48,7 @@ export function jpOpenLabel(jst: string): string {
 export function fiveLines(s: RecitalSettings): string[] {
   return [
     'お申し込みを先に済ませていただいて大丈夫です。送信いただくと「仮受付」となります。',
-    `お支払いは、お申し込み後から ${jpDate(s.pay_due)}までの間に、クレジットカードまたは銀行振込でお願いいたします。お支払いの確認をもって「お申し込み完了」となります。`,
+    `お支払いは、お申し込み後から ${jpDate(s.pay_due)}までの間に、${cardPayOn(s) ? 'クレジットカードまたは銀行振込' : '銀行振込'}でお願いいたします。お支払いの確認をもって「お申し込み完了」となります。`,
     `${slashDate(s.change_close_at)}までは、マイページで出演作品の追加・取り消しができます。`,
     'お支払い後に作品を追加された場合は、追加分のみを「お支払いへ進む」からお支払いください。',
     'お支払い後のご返金はいたしかねます。スクールの都合により作品が中止となった場合は、その分をご返金いたします。',

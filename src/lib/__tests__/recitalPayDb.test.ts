@@ -55,7 +55,7 @@ const FEE_RULES: [string, string, number, number | null, number, number, string]
 
 const workIdsOf: Record<string, number[]> = {};
 
-async function seedPayEvent(eventKey: string, stripeMode: 'test' | 'live', opts: { payOk?: boolean; bankText?: string } = {}): Promise<void> {
+async function seedPayEvent(eventKey: string, stripeMode: 'test' | 'live', opts: { payOk?: boolean; bankText?: string; extra?: Record<string, string> } = {}): Promise<void> {
   const now = nowUtcIso();
   await execute(
     'INSERT INTO recital_events (event_key, title, show_date, rehearsal_date, venue, is_test, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
@@ -67,6 +67,7 @@ async function seedPayEvent(eventKey: string, stripeMode: 'test' | 'live', opts:
     bank_text: opts.bankText ?? '（試しの振込先）', test_mail_to: 'test@example.invalid', consent_items: '同意の文（試し）',
   };
   if (opts.payOk !== false) settings.pay_ok_at = '2026-01-01 00:00';
+  Object.assign(settings, opts.extra ?? {});
   for (const [key, value] of Object.entries(settings)) {
     await execute('INSERT INTO recital_settings (event_key, key, value, created_at) VALUES (?, ?, ?, ?)', [eventKey, key, value, now]);
   }
@@ -188,6 +189,7 @@ await seedPayEvent('t-pay', 'test');
 await seedPayEvent('t-pay-closed', 'test', { payOk: false });
 await seedPayEvent('t-pay-live', 'live');
 await seedPayEvent('t-pay-nobank', 'test', { bankText: '' });
+await seedPayEvent('t-pay-bankonly', 'test', { extra: { pay_methods: 'bank' } });
 
 // =====================================================================
 describe('Task 21 開いている支払い（作る・聞く・切る）', () => {
@@ -1267,5 +1269,42 @@ describe('段階2 Task 6 カードの異議と返金の知らせ', () => {
       await execute('DROP TRIGGER IF EXISTS t_dp_boom');
     }
     expect(vi.mocked(notifyTaro)).toHaveBeenCalledWith({ subject: 'Stripe の知らせの処理に失敗しました', body: 'Stripe が送り直します。知らせの番号 evt_dp_boom', subjectPrefix: '【BOOM】BW6' });
+  });
+});
+
+// =====================================================================
+describe('12/11 支払いを銀行振込だけにする（pay_methods=bank）', () => {
+  // 決済の画面の番号 cs_test_<n> が前の describe の行とかぶらないよう、遠い番号から始める
+  beforeAll(() => { stripe.n = 900000; });
+  it('カードの決済を始めない（Stripe を呼ばない・開いている行を作らない・払い方を変えない）', async () => {
+    const { hid, token } = await newHousehold('t-pay-bankonly');
+    const before = createCalls();
+    for (const opts of [{}, { confirmNotBank: true }, { confirmNotBank: true, confirmTold: true }]) {
+      await expect(startCardPayment(token, opts)).rejects.toMatchObject({ name: 'RecitalPayError', code: 'card_off', message: 'お支払いは、銀行振込でお願いいたします。' });
+    }
+    expect(createCalls()).toBe(before);
+    expect(await openRows(hid)).toEqual([]);
+    expect((await row(hid)).pay_method).toBeNull();
+  });
+  it('銀行振込は今までどおり選べる', async () => {
+    const { hid, token } = await newHousehold('t-pay-bankonly');
+    expect(await chooseBankTransfer(token)).toEqual({ ok: true });
+    expect((await row(hid)).pay_method).toBe('bank');
+  });
+  it('切り替え前に始まったカードの決済の知らせは、今までどおり入金に記録する', async () => {
+    const { hid } = await newHousehold('t-pay-bankonly');
+    const checkoutId = await seedOpenCheckout(hid, { sessionId: 'cs_test_bo_' + hid, amount: 26500 });
+    const r = await applyRecitalWebhookEvent({
+      eventId: 'evt_bankonly_' + hid, eventKey: 't-pay-bankonly', householdId: hid, checkoutId,
+      sessionId: 'cs_test_bo_' + hid, piId: 'pi_bo_' + hid, amountTotal: 26500, paymentStatus: 'paid',
+      type: 'checkout.session.completed', livemode: false,
+    });
+    expect(r.status).toBe('paid');
+    expect((await payments(hid)).map((x) => [x.method, x.amount])).toEqual([['card', 26500]]);
+  });
+  it('card,bank（初めの値）の発表会では、今までどおりカードの決済の画面を作る', async () => {
+    const { token } = await newHousehold();
+    const r = await startCardPayment(token, {});
+    expect(r).toHaveProperty('url');
   });
 });

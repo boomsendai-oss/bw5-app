@@ -5,13 +5,15 @@
 // 決済の画面から戻った時の受付の文は page.tsx が出す（残りが無い・確認中の時だけ）。
 // 選べるのはカードと銀行振込だけ（現金は出さない。決まり 16）。銀行振込を選ぶと「お振込みのご案内」（BankGuide・Task 23）。
 // pay_method=bank の世帯は、開いた時から BankGuide を出す。bank_text が空（bank=null）の間は「銀行振込は準備中です」で押せない（K210）。
+// 設定 pay_methods=bank（銀行振込だけ。12/11）の時は cardOn=false：「お支払いへ進む」でそのまま銀行振込を選び、カードのボタン・文を出さない
+// （カードを始める Server Action もサーバで断る）。
 // 金額は家庭から送らない（サーバでその時の今の残りから出す）。受け取るのは鍵・残り・振込の印の金額・ご案内の文・進みの文だけ（R-66）。
 import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { yenJa } from '@/lib/recitalPublic';
 import { chooseBankAction, payByCardAction } from './actions';
-import { BankGuide, BankToldForm, TOLD_DONE_LINES, type BankGuideData } from './BankGuide';
+import { BankGuide, BankToldForm, toldDoneLines, type BankGuideData } from './BankGuide';
 
 type Step = 'idle' | 'choose' | 'ask_bank' | 'told_open' | 'bank' | 'told_form';
 
@@ -28,8 +30,11 @@ export function PaySection(props: {
   /** 振込の進みの文（2-20「家庭の画面の状態」。サーバで作る） */
   progress: string[];
   today: string;
+  /** カードで払えるか（設定 pay_methods。無い時は今のまま＝払える） */
+  cardOn?: boolean;
 }) {
   const { token, remaining, toldAmount, bank, payMethod, progress, today } = props;
+  const cardOn = props.cardOn !== false;
   const router = useRouter();
   const [step, setStep] = useState<Step>(payMethod === 'bank' && bank ? 'bank' : 'idle');
   const [openForm, setOpenForm] = useState(false);
@@ -107,20 +112,29 @@ export function PaySection(props: {
           onOpenForm={setOpenForm}
           onCard={() => payCard({})}
           pending={pending}
+          cardOn={cardOn}
         />
       )}
 
       {(step === 'idle' || (step === 'bank' && !bank)) && (
-        <button type="button" className={bigBtnCls} onClick={() => setStep('choose')}>
+        <button
+          type="button"
+          className={bigBtnCls}
+          disabled={!cardOn && pending}
+          // 銀行振込だけの時は、選ぶ段を飛ばしてそのまま銀行振込を選ぶ（振込先の文が空の間は選ぶ段で「準備中」を出す）
+          onClick={() => (!cardOn && bank ? chooseBank() : setStep('choose'))}
+        >
           お支払いへ進む
         </button>
       )}
 
       {step === 'choose' && (
         <div className="space-y-2">
-          <button type="button" className={bigBtnCls} disabled={pending} onClick={() => payCard({})}>
-            クレジットカードで支払う
-          </button>
+          {cardOn && (
+            <button type="button" className={bigBtnCls} disabled={pending} onClick={() => payCard({})}>
+              クレジットカードで支払う
+            </button>
+          )}
           <button type="button" className={subBtnCls} disabled={pending || !bank} onClick={chooseBank}>
             銀行振込
           </button>
@@ -157,7 +171,7 @@ export function PaySection(props: {
       )}
       {step === 'told_form' && toldDone && (
         <div className={msgCls}>
-          {TOLD_DONE_LINES.map((l) => (
+          {toldDoneLines(cardOn).map((l) => (
             <p key={l}>{l}</p>
           ))}
         </div>

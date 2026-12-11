@@ -9,6 +9,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Bw6ApplyBar, Bw6Card, Bw6Heading, Bw6Illust, Bw6Marker, Bw6More, Bw6MoneySteps, Bw6Page, type Bw6IllustName, BW6_GLOSS_WHITE } from '@/components/recital/Bw6Look';
 import { FeeTable } from '@/components/recital/FeeTable';
+import { cardPayOn } from '@/lib/recital';
 import { listFeeRules } from '@/lib/recitalDb';
 import { laterAddLine } from '@/lib/recitalEntryForm';
 import { BW6_PUBLISH_LINE, feeTableFromRules, jpDate, slashDate } from '@/lib/recitalPublic';
@@ -81,7 +82,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
         {/* 1 お金の決まり */}
         <section>
           <Bw6Heading>お申し込みの流れ</Bw6Heading>
-          <Bw6MoneySteps changeCloseLabel={slashDate(s.change_close_at)} payDueLabel={slashDate(s.pay_due)} highlight />
+          <Bw6MoneySteps changeCloseLabel={slashDate(s.change_close_at)} payDueLabel={slashDate(s.pay_due)} highlight cardOn={cardPayOn(s)} />
         </section>
 
         {/* 12/3 TARO「全部このボリュームでここで示しておくべき？」→ 申し込む前に要る3つだけを見出し＋1行で見せる。
@@ -97,7 +98,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
           {/* 8 払い方（5-6 の一言と同じ） */}
           {/* マーカーは1カードに1か所：期限（見出し）。振込の手数料は太字で */}
           <Item art="pay" title={<>お支払いは<Bw6Marker>{jpDate(s.pay_due)}まで</Bw6Marker>です</>}>
-            <p>クレジットカードまたは銀行振込でお支払いください。<span className="font-bold text-navy-700">銀行振込の手数料は、お客様のご負担となります。</span></p>
+            <p>{cardPayOn(s) ? 'クレジットカードまたは銀行振込' : '銀行振込'}でお支払いください。<span className="font-bold text-navy-700">銀行振込の手数料は、お客様のご負担となります。</span></p>
           </Item>
 
           {/* 4・5・6 名前と写真・SNS・載せられないとき（くわしくは下の「そのほかの決まり」） */}
@@ -149,7 +150,7 @@ export default async function Bw6GuidePage({ searchParams }: { searchParams: Pro
             </Link>
             {table ? (
               <Bw6More label="料金表を見る">
-                <FeeTable table={table} payDue={s.pay_due} extraCostsText="" />
+                <FeeTable table={table} payDue={s.pay_due} extraCostsText="" cardOn={cardPayOn(s)} />
               </Bw6More>
             ) : (
               <p className="text-sm">準備中です</p>

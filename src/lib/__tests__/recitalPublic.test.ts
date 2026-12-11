@@ -53,6 +53,15 @@ describe('短い5行（R-35）', () => {
   });
 });
 
+describe('短い5行（銀行振込だけの時）', () => {
+  it('2行目だけが銀行振込の言い方になる', () => {
+    const a = fiveLines(parseRecitalSettings([]));
+    const b = fiveLines(parseRecitalSettings([{ key: 'pay_methods', value: 'bank' }]));
+    expect(b[1]).toBe('お支払いは、お申し込み後から 2月10日（水）までの間に、銀行振込でお願いいたします。お支払いの確認をもって「お申し込み完了」となります。');
+    expect(b.filter((_, i) => i !== 1)).toEqual(a.filter((_, i) => i !== 1));
+  });
+});
+
 describe('料金の早見（数は規則から。04 4-2）', () => {
   it('1人目の1〜5作品・家族2人目・家族の例', () => {
     expect(feeTableFromRules(RULES, 5)).toEqual({

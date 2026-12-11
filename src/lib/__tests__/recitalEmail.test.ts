@@ -240,6 +240,48 @@ describe('buildRecitalMail（催促・まだ確認できていません）', () 
   });
 });
 
+// ---------- 12/11 支払いを銀行振込だけにする（pay_methods=bank → bankOnly） ----------
+describe('buildRecitalMail（銀行振込だけの時）', () => {
+  const B = { ...D, bankOnly: true };
+  const R = { ...B, m: { total: 32500, paid: 0, remaining: 26500, overpaid: 0 } };
+  const told = { dateLabel: '2月5日', amount: 26500, receivedLabel: '2月5日' };
+  const remind = { round: 1 as const, extraOnly: false, dueToday: false };
+
+  it('家庭向けのどの文にも「カード」が出ない（カードで払った記録の行は別）', () => {
+    const kinds = ['receipt', 'complete', 'extra_complete', 'remaining', 'resend_url', 'bank_guide', 'pay_guide', 'pay_request', 'pay_remind', 'bank_unconfirmed', 'maybe_notice'] as const;
+    for (const k of kinds) {
+      const t = buildRecitalMail(k, { ...R, told, remind, maybeList: ['ヤマダ タロウ：作品B（W02）'], passedOnLabel: '2月1日（月）', addedWorks: [] }).text;
+      expect(t, k).not.toContain('カード');
+    }
+    expect(buildRecitalMail('change', { ...B, change: CH }).text).not.toContain('カード');
+  });
+  it('控え：「銀行振込でお支払いいただけます」', () => {
+    expect(buildRecitalMail('receipt', B).text).toContain('マイページの「お支払いへ進む」から、銀行振込でお支払いいただけます。');
+  });
+  it('残りのお知らせ：銀行振込だけ', () => {
+    expect(buildRecitalMail('remaining', { ...B, m: { total: 32500, paid: 26500, remaining: 6000, overpaid: 0 } }).text)
+      .toContain('　マイページの「お支払いへ進む」から、銀行振込でお願いいたします。');
+  });
+  it('お振込みのご案内：「マイページから、クレジットカードでも」の行が無い（ほかの行はそのまま）', () => {
+    const a = buildRecitalMail('bank_guide', D).text.split('\n');
+    const b = buildRecitalMail('bank_guide', B).text.split('\n');
+    expect(a.filter((l) => !b.includes(l))).toEqual(['・マイページから、クレジットカードでもお支払いいただけます。']);
+    expect(b.filter((l) => !a.includes(l))).toEqual([]);
+  });
+  it('催促の「お支払い方法」の行', () => {
+    for (const k of ['pay_guide', 'pay_request', 'pay_remind'] as const)
+      expect(buildRecitalMail(k, { ...R, remind }).text).toContain('■ お支払い方法　マイページの「お支払いへ進む」から、銀行振込でお支払いいただけます。');
+  });
+  it('まだ確認できていません：やり直しの行を振込の言い方に', () => {
+    const u = buildRecitalMail('bank_unconfirmed', { ...R, told }).text;
+    expect(u).toContain('■ 改めてのお振込みはお控えください。二重のお支払いとなります。');
+  });
+  it('カードで払った記録の完了のメールは「クレジットカード」のまま（切り替え前に払った人の分）', () => {
+    const paidM = { total: 32500, paid: 32500, remaining: 0, overpaid: 0 };
+    expect(buildRecitalMail('complete', { ...B, via: 'card', m: paidM, paid: { amount: 32500, dateLabel: '12月21日' }, paidTotal: 32500 }).text).toContain('クレジットカード');
+  });
+});
+
 describe('sendEmailNoBcc', () => {
   it('sendEmailNoBcc は鍵が無いと投げる', async () => {
     delete process.env.GMAIL_APP_PASSWORD;

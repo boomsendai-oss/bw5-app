@@ -37,6 +37,8 @@ import { precheckEntryAction, quoteEntryAction, submitEntryAction } from './acti
 type Settings = {
   tshirtSizes: string[]; maxWorks: number; minSelfApplyAge: number; entryCloseAt: string; changeCloseAt: string; payDue: string;
   payOpenAt: string; privacyText: string; consentItems: string; extraCostsText: string; lineUrl: string;
+  /** カードで払えるか（設定 pay_methods。12/11） */
+  cardOn: boolean;
 };
 type Props = {
   eventKey: string; pv: string | null; qs: string; preview: boolean; submitKey: string; todayYmd: string;
@@ -550,7 +552,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         <button type="button" onClick={() => setShowFive((v) => !v)} className="text-sm font-bold text-navy-700 underline" aria-expanded={showFive}>
           {showFive ? 'お申し込みの流れを閉じる' : 'お申し込みの流れを見る'}
         </button>
-        {showFive && <Bw6MoneySteps changeCloseLabel={slashDate(st.changeCloseAt)} payDueLabel={slashDate(st.payDue)} />}
+        {showFive && <Bw6MoneySteps changeCloseLabel={slashDate(st.changeCloseAt)} payDueLabel={slashDate(st.payDue)} cardOn={st.cardOn} />}
         <button type="button" className={btnPrimary} onClick={() => go(1)}>
           お申し込みを始める
         </button>

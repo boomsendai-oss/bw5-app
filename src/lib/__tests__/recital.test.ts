@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   parseRecitalSettings, jstToMs, deadlineMs, entryPhase, canFamilyEdit, payGate, isCountedCast, moneySummary,
   householdView, householdViewLabel, payableAmount, payButtonState, countPeople, schoolGrade, ageOn,
-  recitalMyUrl, checkSettingValue, normalizePhone, normalizeEmail, RECITAL_SETTING_KEYS_SHOWN, RECITAL_SETTING_KEYS_LOCKED, type CountPerson, type MoneySummary,
+  recitalMyUrl, checkSettingValue, cardPayOn, normalizePhone, normalizeEmail, RECITAL_SETTING_KEYS_SHOWN, RECITAL_SETTING_KEYS_LOCKED, type CountPerson, type MoneySummary,
 } from '../recital';
 
 const S = (over: Record<string, string> = {}) =>
@@ -331,5 +331,25 @@ describe('段階2の設定（Task 1）', () => {
   it('画面に出す鍵に7つが入っている・remind_paused は入らない', () => {
     for (const k of ['staff_mail_to', 'seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast']) expect(RECITAL_SETTING_KEYS_SHOWN).toContain(k);
     expect(RECITAL_SETTING_KEYS_SHOWN).not.toContain('remind_paused');
+  });
+});
+
+describe('支払い方法の切り替え pay_methods（12/11 振込に統一の準備）', () => {
+  it('初めの値は card,bank（今のまま）・bank だけ bank と読み、ほかの値は初めの値に倒す', () => {
+    expect(parseRecitalSettings([]).pay_methods).toBe('card,bank');
+    expect(S({ pay_methods: 'bank' }).pay_methods).toBe('bank');
+    expect(S({ pay_methods: 'card,bank' }).pay_methods).toBe('card,bank');
+    for (const v of ['', 'BANK', 'card', 'bank,card', ' bank', 'x']) expect(S({ pay_methods: v }).pay_methods).toBe('card,bank');
+  });
+  it('cardPayOn：bank の時だけ false', () => {
+    expect(cardPayOn(S())).toBe(true);
+    expect(cardPayOn(S({ pay_methods: 'bank' }))).toBe(false);
+    expect(cardPayOn(S({ pay_methods: 'zzz' }))).toBe(true);
+  });
+  it('設定の画面で直せる・値は card,bank か bank だけ', () => {
+    expect(RECITAL_SETTING_KEYS_SHOWN).toContain('pay_methods');
+    expect(checkSettingValue('pay_methods', 'card,bank')).toBeNull();
+    expect(checkSettingValue('pay_methods', 'bank')).toBeNull();
+    for (const v of ['', 'card', 'BANK', 'bank,card', 'x']) expect(checkSettingValue('pay_methods', v)).not.toBeNull();
   });
 });

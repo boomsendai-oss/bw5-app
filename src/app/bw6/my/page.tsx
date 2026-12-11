@@ -13,7 +13,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { getOne } from '@/lib/db';
 import { todayJst } from '@/lib/dateJst';
-import { RECITAL_EVENT, canFamilyEdit, deadlineMs, type CastStatus, entryPhase, householdViewLabel, payButtonState, payGate, payableAmount } from '@/lib/recital';
+import { RECITAL_EVENT, canFamilyEdit, cardPayOn, deadlineMs, type CastStatus, entryPhase, householdViewLabel, payButtonState, payGate, payableAmount } from '@/lib/recital';
 import { getRecitalEvent, getRecitalSettings, listWorks, type HouseholdDetail, type PersonRow, type WorkRow } from '@/lib/recitalDb';
 import { listPublicWorks, markMyPageOpened } from '@/lib/recitalFamilyDb';
 import { requireHouseholdByToken } from '@/lib/recitalGuard';
@@ -317,6 +317,7 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
             payMethod={h.pay_method}
             progress={bankView.progress}
             today={bankView.today}
+            cardOn={cardPayOn(settings)}
           />
         )}
       </MoneyBox>
@@ -417,13 +418,13 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
 
       <section>
         <Bw6Heading>お申し込みの流れ</Bw6Heading>
-        <Bw6MoneySteps changeCloseLabel={slashDate(settings.change_close_at)} payDueLabel={slashDate(payDue)} />
+        <Bw6MoneySteps changeCloseLabel={slashDate(settings.change_close_at)} payDueLabel={slashDate(payDue)} cardOn={cardPayOn(settings)} />
       </section>
 
       <section>
         <Bw6Heading>お問い合わせ</Bw6Heading>
         <div className={`${boxCls} space-y-3`}>
-          <p className="text-base leading-relaxed">クレジットカード・銀行振込のいずれも難しい場合は、公式LINEでご相談ください。</p>
+          <p className="text-base leading-relaxed">{cardPayOn(settings) ? 'クレジットカード・銀行振込のいずれも難しい場合は、公式LINEでご相談ください。' : '銀行振込が難しい場合は、公式LINEでご相談ください。'}</p>
           {lineButton}
         </div>
       </section>

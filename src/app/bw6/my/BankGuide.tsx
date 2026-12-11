@@ -49,6 +49,13 @@ export const TOLD_DONE_LINES = [
   '確認でき次第、メールでお知らせいたします。',
   '確認中にクレジットカードでお支払いいただくと、二重のお支払いになります。',
 ];
+/** 銀行振込だけ（pay_methods=bank。12/11）の時の「振り込みました」のあとの文（3行目だけ振込の言い方） */
+export const TOLD_DONE_LINES_BANK_ONLY = [
+  'ご連絡ありがとうございます。お振込みを確認中です。',
+  '確認でき次第、メールでお知らせいたします。',
+  '確認中に改めてお振込みいただくと、二重のお支払いになります。',
+];
+export const toldDoneLines = (cardOn: boolean) => (cardOn ? TOLD_DONE_LINES : TOLD_DONE_LINES_BANK_ONLY);
 
 /** 「振り込みました」の3つの欄（2-20・04 4-2）。初めの値：日＝今日・お名前＝空・金額＝今の残り（印があればその値） */
 export function BankToldForm(props: { token: string; today: string; initialAmount: number; onDone: () => void; onCancel?: () => void }) {
@@ -126,12 +133,16 @@ export function BankToldForm(props: { token: string; today: string; initialAmoun
 /**
  * 「お振込みのご案内」の画面（D5 2-24 の文のまま）。いちばん下に［振り込みました］（残りがある間だけ）と［カードで払う］。
  * ［カードで払う］は 21 の流れ（振込を選んだ世帯なので、1回聞かれる）を呼ぶ側が持つ。
+ * cardOn=false（銀行振込だけ。12/11）の時は、カードに触れる2行と［カードで払う］を出さない。
  */
 export function BankGuide(props: {
   token: string; guide: BankGuideData; today: string; remaining: number; toldAmount: number | null;
   openForm: boolean; onOpenForm: (open: boolean) => void; onCard: () => void; pending: boolean;
+  /** カードで払えるか（設定 pay_methods。無い時は今のまま＝払える） */
+  cardOn?: boolean;
 }) {
   const { token, guide, today, remaining, toldAmount, openForm, onOpenForm, onCard, pending } = props;
+  const cardOn = props.cardOn !== false;
   const nameRef = useRef<HTMLSpanElement>(null);
   const [copied, setCopied] = useState(false);
   const [told, setTold] = useState(false);
@@ -208,7 +219,7 @@ export function BankGuide(props: {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-sm">振込限度額の引き上げに日数がかかる場合は、クレジットカードでもお支払いいただけます</p>
+          {cardOn && <p className="mt-2 text-sm">振込限度額の引き上げに日数がかかる場合は、クレジットカードでもお支払いいただけます</p>}
         </details>
 
         <div>
@@ -224,7 +235,7 @@ export function BankGuide(props: {
           <li>・振込手数料は、お客様のご負担となります。</li>
           <li>・夜間・休日のお振込みは、翌営業日の扱いになる場合があります。</li>
           <li>・現金でのお振込みは、銀行の店舗の ATM または窓口からとなります。</li>
-          <li>・このページから、クレジットカードでもお支払いいただけます。</li>
+          {cardOn && <li>・このページから、クレジットカードでもお支払いいただけます。</li>}
         </ul>
 
         <div>
@@ -236,7 +247,7 @@ export function BankGuide(props: {
 
       {told && (
         <div className={msgCls}>
-          {TOLD_DONE_LINES.map((l) => (
+          {toldDoneLines(cardOn).map((l) => (
             <p key={l}>{l}</p>
           ))}
         </div>
@@ -255,9 +266,11 @@ export function BankGuide(props: {
           振り込みました
         </button>
       ))}
-      <button type="button" className={subBtnCls} disabled={pending} onClick={onCard}>
-        クレジットカードで支払う
-      </button>
+      {cardOn && (
+        <button type="button" className={subBtnCls} disabled={pending} onClick={onCard}>
+          クレジットカードで支払う
+        </button>
+      )}
     </div>
   );
 }

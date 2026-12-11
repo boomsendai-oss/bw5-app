@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import Link from 'next/link';
 import { todayJst } from '@/lib/dateJst';
+import { cardPayOn } from '@/lib/recital';
 import { listPublicWorks } from '@/lib/recitalFamilyDb';
 import { fiveLines, jpOpenLabel } from '@/lib/recitalPublic';
 import { getRecitalPublicContext } from '../context';
@@ -81,6 +82,7 @@ export default async function Bw6EntryPage({ searchParams }: { searchParams: Pro
         consentItems: s.consent_items,
         extraCostsText: s.extra_costs_text,
         lineUrl: s.line_url,
+        cardOn: cardPayOn(s),
       }}
     />
   );

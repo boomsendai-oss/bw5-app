@@ -11,8 +11,9 @@ import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { RECITAL_SETTING_KEYS_SHOWN } from '@/lib/recital';
 import { saveSettingAction } from './actions';
 
-type Kind = 'datetime' | 'date' | 'int' | 'list' | 'text' | 'longtext' | 'bool';
-type Field = { key: string; label: string; kind: Kind; note?: string };
+type Kind = 'datetime' | 'date' | 'int' | 'list' | 'text' | 'longtext' | 'bool' | 'choice';
+/** choice は options の中から選ぶ（値はそのまま保存する。確かめは checkSettingValue） */
+type Field = { key: string; label: string; kind: Kind; note?: string; options?: { value: string; label: string }[] };
 
 const HINT: Record<Kind, string> = {
   datetime: '「2026-12-15 12:00」の形',
@@ -22,6 +23,7 @@ const HINT: Record<Kind, string> = {
   text: '',
   longtext: '',
   bool: '0（しない）か 1（する）',
+  choice: '',
 };
 
 const SECRET_NOTE = '作る人が入れる。台帳SQL・リポジトリには書かない';
@@ -69,6 +71,16 @@ const GROUPS: { title: string; fields: Field[] }[] = [
   {
     title: '振込',
     fields: [
+      {
+        key: 'pay_methods',
+        label: '家庭が選べる払い方',
+        kind: 'choice',
+        options: [
+          { value: 'card,bank', label: 'カードと銀行振込（card,bank）' },
+          { value: 'bank', label: '銀行振込だけ（bank）' },
+        ],
+        note: '「銀行振込だけ」にすると、家庭の画面・メールからカードの案内が消え、カードの決済も始められなくなります。始まっているカードの決済と、カードの入金の記録はそのまま動きます',
+      },
       { key: 'bank_text', label: '振込先の文', kind: 'longtext', note: SECRET_NOTE },
       { key: 'ref_skip', label: '家庭に出さない整理番号（4けた）に足す分', kind: 'list', note: SECRET_NOTE },
       { key: 'pay_remind_stop_hours', label: '「取り込みが古い朝」を決める時間（時間）', kind: 'int' },
@@ -188,6 +200,13 @@ function SettingRow({ ev, field, initial, name }: { ev: string; field: Field; in
         {field.note && <span className="mt-0.5 block text-xs font-bold text-red-700">{field.note}</span>}
         {field.kind === 'longtext' ? (
           <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={4} className={`mt-1 ${RECITAL_INPUT_CLS}`} />
+        ) : field.kind === 'choice' && field.options ? (
+          <select value={value} onChange={(e) => onChange(e.target.value)} className={`mt-1 ${RECITAL_INPUT_CLS}`}>
+            {!field.options.some((o) => o.value === value) && <option value={value}>{value === '' ? '（空）' : value}（今の値）</option>}
+            {field.options.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         ) : field.kind === 'bool' ? (
           <select value={value} onChange={(e) => onChange(e.target.value)} className={`mt-1 ${RECITAL_INPUT_CLS}`}>
             <option value="0">0（しない）</option>

@@ -13,6 +13,9 @@ export type FeeClass = 'free' | 'no_coop' | 'tshirt_only' | null;
 export type HouseholdView = 'none' | 'tentative' | 'complete' | 'complete_extra';
 export type EntryPhase = 'suspended' | 'before' | 'open' | 'closed';
 export type PayGate = 'before' | 'preparing' | 'open';
+/** 家庭が選べる払い方（設定 pay_methods）。'bank' の間はカードの決済を始めない（12/11 振込に統一の準備） */
+export type PayMethods = 'card,bank' | 'bank';
+export const PAY_METHODS_CHOICES: readonly PayMethods[] = ['card,bank', 'bank'];
 export type MoneySummary = { total: number; paid: number; remaining: number; overpaid: number };
 
 export interface RecitalSettings {
@@ -49,6 +52,8 @@ export interface RecitalSettings {
   mail_bcc_staff: boolean;
   test_mail_to: string;
   stripe_mode: 'test' | 'live';
+  /** 家庭が選べる払い方（12/11）。'card,bank'＝カードと銀行振込（初めの値）／'bank'＝銀行振込だけ。ほかの値は 'card,bank' と読む */
+  pay_methods: PayMethods;
   roster_fix_on: string | null;
   tshirt_order_on: string | null;
   name_fix_close_at: string | null;
@@ -115,6 +120,7 @@ export const RECITAL_SETTING_DEFAULTS: Record<string, string> = {
   rehearsal_dates: '',
   test_mail_to: '',
   stripe_mode: 'test',
+  pay_methods: 'card,bank',
 };
 
 // 段階1の設定の画面に出す鍵（R-19）。suspended（ボタン）・LOCKED・stripe_mode（種でだけ入れる）・【1空】の鍵は出さない。
@@ -126,7 +132,7 @@ export const RECITAL_SETTING_KEYS_SHOWN: readonly string[] = [
   'pay_remind_stop_hours', 'bank_ask_at', 'bank_rest_from', 'bank_rest_to', 'bank_audit_on', 'bank_close_on',
   'consent_items', 'line_url', 'mail_bcc_staff', 'test_mail_to',
   'staff_mail_to', 'seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast',
-  'rehearsal_dates',
+  'rehearsal_dates', 'pay_methods',
 ];
 
 const SEAT_KEYS = ['seat_total', 'seat_blocked', 'seat_reserved', 'seat_invite', 'seat_tech', 'seat_cast'] as const;
@@ -261,6 +267,7 @@ export function parseRecitalSettings(rows: { key: string; value: string }[]): Re
     mail_bcc_staff: raw.mail_bcc_staff === '1',
     test_mail_to: raw.test_mail_to,
     stripe_mode: raw.stripe_mode === 'live' ? 'live' : 'test',
+    pay_methods: raw.pay_methods === 'bank' ? 'bank' : 'card,bank',
     roster_fix_on: emptyToNull(raw.roster_fix_on),
     tshirt_order_on: emptyToNull(raw.tshirt_order_on),
     name_fix_close_at: emptyToNull(raw.name_fix_close_at),
@@ -357,6 +364,7 @@ export function checkSettingValue(key: string, value: string): string | null {
     return n >= min && n <= max ? null : `${min}〜${max} の整数を入れてください`;
   }
   if (key === 'mail_bcc_staff') return value === '0' || value === '1' ? null : '0 か 1 を入れてください';
+  if (key === 'pay_methods') return (PAY_METHODS_CHOICES as readonly string[]).includes(value) ? null : '「card,bank」か「bank」を選んでください';
   if (key === 'fee_check_first') {
     const xs = splitStrict(value);
     return xs.length === 5 && xs.every((t) => /^\d+$/.test(t)) ? null : '半角の整数5つをカンマで区切って入れてください';
@@ -482,6 +490,11 @@ export function payGate(s: RecitalSettings, nowMs: number): PayGate {
 // ---------- お金 ----------
 
 /** お金に数える出演（D4 2-3）。 */
+/** カードで払えるか（pay_methods が 'bank' の時だけ false）。家庭の画面・メール・カードを始める所がこれを見る */
+export function cardPayOn(s: Pick<RecitalSettings, 'pay_methods'>): boolean {
+  return s.pay_methods !== 'bank';
+}
+
 export function isCountedCast(work: { fee_type: string; status: string }, cast: { status: CastStatus }): boolean {
   return work.fee_type === 'counted' && work.status !== 'dropped' && cast.status === 'in';
 }

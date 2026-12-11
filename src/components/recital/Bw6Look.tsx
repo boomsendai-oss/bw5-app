@@ -153,8 +153,9 @@ export function Bw6RoadSteps({
  * お申し込みの流れ（料金・お支払いの決まり）を、絵つきの3つの段で見せる（ご案内・申込のはじめ・マイページで同じ物）。
  * highlight（ご案内のページ）：「お申し込みを先に済ませていただいて大丈夫です」と「お支払い後のご返金はいたしかねます」にマーカー。
  * マーカーは1カードに1か所までなので、ご返金の一言はカードの外の箱に出す（12/3 TARO）。
+ * cardOn=false（設定 pay_methods=bank。12/11）の時は、3つ目の見出しを「お支払い（銀行振込）」にする。
  */
-export function Bw6MoneySteps({ changeCloseLabel, payDueLabel, highlight = false }: { changeCloseLabel: string; payDueLabel: string; highlight?: boolean }) {
+export function Bw6MoneySteps({ changeCloseLabel, payDueLabel, highlight = false, cardOn = true }: { changeCloseLabel: string; payDueLabel: string; highlight?: boolean; cardOn?: boolean }) {
   const refund = (
     <>
       {highlight ? <Bw6Marker>お支払い後のご返金はいたしかねます。</Bw6Marker> : 'お支払い後のご返金はいたしかねます。'}
@@ -172,7 +173,7 @@ export function Bw6MoneySteps({ changeCloseLabel, payDueLabel, highlight = false
           <Bw6ArtStep no={2} name="calendar" when={`${changeCloseLabel}まで`} title="出演作品の追加・取り消し">
             マイページから変更いただけます。
           </Bw6ArtStep>
-          <Bw6ArtStep no={3} name="pay" when={`${payDueLabel}まで`} title="お支払い（クレジットカード・銀行振込）">
+          <Bw6ArtStep no={3} name="pay" when={`${payDueLabel}まで`} title={cardOn ? 'お支払い（クレジットカード・銀行振込）' : 'お支払い（銀行振込）'}>
             お支払いの確認をもって「お申し込み完了」となります。あとから足した作品は、追加分のみお支払いください。
           </Bw6ArtStep>
         </ol>
