@@ -1,14 +1,14 @@
 'use client';
 
 // BW6 発表会のマイページの「作品を足す・やめる」（Task 15。04 4-2「マイページでの変え方」・05 5-5・K222）。12/8 に出すか決める（出さない時は git revert で抜く）。
-// 順は「えらぶ → 金額を見る → 決定」。ボタンは「作品を足す」「出るに変える」「この作品をやめる」の3つ（足すのは「出る」だけ）。
+// 順は「えらぶ → 金額を見る → 決定」。作品を足すのは＋→曜日→一覧（WorkAddPicker・12/12 TARO）。ボタンは「作品を足す」「出るに変える」「この作品をやめる」の3つ（足すのは「出る」だけ）。
 // 選んだ変更はためておき、「金額を見る」でサーバ（8 の applyHouseholdEdits の dryRun）に当てて、editConfirmText の文とボタンを出す。
 // 通すかどうかの確かめは全部サーバ（ここで出すボタンは見せ方だけ）。受け取るのは鍵・人の id と名前・行・足せる作品・金額だけ（R-66）。
 import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
-import type { FamilyEdit } from '@/lib/recitalFamilyDb';
+import { ChosenWorkCard, WorkAddPicker } from '@/components/recital/WorkAddPicker';
+import type { FamilyEdit, PublicWork } from '@/lib/recitalFamilyDb';
 import { editConfirmText, type EditItem, type EditRow } from '@/lib/recitalWorkEdit';
 import { previewWorkEditsAction, saveWorkEditsAction } from './actions';
 
@@ -21,7 +21,6 @@ export type WorkEditorPerson = {
 };
 
 const CAST_LABEL: Record<string, string> = { in: '出演', maybe: '検討中', out: '取り消した作品', passed: '見送り' };
-const DRAFT_LABEL = '準備中（決まり次第、マイページから追加いただけます）';
 const LINE_ONLY_TEXT = 'すべての出演を取り消す場合は、公式LINEでお知らせください。';
 
 const smallBtnCls = 'shrink-0 rounded-xl border-2 border-navy-700 bg-white px-3 py-1.5 text-sm font-bold text-navy-700 disabled:opacity-40';
@@ -69,11 +68,11 @@ function itemsOf(people: WorkEditorPerson[], pending: Pending[], paid: number): 
   return items;
 }
 
-export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; paid: number; total: number; remaining: number }) {
-  const { token, people, paid } = props;
+export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; catalog: PublicWork[]; maxWorks: number; paid: number; total: number; remaining: number }) {
+  const { token, people, catalog, maxWorks, paid } = props;
+  const catalogById = new Map(catalog.map((w) => [w.id, w]));
   const router = useRouter();
   const [pending, setPending] = useState<Pending[]>([]);
-  const [choice, setChoice] = useState<Record<number, string>>({});
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -121,7 +120,6 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
         if (!r.ok) { setError(r.message); setConfirm(null); return; }
         setPending([]);
         setConfirm(null);
-        setChoice({});
         setDone(true);
         router.refresh();
       } catch {
@@ -135,9 +133,10 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
   return (
     <div className="space-y-4">
       {people.map((p) => {
-        const addable = p.addable.filter((a) => !a.draft && !pendingOf(p.personId, a.id));
-        const drafts = p.addable.filter((a) => a.draft);
-        const picked = choice[p.personId] ?? '';
+        const pickable = p.addable.map((a) => catalogById.get(a.id)).filter((w): w is PublicWork => w != null);
+        const live = new Set(p.rows.filter((r) => !r.dropped && (r.status === 'in' || r.status === 'maybe')).map((r) => r.workId));
+        for (const e of pending) if (e.personId === p.personId) { if (e.status === 'in') live.add(e.workId); else live.delete(e.workId); }
+        const liveAfter = live.size;
         const added = pending.filter((e) => e.personId === p.personId && e.status === 'in' && !p.rows.some((r) => r.workId === e.workId && r.status === 'maybe'));
         return (
           <div key={p.personId} className="space-y-3 rounded-xl border border-sand-200 p-4">
@@ -150,9 +149,9 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                 const faded = !r.dropped && (r.status === 'out' || r.status === 'passed');
                 return (
                   <li key={r.workId} className={`space-y-1 ${faded ? 'opacity-50' : ''}`}>
-                    <div className="flex justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3">
                       <span>{r.title}</span>
-                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${pillCls(r.dropped ? 'dropped' : pe ? 'pending' : r.status)}`}>
+                      <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${pillCls(r.dropped ? 'dropped' : pe ? 'pending' : r.status)}`}>
                         {r.dropped ? 'スクールの都合により中止となりました' : pe ? (pe.status === 'in' ? '→ 出演' : '→ 取り消し') : CAST_LABEL[r.status] ?? ''}
                       </span>
                     </div>
@@ -183,52 +182,27 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; p
                 );
               })}
               {added.map((e) => (
-                <li key={e.key} className="flex items-center justify-between gap-3">
-                  <span>{p.addable.find((a) => a.id === e.workId)?.title ?? p.rows.find((r) => r.workId === e.workId)?.title ?? ''}</span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    <span className="font-bold">→ 追加</span>
-                    <button type="button" className={smallBtnCls} disabled={busy} onClick={() => undo(e.key)}>
-                      取り消す
-                    </button>
-                  </span>
+                <li key={e.key}>
+                  <ChosenWorkCard
+                    label="追加する作品"
+                    work={catalogById.get(e.workId)}
+                    title={p.addable.find((a) => a.id === e.workId)?.title ?? p.rows.find((r) => r.workId === e.workId)?.title ?? ''}
+                    onRemove={() => undo(e.key)}
+                    removeLabel="取り消す"
+                    disabled={busy}
+                  />
                 </li>
               ))}
             </ul>
-            {(addable.length > 0 || drafts.length > 0) && (
-              <div className="flex gap-2">
-                <select
-                  className={RECITAL_INPUT_CLS}
-                  value={picked}
-                  aria-label={`${p.name}さんに追加する作品`}
-                  disabled={busy}
-                  onChange={(e) => setChoice({ ...choice, [p.personId]: e.target.value })}
-                >
-                  <option value="">追加する作品を選択</option>
-                  {addable.map((a) => (
-                    <option key={a.id} value={String(a.id)}>
-                      {a.title}
-                    </option>
-                  ))}
-                  {drafts.map((a) => (
-                    // 値を空にすると「選択」の行と同じ値になり、準備中の作品が選ばれて見えるため、別の値にする（選べない）
-                    <option key={a.id} value={`draft-${a.id}`} disabled>
-                      {a.title}：{DRAFT_LABEL}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className={smallBtnCls}
-                  disabled={busy || picked === ''}
-                  onClick={() => {
-                    setEdit(p.personId, Number(picked), 'in');
-                    setChoice({ ...choice, [p.personId]: '' });
-                  }}
-                >
-                  作品を追加する
-                </button>
-              </div>
-            )}
+            {/* 12/12 TARO：申込フォームと同じ「＋ → 曜日 → 一覧」で足す */}
+            <WorkAddPicker
+              works={pickable}
+              isAdded={(id) => pendingOf(p.personId, id)?.status === 'in'}
+              onAdd={(id) => setEdit(p.personId, id, 'in')}
+              addLabel="出演する作品を追加する"
+              limitText={liveAfter >= maxWorks ? `お1人${maxWorks}作品までです。` : null}
+              disabled={busy}
+            />
           </div>
         );
       })}

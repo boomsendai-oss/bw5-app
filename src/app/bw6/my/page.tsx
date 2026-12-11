@@ -344,6 +344,8 @@ export default async function Bw6MyPage({ searchParams }: { searchParams: Promis
           <WorkEditor
             token={h.edit_token}
             people={workEditorPeople(d, people, works, settings.max_works_per_person)}
+            catalog={addWorks}
+            maxWorks={settings.max_works_per_person}
             paid={d.money.paid}
             total={d.money.total}
             remaining={d.money.remaining}

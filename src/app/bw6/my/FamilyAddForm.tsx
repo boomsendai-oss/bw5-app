@@ -1,7 +1,7 @@
 'use client';
 
 // BW6 発表会のマイページの「ご家族を足す」（段階2 Task 8。設計書 2549〜2562行・2259行）。
-// 入れる物は申込フォームの画面2〜4と同じ（姓・名／セイ・メイ／生年月日／インスタ／作品の「出演する・出演しない」／Tシャツ）。見た目も申込フォームの部品にそろえる。
+// 入れる物は申込フォームの画面2〜4と同じ（姓・名／セイ・メイ／生年月日／インスタ／出演作品（＋で追加）／Tシャツ）。見た目も申込フォームの部品にそろえる。
 // 順は「えらぶ → 金額を見る（previewFamilyAddAction・書かない）→ 決定」。通すかどうかの確かめは全部サーバ（ここは見せ方だけ）。
 // 二度押しは、ここでボタンを止めるのと、サーバの applyFamilyAdd（同じ人がもういれば前の結果を返す）の2つで守る。
 // サーバのファイルの型は import type で読む。
@@ -13,7 +13,7 @@ import { laterAddLine, toKatakana } from '@/lib/recitalEntryForm';
 import { yenJa } from '@/lib/recitalPublic';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
-import { WorkCard } from '@/components/recital/WorkCard';
+import { ChosenWorkCard, WorkAddPicker } from '@/components/recital/WorkAddPicker';
 import { previewFamilyAddAction, saveFamilyAddAction, type FamilyAddInput } from './actions';
 
 const btnPrimary = `block w-full rounded-2xl px-4 py-4 text-center text-lg font-black ${BW6_GLOSS_TEAL}`;
@@ -67,7 +67,9 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
     setError(null);
     setDone(null);
   };
-  const chosen = Object.values(d.works).filter((v) => v === 'in').length;
+  const chosenIds = Object.entries(d.works).filter(([, v]) => v === 'in').map(([id]) => Number(id));
+  const chosen = chosenIds.length;
+  const setWork = (id: number, v: Choice) => update((y) => ({ ...y, works: { ...y.works, [id]: v } }));
   const input = (): FamilyAddInput => ({
     lastName: d.lastName.trim(), firstName: d.firstName.trim(), lastKana: toKatakana(d.lastKana).trim(), firstKana: toKatakana(d.firstKana).trim(),
     birthday: d.birthday, instaHandle: d.instaHandle.trim() === '' ? null : d.instaHandle.trim(), tshirtSize: tshirtSizes.length > 0 ? d.tshirtSize : null,
@@ -185,18 +187,17 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
       <div className="space-y-2">
         <span className="block text-sm font-bold">出演作品の選択（お1人{maxWorks}作品まで）</span>
         <p className="text-xs leading-relaxed">{laterAddLine(changeCloseAt)}</p>
-        {works.map((w) => {
-          const v = d.works[w.id] ?? 'out';
-          return (
-            <WorkCard
-              key={w.id}
-              work={w}
-              value={v}
-              onChange={(x) => update((y) => ({ ...y, works: { ...y.works, [w.id]: x } }))}
-              disabled={chosen >= maxWorks && v === 'out'}
-            />
-          );
-        })}
+        {/* 12/12 TARO：申込フォームと同じ「＋ → 曜日 → 一覧 → ○作品目」 */}
+        {chosenIds.map((id, i) => (
+          <ChosenWorkCard key={id} label={`${i + 1}作品目`} work={works.find((w) => w.id === id)} onRemove={() => setWork(id, 'out')} />
+        ))}
+        <WorkAddPicker
+          works={works}
+          isAdded={(id) => d.works[id] === 'in'}
+          onAdd={(id) => setWork(id, 'in')}
+          addLabel={chosen === 0 ? '出演する作品を追加する' : `${chosen + 1}作品目を追加する`}
+          limitText={chosen >= maxWorks ? `お1人${maxWorks}作品までです。` : null}
+        />
         {fe('works') && <p className={errCls}>{fe('works')}</p>}
       </div>
 
