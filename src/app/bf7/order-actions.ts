@@ -180,7 +180,7 @@ export async function startBf7Checkout(token: string): Promise<Bf7CheckoutResult
 // ⚠️ 公開(認証なし)。理由: SSMの学生が /bf7/ssm から申し込むため。招待コードはサーバー側でのみ照合し、
 // コードが合わなければ残枠も申込も返さない。人数・期間・部門(OPEN固定)・金額(0円)はすべてサーバー側で決める。
 
-export type Bf7SsmStatus = { ok: true; remaining: number } | { ok: false; reason: 'code' | 'closed' | 'full' };
+export type Bf7SsmStatus = { ok: true; remaining: number } | { ok: false; reason: 'code' | 'closed' | 'full' | 'busy' };
 
 async function checkBf7SsmGate(code: string): Promise<Bf7SsmStatus & { limit?: number }> {
   const cfg = await getBf7SsmConfig();
@@ -195,7 +195,8 @@ async function checkBf7SsmGate(code: string): Promise<Bf7SsmStatus & { limit?: n
 /** コードが正しい場合だけ残枠を返す。 */
 export async function getBf7SsmStatus(code: string): Promise<Bf7SsmStatus> {
   const ip = await clientIp();
-  if (!(await checkRateLimit(`bf7ssm:${ip}`, 30, 3600))) return { ok: false, reason: 'code' };
+  // 学校のWi-Fiからは全員が同じIPに見えるので、1クラスが一斉に開いても止まらない回数にする
+  if (!(await checkRateLimit(`bf7ssm:${ip}`, 300, 3600))) return { ok: false, reason: 'busy' };
   const gate = await checkBf7SsmGate(code);
   return gate.ok ? { ok: true, remaining: gate.remaining } : gate;
 }
@@ -208,7 +209,7 @@ export async function submitBf7SsmEntry(
   // SSMの学生であることの本人確認(画面のチェック)。サーバーでも必ず確かめる(2026-12-09 TARO)
   if (isSsmStudent !== true) return { ok: false, error: '「SSMの学生です」にチェックを入れてください' };
   const ip = await clientIp();
-  if (!(await checkRateLimit(`bf7ssm:${ip}`, 30, 3600))) {
+  if (!(await checkRateLimit(`bf7ssm-submit:${ip}`, 60, 3600))) {
     return { ok: false, error: '送信が多すぎます。しばらくしてからお試しください' };
   }
   const gate = await checkBf7SsmGate(code);

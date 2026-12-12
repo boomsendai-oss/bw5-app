@@ -33,7 +33,7 @@ export function buildBf7OrderEmail(order: OwnBf7Order, editToken: string): { sub
   lines.push(`${order.buyerName} 様`);
   lines.push('');
   lines.push(`${TITLE} への${isEntry ? 'エントリー' : 'お申し込み'}ありがとうございます。`);
-  if (paid) lines.push(isEntry ? 'お支払いが完了し、エントリーが確定しました!' : 'お支払いが完了しました。');
+  if (paid) lines.push(isEntry ? (order.amountTotal === 0 ? 'エントリーが確定しました!' : 'お支払いが完了し、エントリーが確定しました!') : 'お支払いが完了しました。');
   else lines.push(isEntry ? 'エントリーを受け付けました。' : 'ご予約を受け付けました。');
   lines.push('');
   lines.push(`■ 受付番号: ${receiptNo}`);

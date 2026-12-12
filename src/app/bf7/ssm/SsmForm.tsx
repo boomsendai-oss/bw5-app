@@ -50,7 +50,9 @@ export default function Bf7SsmForm({ initialCode }: { initialCode: string }) {
           ? '招待コードが正しくありません'
           : res.reason === 'full'
             ? 'SSM学生無料枠(5名)は埋まりました。通常のエントリーをご利用ください'
-            : '現在SSM学生枠の受付期間外です(締切: 1/15)'
+            : res.reason === 'busy'
+              ? 'アクセスが集中しています。しばらくしてからもう一度お試しください'
+              : '現在SSM学生枠の受付期間外です(締切: 1/15)'
       );
       return;
     }
