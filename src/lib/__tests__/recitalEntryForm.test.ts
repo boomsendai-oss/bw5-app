@@ -1,6 +1,6 @@
 // src/lib/__tests__/recitalEntryForm.test.ts
 import { describe, it, expect } from 'vitest';
-import { toKatakana, emailsMatch, EMAIL_MISMATCH_MSG, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, workWeekdays, groupWorksByWeekday, prefixErrors, isBlankPerson, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
+import { toKatakana, emailsMatch, EMAIL_MISMATCH_MSG, entryStepErrors, workCountNotice, draftToSubmission, doneScreen, laterAddLine, workWeekdays, groupWorksByWeekday, prefixErrors, isBlankPerson, orderedWorkIds, type EntryDraft, type DraftPerson } from '../recitalEntryForm';
 
 const person = (over: Partial<DraftPerson> = {}): DraftPerson => ({
   tempId: 'p1', sameAsContact: false, lastName: '山田', firstName: '花子', lastKana: 'ヤマダ', firstKana: 'ハナコ',
@@ -145,4 +145,16 @@ describe('エラーの前置き・空の人', () => {
   it('前置きを付ける', () => expect(prefixErrors({ lastName: 'x' }, 'people.1.')).toEqual({ 'people.1.lastName': 'x' }));
   it('何も入れていない人は空', () => expect(isBlankPerson(person({ lastName: '', firstName: '', lastKana: '', firstKana: '', birthday: '', works: {} }))).toBe(true));
   it('名前があれば空ではない', () => expect(isBlankPerson(person({ works: {} }))).toBe(false));
+});
+
+describe('12/12 の見直しで直した所', () => {
+  it('あとから足した作品は後ろに並ぶ（番号が小さくても割り込まない）', () => expect(orderedWorkIds({ 3: 'in', 12: 'in', 7: 'in' }, [12, 3, 7])).toEqual([12, 3, 7]));
+  it('順の記録が無い前の下書きは番号順・外した作品や二重の記録は出さない', () => {
+    expect(orderedWorkIds({ 3: 'in', 12: 'in' })).toEqual([3, 12]);
+    expect(orderedWorkIds({ 3: 'in', 12: 'out' }, [12, 3, 3, 99])).toEqual([3]);
+  });
+  it('無い日付と選び忘れで文を分ける', () => {
+    expect(entryStepErrors(2, draft([person({ birthday: '2016-02-31' })]), 0, ctx).birthday).toBe('生年月日の日付をお確かめください');
+    expect(entryStepErrors(2, draft([person({ birthday: '2016-02-' })]), 0, ctx).birthday).toBe('生年月日をえらんでください');
+  });
 });

@@ -158,7 +158,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; c
                     {pe ? (
                       <div className="flex justify-end">
                         <button type="button" className={smallBtnCls} disabled={busy} onClick={() => undo(pe.key)}>
-                          取り消す
+                          元に戻す
                         </button>
                       </div>
                     ) : (
@@ -188,7 +188,7 @@ export function WorkEditor(props: { token: string; people: WorkEditorPerson[]; c
                     work={catalogById.get(e.workId)}
                     title={p.addable.find((a) => a.id === e.workId)?.title ?? p.rows.find((r) => r.workId === e.workId)?.title ?? ''}
                     onRemove={() => undo(e.key)}
-                    removeLabel="取り消す"
+                    removeLabel="削除"
                     disabled={busy}
                   />
                 </li>

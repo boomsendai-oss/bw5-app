@@ -18,6 +18,7 @@ import {
   entryStepErrors,
   isBlankPerson,
   laterAddLine,
+  orderedWorkIds,
   prefixErrors,
   toKatakana,
   workCountNotice,
@@ -364,8 +365,19 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
         if (!(workId in w) && chosen(p) >= st.maxWorks) return p;
         w[workId] = v;
       }
-      return { ...p, works: w };
+      const order = orderedWorkIds(p.works, p.workOrder).filter((id) => id !== workId);
+      return { ...p, works: w, workOrder: v === 'in' ? (workId in p.works ? p.workOrder : [...order, workId]) : order };
     });
+    // 作品を変えたら「作品を1つ以上…」の赤い文は消す（次へ・送るの時にもう一度確かめる）
+    const drop = (x: Record<string, string>) => {
+      const k = `people.${personIdx}.works`;
+      if (!(k in x)) return x;
+      const rest = { ...x };
+      delete rest[k];
+      return rest;
+    };
+    setErrors(drop);
+    setServerErrors(drop);
   }
 
   // ---------- 試し用：見本を入れる（試しの発表会の preview の時だけ。本番の発表会は試しの鍵でも出さない＝本番DBに架空の申込を作らない） ----------
@@ -738,9 +750,7 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
     const notice = workCountNotice(p);
     const many = draft.people.length > 1;
     const isLast = personIdx === draft.people.length - 1;
-    const chosenIds = Object.entries(p.works)
-      .filter(([, v]) => v === 'in')
-      .map(([k]) => Number(k));
+    const chosenIds = orderedWorkIds(p.works, p.workOrder);
     body = (
       <section className="space-y-4">
         {many && (
@@ -925,11 +935,9 @@ export function EntryForm({ eventKey, pv, qs, preview, submitKey, todayYmd, work
             {p.instaHandle.trim() && <p>Instagram：{p.instaHandle.trim()}</p>}
             {hasTshirt && <p>Tシャツ：{p.tshirtSize ?? 'あとで選ぶ'}</p>}
             <ul className="list-disc pl-5">
-              {Object.entries(p.works)
-                .filter(([, v]) => v === 'in')
-                .map(([k]) => (
-                  <li key={k}>{worksById.get(Number(k))?.title ?? '作品'}（出演する）</li>
-                ))}
+              {orderedWorkIds(p.works, p.workOrder).map((id) => (
+                <li key={id}>{worksById.get(id)?.title ?? '作品'}（出演する）</li>
+              ))}
             </ul>
             {/* 「直す」はお名前・生年月日（出演者の画面）、作品はその人の作品の画面へ */}
             <div className="flex justify-end pt-1">

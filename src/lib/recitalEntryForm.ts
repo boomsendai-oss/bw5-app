@@ -10,6 +10,8 @@ import type { EntrySubmission } from './recitalEntryDb';
 export type DraftPerson = {
   tempId: string; sameAsContact: boolean; lastName: string; firstName: string; lastKana: string; firstKana: string;
   birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, 'in'>;
+  /** 選んだ順（「○作品目」の並び）。works は番号順に並んでしまうため別に持つ。前の下書きには無い */
+  workOrder?: number[];
 };
 export type EntryDraft = {
   /** emailConfirm＝確認のためにもう一度入れたメール（12/7 TARO：入力ミスを防ぐ）。送る形には入れない */
@@ -83,7 +85,8 @@ export function entryStepErrors(
       needKana(e, 'firstKana', p.firstKana);
     }
     if (!isIsoDate(p.birthday) || p.birthday > ctx.todayYmd) {
-      e.birthday = '生年月日をえらんでください';
+      // 年・月・日を全部選んだのに無い日付（2月31日）・先の日付の時は、選び忘れと文を分ける
+      e.birthday = /^\d{4}-\d{2}-\d{2}$/.test(p.birthday ?? '') ? '生年月日の日付をお確かめください' : '生年月日をえらんでください';
     } else if (p.sameAsContact && ageOn(p.birthday, ctx.todayYmd) < ctx.minSelfApplyAge) {
       e.sameAsContact = `${ctx.minSelfApplyAge}歳より下の方が出るときは、前の画面に、保護者の方のことを書いてください`;
     }
@@ -93,6 +96,13 @@ export function entryStepErrors(
   if (n === 0) e.works = '作品を1つ以上お選びください';
   else if (n > ctx.maxWorks) e.works = `1人${ctx.maxWorks}作品までです。`;
   return e;
+}
+
+/** 選んだ作品の番号を、選んだ順に（順の記録に無い物は後ろ）。12/12：あとから足した作品が「1作品目」に割り込まないように */
+export function orderedWorkIds(works: Record<number, string>, order: readonly number[] = []): number[] {
+  const ids = Object.entries(works).filter(([, v]) => v === 'in').map(([k]) => Number(k));
+  const first = [...new Set(order)].filter((id) => ids.includes(id));
+  return [...first, ...ids.filter((id) => !first.includes(id))];
 }
 
 /** 「出る」が3つ以上で1行（止めない。BW5 の決まり） */

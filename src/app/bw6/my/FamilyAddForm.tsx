@@ -9,7 +9,7 @@ import { BW6_GLOSS_TEAL } from '@/components/recital/Bw6Look';
 import { useRef, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { PublicWork } from '@/lib/recitalFamilyDb';
-import { laterAddLine, toKatakana } from '@/lib/recitalEntryForm';
+import { laterAddLine, orderedWorkIds, toKatakana } from '@/lib/recitalEntryForm';
 import { yenJa } from '@/lib/recitalPublic';
 import { RECITAL_INPUT_CLS } from '@/components/recital/inputCls';
 import { TshirtPurpose, TshirtSizeChartButton } from '@/components/recital/TshirtGuide';
@@ -29,9 +29,9 @@ const REPLAY_TEXT = 'ご家族は、すでに追加されています。';
 
 type Choice = 'in' | 'out';
 type Preview = { totalBefore: number; totalAfter: number; remainingAfter: number };
-type Draft = { lastName: string; firstName: string; lastKana: string; firstKana: string; birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, Choice> };
+type Draft = { lastName: string; firstName: string; lastKana: string; firstKana: string; birthday: string; instaHandle: string; tshirtSize: string | null; works: Record<number, Choice>; workOrder: number[] };
 
-const EMPTY: Draft = { lastName: '', firstName: '', lastKana: '', firstKana: '', birthday: '', instaHandle: '', tshirtSize: null, works: {} };
+const EMPTY: Draft = { lastName: '', firstName: '', lastKana: '', firstKana: '', birthday: '', instaHandle: '', tshirtSize: null, works: {}, workOrder: [] };
 
 function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: ReactNode }) {
   return (
@@ -67,9 +67,16 @@ export function FamilyAddForm(props: { token: string; works: PublicWork[]; maxWo
     setError(null);
     setDone(null);
   };
-  const chosenIds = Object.entries(d.works).filter(([, v]) => v === 'in').map(([id]) => Number(id));
+  const chosenIds = orderedWorkIds(d.works, d.workOrder);
   const chosen = chosenIds.length;
-  const setWork = (id: number, v: Choice) => update((y) => ({ ...y, works: { ...y.works, [id]: v } }));
+  const setWork = (id: number, v: Choice) => {
+    // 足した順に「○作品目」と並べる。前に出た作品の赤い文は消す
+    update((y) => {
+      const order = orderedWorkIds(y.works, y.workOrder).filter((x) => x !== id);
+      return { ...y, works: { ...y.works, [id]: v }, workOrder: v === 'in' ? [...order, id] : order };
+    });
+    setFieldErrors((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'works')));
+  };
   const input = (): FamilyAddInput => ({
     lastName: d.lastName.trim(), firstName: d.firstName.trim(), lastKana: toKatakana(d.lastKana).trim(), firstKana: toKatakana(d.firstKana).trim(),
     birthday: d.birthday, instaHandle: d.instaHandle.trim() === '' ? null : d.instaHandle.trim(), tshirtSize: tshirtSizes.length > 0 ? d.tshirtSize : null,
